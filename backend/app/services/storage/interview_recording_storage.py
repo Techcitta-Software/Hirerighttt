@@ -6,8 +6,10 @@ from typing import Any
 
 from app.db.row_utils import row_value
 from app.services.storage import interview_recordings_repo as rec_repo
+from app.services.storage import keys as storage_keys
 from app.services.storage.s3_key_layout import (
     build_interview_recording_object_key,
+    build_new_layout_key,
     extension_from_filename,
     resolve_candidate_storage_id,
     resolve_tenant_id,
@@ -25,6 +27,9 @@ from app.services.storage.s3_storage import (
 )
 
 MAX_RECORDING_BYTES = int(os.environ.get("S3_MAX_RECORDING_BYTES") or 104_857_600)
+# Object tag for the lifecycle safety net (design 2.4 / 2.8: retention class media-30d, expires after 45 days; the
+# app sweeper RECORDING_RETENTION_DAYS=30 normally deletes first). Applied only if the principal may tag objects.
+RECORDING_TAGS = {"retention": "media-30d"}
 ALLOWED_RECORDING_TYPES = frozenset(
     {"video/webm", "video/mp4", "video/x-matroska", "application/octet-stream"}
 )
@@ -83,6 +88,29 @@ def infer_recording_content_type(content_type: str, filename: str) -> str:
     raise StorageError("Recording must be WebM or MP4.", status=400)
 
 
+def _recording_object_key(
+    *, account, session, tenant_id: str, session_id: str, candidate_id: str, filename: str, content_type: str
+) -> str:
+    """S3_NEW_LAYOUT=true: <env>/candidates/<id>/interviews/<interview_id>/recording.<webm|mp4>; else the legacy
+    users/<id>/video/<interview_id>.<ext> key (default)."""
+    ext = "mp4" if content_type == "video/mp4" else "webm"
+    key = build_new_layout_key(
+        lambda cid: storage_keys.interview_recording_key(cid, session_id, ext),
+        account=account,
+        session=session,
+        what="recording",
+    )
+    if key:
+        return key
+    return build_interview_recording_object_key(
+        tenant_id=tenant_id,
+        interview_id=session_id,
+        candidate_id=candidate_id,
+        original_filename=filename,
+        content_type=content_type,
+    )
+
+
 async def _presign_recording_playback(row: dict[str, Any]) -> dict[str, Any]:
     bucket = active_s3_bucket_name()
     if bucket and row.get("bucket") and str(row["bucket"]) != bucket:
@@ -90,6 +118,8 @@ async def _presign_recording_playback(row: dict[str, Any]) -> dict[str, Any]:
     head = await asyncio.to_thread(head_object, str(row["s3_object_key"]))
     if not head:
         raise StorageError("Recording file is missing from storage.", status=404)
+    if storage_keys.is_legacy_key(str(row["s3_object_key"])):
+        storage_keys.note_legacy_read("recording")
     safe_name = str(row.get("original_filename") or "interview.webm").replace('"', "")
     content_type = str(row.get("content_type") or "video/webm").split(";")[0].strip()
     signed = presign_download(
@@ -124,11 +154,13 @@ async def authorize_interview_recording_upload(**opts: Any) -> dict[str, Any]:
     content_type = infer_recording_content_type(str(opts.get("contentType") or ""), filename)
     tenant_id = resolve_tenant_id(user=opts.get("account"), session_organization_id=session.get("organizationId"))
     candidate_id = resolve_candidate_storage_id(account=opts.get("account"), session=session, email=email)
-    object_key = build_interview_recording_object_key(
+    object_key = _recording_object_key(
+        account=opts.get("account"),
+        session=session,
         tenant_id=tenant_id,
-        interview_id=session_id,
+        session_id=session_id,
         candidate_id=candidate_id,
-        original_filename=filename,
+        filename=filename,
         content_type=content_type,
     )
     bucket = s3_env()["bucket"]
@@ -217,22 +249,24 @@ async def store_interview_recording_bytes(**opts: Any) -> dict[str, Any]:
     content_type = infer_recording_content_type(str(opts.get("contentType") or ""), filename)
     tenant_id = resolve_tenant_id(user=opts.get("account"), session_organization_id=session.get("organizationId"))
     candidate_id = resolve_candidate_storage_id(account=opts.get("account"), session=session, email=email)
-    object_key = build_interview_recording_object_key(
+    object_key = _recording_object_key(
+        account=opts.get("account"),
+        session=session,
         tenant_id=tenant_id,
-        interview_id=session_id,
+        session_id=session_id,
         candidate_id=candidate_id,
-        original_filename=filename,
+        filename=filename,
         content_type=content_type,
     )
     bucket = s3_env()["bucket"]
     if fileobj is not None:
         # Streamed from the spooled upload (multipart for big files): a 100 MB video is never held in memory.
         await asyncio.to_thread(
-            upload_fileobj, key=object_key, fileobj=fileobj, content_type=content_type, tags={"retention": "days-30"}
+            upload_fileobj, key=object_key, fileobj=fileobj, content_type=content_type, tags=RECORDING_TAGS
         )
     else:
         await asyncio.to_thread(
-            upload_object, key=object_key, body=bytes(data), content_type=content_type, tags={"retention": "days-30"}
+            upload_object, key=object_key, body=bytes(data), content_type=content_type, tags=RECORDING_TAGS
         )
     try:
         recording_id = await asyncio.to_thread(

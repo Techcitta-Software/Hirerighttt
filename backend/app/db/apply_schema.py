@@ -84,6 +84,33 @@ def migration_files() -> list[Path]:
     return sorted(MIGRATIONS_DIR.glob("*.sql")) if MIGRATIONS_DIR.is_dir() else []
 
 
+def _migration_statement_timeout_ms() -> int:
+    """Upper bound for each statement of a pending migration (MIGRATION_STATEMENT_TIMEOUT_MS, default 10 min).
+
+    A migration that hangs (lock wait, runaway back-fill) then fails and rolls back atomically instead of blocking
+    API start-up forever. 0 disables the limit."""
+    import os
+
+    try:
+        return max(0, int(os.environ.get("MIGRATION_STATEMENT_TIMEOUT_MS", "600000") or 600000))
+    except ValueError:
+        return 600000
+
+
+def _prepare_migration_session(cur, local: bool) -> None:
+    """Settings the migration bodies rely on, scoped to the migration transaction (`local`).
+
+    - hr.s3_bucket: the back-fill (0012/0013, hr.sync_from_legacy) registers legacy S3 keys in hr.files with the
+      bucket they live in. Empty when S3_BUCKET is unset (files are then marked bucket 'UNSET' and listed by the
+      Appendix C checks).
+    - statement_timeout: see _migration_statement_timeout_ms.
+    """
+    import os
+
+    cur.execute("SELECT set_config('hr.s3_bucket', %s, %s)", ((os.environ.get("S3_BUCKET") or "").strip(), local))
+    cur.execute("SELECT set_config('statement_timeout', %s, %s)", (str(_migration_statement_timeout_ms()), local))
+
+
 def apply_migrations(conn) -> list[str]:
     """Run each db/migrations/NNNN_name.sql exactly once, in order. Applied versions live in schema_migrations.
 
@@ -94,6 +121,8 @@ def apply_migrations(conn) -> list[str]:
     import hashlib
 
     applied_now: list[str] = []
+    prepared = False
+    autocommit = bool(getattr(conn, "autocommit", False))
     with conn.cursor() as cur:
         cur.execute(
             """CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -112,7 +141,15 @@ def apply_migrations(conn) -> list[str]:
                 if done[version] != checksum:
                     raise RuntimeError(f"Migration {version} was edited after it was applied. Add a new migration instead.")
                 continue
+            if not prepared:
+                # Only when something is pending, so an up-to-date start-up runs exactly the statements it did before.
+                _prepare_migration_session(cur, local=not autocommit)
+                prepared = True
             cur.execute(body)
             cur.execute("INSERT INTO schema_migrations (version, checksum) VALUES (%s, %s)", (version, checksum))
             applied_now.append(version)
+        if prepared and autocommit:
+            # Session-level in autocommit mode: do not leave the timeout on a (possibly pooled) connection.
+            cur.execute("RESET statement_timeout")
+            cur.execute("SELECT set_config('hr.s3_bucket', '', false)")
     return applied_now

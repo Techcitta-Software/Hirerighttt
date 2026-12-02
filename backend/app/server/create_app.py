@@ -53,9 +53,33 @@ def _use_native_handler(path: str) -> bool:
     return path in NATIVE_API_EXACT
 
 
+def _storage_startup_checks() -> None:
+    """S3 diagnostics (HIRERIGHTTT_S3_DESIGN.md 1.1 / 2.3). The key-env check runs inline (it may refuse to start
+    when S3_KEY_ENV is set explicitly and contradicts the bucket); HeadBucket runs in a daemon thread so a slow or
+    denied S3 never delays startup; a failure is only logged (no secrets). S3_STARTUP_CHECK=false disables both."""
+    if (os.environ.get("S3_STARTUP_CHECK") or "true").strip().lower() in ("0", "false", "no", "off"):
+        return
+    import threading
+
+    from app.services.storage.s3_storage import log_storage_startup_check, s3_storage_configured
+
+    log_storage_startup_check(check_bucket=False)
+    if not s3_storage_configured():
+        return
+
+    def _head() -> None:
+        try:
+            log_storage_startup_check(check_env=False)
+        except Exception:
+            logger.warning("S3 startup check failed", exc_info=True)
+
+    threading.Thread(target=_head, name="s3-startup-check", daemon=True).start()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     assert_production_config()
+    _storage_startup_checks()
     if config.database_url.strip():
         await asyncio.to_thread(runtime.load_db_sync)
     yield

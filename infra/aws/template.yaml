@@ -22,7 +22,7 @@ Parameters:
     Description: Managed prefix list com.amazonaws.global.cloudfront.origin-facing (deploy.sh looks it up).
   ResumeBucketName:
     Type: String
-    Default: hirerighttt-tests
+    Default: hirerighttt-tesss
     Description: Existing S3 bucket with resumes, videos and reports (the API reads/writes it with the instance role).
   CreateDatabase:
     Type: String

@@ -5,7 +5,7 @@
                       ├── /*      → S3 bucket (the built website, private)
                       └── /api/*  → EC2 t3.micro (Docker: the FastAPI API, port 80, only CloudFront can reach it)
                                       ├── Database: Neon (DATABASE_URL)  — or free-tier RDS PostgreSQL (CREATE_DATABASE=true)
-                                      ├── Files: S3 bucket hirerighttt-tests (resumes, videos, reports) via the instance role
+                                      ├── Files: S3 bucket hirerighttt-tesss (resumes, videos, reports) via the instance role
                                       └── Settings/secrets: SSM Parameter Store /hirerighttt/prod/*
  Budget alarm: email at 50% of $1 actual or 100% forecast.
 ```

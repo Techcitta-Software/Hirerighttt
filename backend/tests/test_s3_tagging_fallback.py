@@ -79,3 +79,48 @@ def test_other_access_denied_errors_still_raise(fake_s3, monkeypatch):
 def test_tagging_denied_detection():
     assert s3_storage.is_tagging_access_denied(_denied_client_error())
     assert not s3_storage.is_tagging_access_denied(ClientError({"Error": {"Code": "NoSuchBucket", "Message": "x"}}, "PutObject"))
+
+
+def test_bare_access_denied_with_tags_retries_untagged(fake_s3, monkeypatch):
+    """S3 may answer a missing s3:PutObjectTagging with a bare "Access Denied" that never names tagging."""
+
+    class _Bare(_FakeS3):
+        def put_object(self, **params):
+            self.calls.append(dict(params))
+            if "Tagging" in params:
+                raise ClientError({"Error": {"Code": "AccessDenied", "Message": "Access Denied"}}, "PutObject")
+
+    bare = _Bare()
+    monkeypatch.setattr(s3_storage, "_client", lambda: bare)
+    s3_storage.upload_object(key=KEY, body=b"v", content_type="video/webm", tags={"retention": "media-30d"})
+    assert [("Tagging" in c) for c in bare.calls] == [True, False]
+    assert s3_storage._tagging_disabled["value"] is True
+
+
+def test_untagged_uploads_never_retry(fake_s3, monkeypatch):
+    class _Denied(_FakeS3):
+        def put_object(self, **params):
+            self.calls.append(dict(params))
+            raise ClientError({"Error": {"Code": "AccessDenied", "Message": "Access Denied"}}, "PutObject")
+
+    d = _Denied()
+    monkeypatch.setattr(s3_storage, "_client", lambda: d)
+    with pytest.raises(ClientError):
+        s3_storage.upload_object(key=KEY, body=b"v", content_type="application/pdf")
+    assert len(d.calls) == 1
+    assert s3_storage._tagging_disabled["value"] is False
+
+
+def test_tagging_denied_is_an_error_log_in_production(fake_s3, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    with caplog.at_level(logging.WARNING, logger="hireright.storage"):
+        s3_storage.upload_object(key=KEY, body=b"video", content_type="video/webm", tags={"retention": "media-30d"})
+    assert any(r.levelno == logging.ERROR and "PutObjectTagging" in r.getMessage() for r in caplog.records)
+
+
+def test_recordings_use_the_media_30d_retention_class():
+    from app.services.storage import interview_recording_storage
+
+    assert interview_recording_storage.RECORDING_TAGS == {"retention": "media-30d"}

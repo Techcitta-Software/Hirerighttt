@@ -6,38 +6,47 @@ In-memory DbShape synced to Neon on save_db().
 from __future__ import annotations
 
 import copy
-import functools
 import json
 import os
 import random
 import string
 import threading
 import time
-import weakref
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
 
-import certifi
 import psycopg
 from psycopg import Connection
-from psycopg.conninfo import make_conninfo
-from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
+from app.data.cache import cached_rows as _cached_rows
+from app.data.cache import invalidate_read_caches, read_cache_epoch  # noqa: F401  (re-exported)
+from app.data.cache import invalidates_reads as _invalidates_reads
+from app.data.cache import throttled_sync as _throttled_sync
+from app.data.db import (  # noqa: F401  (re-exported: the pool lives in app/data/db.py, design §5.2 WP1)
+    _check_connection_if_idle,
+    _ensure_pool,
+    _note_connection_returned,
+    _pg_ssl,
+    _pool_check_idle_seconds,
+    _pool_conninfo,
+    _require_database_url,
+)
+from app.data.db import close_pool as _close_pool
 from app.db.apply_schema import apply_schema
-from app.db.resolve_pg_host import resolve_pg_host
 
 _log = __import__("logging").getLogger(__name__)
 
 
-_pool: ConnectionPool | None = None
-_pool_lock = threading.Lock()
 _schema_ready = False
 _schema_lock = threading.Lock()
 _save_queue: list[Any] = []
 _save_lock = threading.Lock()
 _persisted_rows: dict[str, dict[str, str]] = {}
+
+
+# Pool and short-lived read cache moved to app/data/db.py and app/data/cache.py (design §5.2, WP1); the names
+# imported above are re-exported so every existing import and call site keeps working unchanged.
 
 
 def empty_db() -> dict[str, Any]:
@@ -57,219 +66,6 @@ def empty_db() -> dict[str, Any]:
         "candidateJobAlerts": {},
         "employerApplicationAlerts": {},
     }
-
-
-def _require_database_url(database_url: str) -> str:
-    url = (database_url or "").strip()
-    if not url:
-        raise RuntimeError(
-            "DATABASE_URL is required. Set Neon PostgreSQL in repo-root .env (see .env.example)"
-        )
-    return url
-
-
-def _pg_ssl(database_url: str) -> str | None:
-    if "sslmode=require" in database_url.lower() or "neon.tech" in database_url or "amazonaws.com" in database_url:
-        return "require"
-    return None
-
-
-def _pool_conninfo(database_url: str) -> str:
-    url = _require_database_url(database_url)
-    parsed = urlparse(url)
-    hostname = parsed.hostname or "localhost"
-    query = parse_qs(parsed.query)
-    direct_dns = os.environ.get("PG_DIRECT_DNS", "").lower() in ("1", "true", "yes")
-    if _pg_ssl(url) and direct_dns:
-        # AWS (Aurora / RDS Proxy): the VPC resolver is reliable, and the cluster endpoint's IP changes on fail-over,
-        # so connect by name. Verify the server certificate against the bundle in PG_SSL_ROOT_CERT (Amazon RDS CAs).
-        kwargs_direct: dict[str, Any] = {
-            "host": hostname,
-            "port": parsed.port or 5432,
-            "dbname": unquote(parsed.path.lstrip("/")),
-            "sslmode": "verify-full",
-            "sslrootcert": os.environ.get("PG_SSL_ROOT_CERT") or certifi.where(),
-        }
-        if parsed.username:
-            kwargs_direct["user"] = unquote(parsed.username)
-        if parsed.password:
-            kwargs_direct["password"] = unquote(parsed.password)
-        return make_conninfo(**kwargs_direct)
-    if _pg_ssl(url):
-        host, servername = resolve_pg_host(hostname)
-    else:
-        # Local / docker / CI Postgres (no TLS requested): connect straight to the host. The resolver below forces
-        # verified TLS, which a plain self-hosted server does not offer.
-        host, servername = hostname, None
-    channel_binding = (query.get("channel_binding") or [None])[0]
-    kwargs: dict[str, Any] = {
-        "port": parsed.port or 5432,
-        "dbname": unquote(parsed.path.lstrip("/")),
-    }
-    if parsed.username:
-        kwargs["user"] = unquote(parsed.username)
-    if parsed.password:
-        kwargs["password"] = unquote(parsed.password)
-    if servername:
-        kwargs["host"] = servername
-        kwargs["hostaddr"] = host
-        kwargs["sslmode"] = "verify-full"
-        kwargs["sslrootcert"] = certifi.where()
-    else:
-        kwargs["host"] = host
-        sslmode = _pg_ssl(url) or (query.get("sslmode") or [None])[0]
-        if sslmode:
-            kwargs["sslmode"] = sslmode
-    if channel_binding:
-        kwargs["channel_binding"] = channel_binding
-    return make_conninfo(**kwargs)
-
-
-# --- Short-lived read cache ---------------------------------------------------------------------------
-# Several hot GET routes used to query Postgres on EVERY request (open jobs, org jobs, all employer
-# applications, a candidate's applications). With a remote database that is ~1s per call and the
-# connection pool (10) becomes the ceiling: 1000 users => minutes of queueing. These helpers keep a
-# result for READ_CACHE_TTL_S seconds, let only ONE thread refresh it (single-flight; the rest reuse the
-# result), and every write below invalidates it so a user always sees their own change at once.
-# Set READ_CACHE_TTL_S=0 to disable. State is per process: with several API instances another
-# instance's write is visible after at most one TTL.
-_READ_TTL_S = float(os.environ.get("READ_CACHE_TTL_S", "4") or 0)
-_read_state_lock = threading.Lock()
-_read_fresh_at: dict[tuple, float] = {}
-_read_values: dict[tuple, Any] = {}
-_read_key_locks: dict[tuple, threading.Lock] = {}
-_read_epoch = 0
-
-
-def invalidate_read_caches() -> None:
-    global _read_epoch
-    with _read_state_lock:
-        _read_epoch += 1
-        _read_fresh_at.clear()
-        _read_values.clear()
-
-
-def read_cache_epoch() -> int:
-    return _read_epoch
-
-
-def _read_key_lock(key: tuple) -> threading.Lock:
-    with _read_state_lock:
-        return _read_key_locks.setdefault(key, threading.Lock())
-
-
-def _throttled_sync(fn):
-    """For `fn(database_url, db, *args)` that merges rows into `db`: skip the query while the last merge is fresh."""
-
-    @functools.wraps(fn)
-    def wrapper(database_url, db, *args):
-        if _READ_TTL_S <= 0:
-            return fn(database_url, db, *args)
-        key = (fn.__name__, id(db), args)
-        if time.monotonic() - _read_fresh_at.get(key, -1e9) < _READ_TTL_S:
-            return db
-        with _read_key_lock(key):
-            if time.monotonic() - _read_fresh_at.get(key, -1e9) < _READ_TTL_S:
-                return db
-            epoch = _read_epoch
-            out = fn(database_url, db, *args)
-            if _read_epoch == epoch:  # a write during the query means this result may already be stale
-                _read_fresh_at[key] = time.monotonic()
-            return out
-
-    return wrapper
-
-
-def _cached_rows(fn):
-    """For `fn(database_url, key) -> list[dict]`: reuse the rows for a short time (callers get copies)."""
-
-    @functools.wraps(fn)
-    def wrapper(database_url, *args):
-        if _READ_TTL_S <= 0:
-            return fn(database_url, *args)
-        key = (fn.__name__, args)
-        if time.monotonic() - _read_fresh_at.get(key, -1e9) < _READ_TTL_S and key in _read_values:
-            return [copy.deepcopy(r) for r in _read_values[key]]
-        with _read_key_lock(key):
-            if time.monotonic() - _read_fresh_at.get(key, -1e9) < _READ_TTL_S and key in _read_values:
-                return [copy.deepcopy(r) for r in _read_values[key]]
-            epoch = _read_epoch
-            rows = fn(database_url, *args)
-            if _read_epoch == epoch:
-                _read_values[key] = rows
-                _read_fresh_at[key] = time.monotonic()
-            return [copy.deepcopy(r) for r in rows]
-
-    return wrapper
-
-
-def _invalidates_reads(fn):
-    """Writers: drop cached reads once the write has landed (and also if it failed half-way)."""
-
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
-        try:
-            return fn(*args, **kwargs)
-        finally:
-            invalidate_read_caches()
-
-    return wrapper
-
-
-# Testing a pooled connection before handing it out costs an extra round trip on EVERY query (0.1 ms locally, ~1 ms
-# in-region, 100+ ms to a remote database). A connection that went back to the pool moments ago is almost certainly
-# still alive, so only connections idle for longer than DB_POOL_CHECK_IDLE_SECONDS (default 30 s; 0 = always) are
-# tested. Keepalives, max_idle and max_lifetime still recycle connections, and a broken connection is discarded by
-# the pool when it is returned.
-_conn_returned_at: "weakref.WeakKeyDictionary[Connection, float]" = weakref.WeakKeyDictionary()
-_conn_returned_lock = threading.Lock()
-
-
-def _pool_check_idle_seconds() -> float:
-    try:
-        return max(0.0, float(os.environ.get("DB_POOL_CHECK_IDLE_SECONDS", "30") or 30))
-    except ValueError:
-        return 30.0
-
-
-def _note_connection_returned(conn: Connection) -> None:
-    with _conn_returned_lock:
-        _conn_returned_at[conn] = time.monotonic()
-
-
-def _check_connection_if_idle(conn: Connection) -> None:
-    with _conn_returned_lock:
-        returned = _conn_returned_at.get(conn)
-    if returned is not None and time.monotonic() - returned < _pool_check_idle_seconds():
-        return
-    ConnectionPool.check_connection(conn)
-
-
-def _ensure_pool(database_url: str) -> ConnectionPool:
-    global _pool
-    with _pool_lock:
-        if _pool is None:
-            _pool = ConnectionPool(
-                conninfo=_pool_conninfo(database_url),
-                min_size=int(os.environ.get("DB_POOL_MIN", "2") or 2),
-                max_size=int(os.environ.get("DB_POOL_MAX", "10") or 10),
-                kwargs={
-                    "row_factory": dict_row,
-                    "connect_timeout": 15,
-                    # Neon closes idle connections; keepalives help the OS notice, and the checks below replace dead ones.
-                    "keepalives": 1,
-                    "keepalives_idle": 30,
-                    "keepalives_interval": 10,
-                    "keepalives_count": 3,
-                },
-                check=_check_connection_if_idle,  # test a pooled connection that sat idle before handing it out
-                reset=_note_connection_returned,
-                max_idle=120,  # recycle before the server's idle timeout
-                max_lifetime=900,
-                reconnect_timeout=60,
-                open=True,
-            )
-        return _pool
 
 
 def _ensure_schema(database_url: str) -> None:
@@ -886,10 +682,8 @@ def db_pool(database_url: str) -> ConnectionPool:
 
 
 def close_store() -> None:
-    global _pool, _schema_ready, _persisted_rows
-    if _pool:
-        _pool.close()
-        _pool = None
+    global _schema_ready, _persisted_rows
+    _close_pool()
     _schema_ready = False
     _persisted_rows = {}
 
@@ -960,7 +754,7 @@ def open_job_summaries(database_url: str, limit: int | None = None) -> list[dict
         return (
             c["rows"] is not None
             and c["url"] == database_url
-            and c["epoch"] == _read_epoch
+            and c["epoch"] == read_cache_epoch()
             and time.monotonic() - c["at"] < _OPEN_JOBS_TTL_S
         )
 
@@ -969,7 +763,7 @@ def open_job_summaries(database_url: str, limit: int | None = None) -> list[dict
     if not fresh():
         with _open_jobs_lock:
             if not fresh():
-                epoch = _read_epoch
+                epoch = read_cache_epoch()
                 rows = _load_open_job_summaries(database_url, limit)
                 _open_jobs_cache.update(at=time.monotonic(), epoch=epoch, url=database_url, rows=rows)
     return [dict(r) for r in _open_jobs_cache["rows"]]

@@ -7,9 +7,11 @@ import os
 from typing import Any
 
 from app.services.storage import interview_artifacts_repo as art_repo
+from app.services.storage import keys as storage_keys
 from app.services.storage.s3_key_layout import (
     build_interview_report_object_key,
     build_interview_transcript_object_key,
+    build_new_layout_key,
     resolve_candidate_storage_id,
     resolve_tenant_id,
 )
@@ -44,11 +46,27 @@ async def _presign_artifact_row(row: dict, artifact_type: str, *, inline: bool =
     head = await asyncio.to_thread(head_object, str(row["s3_object_key"]))
     if not head:
         raise ArtifactStorageError("Artifact file is missing from storage.", status=404)
+    if storage_keys.is_legacy_key(str(row["s3_object_key"])):
+        storage_keys.note_legacy_read(artifact_type)
     name = "interview_report.pdf" if artifact_type == "report" else "transcript.json"
     mode = "inline" if inline else "attachment"
     ct = "application/pdf" if artifact_type == "report" else "application/json"
     signed = presign_download(str(row["s3_object_key"]), disposition=f'{mode}; filename="{name}"', content_type=ct)
     return {**signed, "contentType": ct, "filename": name, "sessionId": row.get("interview_id")}
+
+
+async def _next_report_version(pool, session_id: str, bucket: str | None) -> int:
+    """1 for the first report of an interview; previous new-layout version + 1 for a re-render (immutable names)."""
+    if not pool:
+        return 1
+    try:
+        prev = await asyncio.to_thread(art_repo.get_interview_artifact, pool, session_id, "report", bucket)
+    except Exception:
+        return 1
+    info = storage_keys.try_parse_key(str((prev or {}).get("s3_object_key") or ""))
+    if info is None or info.kind != "report" or not info.version:
+        return 1
+    return info.version + 1
 
 
 async def persist_interview_report_pdf_to_s3(**opts: Any) -> dict[str, Any]:
@@ -73,8 +91,22 @@ async def persist_interview_report_pdf_to_s3(**opts: Any) -> dict[str, Any]:
         raise ArtifactStorageError("Report must be a PDF file.", status=400)
     tenant_id = resolve_tenant_id(user=opts.get("account"), session_organization_id=session.get("organizationId"))
     candidate_id = resolve_candidate_storage_id(account=opts.get("account"), session=session, email=email)
-    object_key = build_interview_report_object_key(tenant_id=tenant_id, interview_id=session_id, candidate_id=candidate_id)
     bucket = s3_env()["bucket"]
+    # S3_NEW_LAYOUT=true: report.pdf, then report.v<N>.pdf for each re-render (never overwritten). Default: the legacy
+    # users/<id>/report/<interview_id>.pdf key, overwritten in place.
+    object_key = None
+    if storage_keys.new_layout_enabled():
+        version = await _next_report_version(opts.get("pool"), session_id, bucket)
+        object_key = build_new_layout_key(
+            lambda cid: storage_keys.interview_report_key(cid, session_id, version),
+            account=opts.get("account"),
+            session=session,
+            what="report",
+        )
+    if object_key is None:
+        object_key = build_interview_report_object_key(
+            tenant_id=tenant_id, interview_id=session_id, candidate_id=candidate_id
+        )
     await asyncio.to_thread(upload_object, key=object_key, body=buf, content_type="application/pdf")
     try:
         await asyncio.to_thread(
@@ -106,15 +138,23 @@ async def persist_interview_transcript_to_s3(**opts: Any) -> dict[str, Any] | No
         raise ArtifactStorageError("Interview session not found.", status=404)
     tenant_id = resolve_tenant_id(user=opts.get("account"), session_organization_id=session.get("organizationId"))
     candidate_id = resolve_candidate_storage_id(account=opts.get("account"), session=session, email=email)
-    object_key = build_interview_transcript_object_key(
+    new_key = build_new_layout_key(
+        lambda cid: storage_keys.interview_transcript_key(cid, session_id),
+        account=opts.get("account"),
+        session=session,
+        what="transcript",
+    )
+    object_key = new_key or build_interview_transcript_object_key(
         tenant_id=tenant_id,
         interview_id=session_id,
         candidate_id=candidate_id,
     )
+    # New layout (design 4.2, data minimisation): the body names the candidate by account id, not e-mail.
+    owner = {"candidateId": storage_keys.parse_key(new_key).owner_id} if new_key else {"candidateEmail": email}
     payload = {
         "sessionId": session_id,
         "tenantId": tenant_id,
-        "candidateEmail": email,
+        **owner,
         "completedAt": session.get("completedAt"),
         "questions": opts.get("questions") or [],
         "answers": opts.get("answers") or [],

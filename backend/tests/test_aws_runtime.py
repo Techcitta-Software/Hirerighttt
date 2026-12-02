@@ -25,6 +25,7 @@ def test_database_url_is_built_from_parts_with_the_password_escaped(monkeypatch)
 def test_aurora_connection_uses_dns_name_and_verifies_the_certificate(monkeypatch, tmp_path):
     from psycopg.conninfo import conninfo_to_dict
 
+    from app.db import resolve_pg_host as pg_host
     from app.db import store
 
     bundle = tmp_path / "db-ca.pem"
@@ -32,7 +33,7 @@ def test_aurora_connection_uses_dns_name_and_verifies_the_certificate(monkeypatc
     monkeypatch.setenv("PG_DIRECT_DNS", "true")
     monkeypatch.setenv("PG_SSL_ROOT_CERT", str(bundle))
     called = []
-    monkeypatch.setattr(store, "resolve_pg_host", lambda h: called.append(h) or ("10.0.0.1", h))
+    monkeypatch.setattr(pg_host, "resolve_pg_host", lambda h: called.append(h) or ("10.0.0.1", h))
     info = conninfo_to_dict(
         store._pool_conninfo("postgresql://hireright:secret@db.cluster-x.ap-south-1.rds.amazonaws.com:5432/hireright?sslmode=require")
     )
@@ -47,10 +48,11 @@ def test_aurora_connection_uses_dns_name_and_verifies_the_certificate(monkeypatc
 def test_local_neon_connection_is_unchanged(monkeypatch):
     from psycopg.conninfo import conninfo_to_dict
 
+    from app.db import resolve_pg_host as pg_host
     from app.db import store
 
     monkeypatch.delenv("PG_DIRECT_DNS", raising=False)
-    monkeypatch.setattr(store, "resolve_pg_host", lambda h: ("203.0.113.7", h))
+    monkeypatch.setattr(pg_host, "resolve_pg_host", lambda h: ("203.0.113.7", h))
     info = conninfo_to_dict(store._pool_conninfo("postgresql://u:p@ep-x.neon.tech/neondb?sslmode=require"))
     assert info["hostaddr"] == "203.0.113.7" and info["host"] == "ep-x.neon.tech"
 

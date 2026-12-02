@@ -3,10 +3,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import re
+import uuid
 from typing import Any
 
+from app.services.storage import keys as storage_keys
 from app.services.storage.s3_key_layout import (
     build_candidate_resume_object_key,
+    build_new_layout_key,
+    extension_from_filename,
     key_belongs_to_candidate,
     resolve_candidate_storage_id,
 )
@@ -103,15 +107,24 @@ async def upload_resume_to_object_storage(**opts) -> dict[str, Any]:
     buf = opts["buffer"]
     content_type = infer_resume_content_type(filename, opts.get("contentType"))
     account = {"id": opts.get("ownerUserId")} if opts.get("ownerUserId") else None
-    candidate_id = resolve_candidate_storage_id(account=account, email=email)
-    key = build_candidate_resume_object_key(candidate_id=candidate_id, filename=filename)
+    # S3_NEW_LAYOUT=true: <env>/candidates/<id>/resumes/<resume_id>/original.<ext> (immutable; a new upload gets a new
+    # resume_id). Off (default): the legacy users/<id>/resume/resume.<ext> key.
+    resume_id = str(opts.get("resumeId") or uuid.uuid4())
+    ext = extension_from_filename(filename).lstrip(".") or "pdf"
+    key = build_new_layout_key(
+        lambda cid: storage_keys.candidate_resume_key(cid, resume_id, ext), account=account, what="resume"
+    )
+    file_id = resume_id if key else None
+    if key is None:
+        candidate_id = resolve_candidate_storage_id(account=account, email=email)
+        key = build_candidate_resume_object_key(candidate_id=candidate_id, filename=filename)
     # S3 PUT off the event loop (a 0.3-1 s network call)
     uploaded = await asyncio.to_thread(upload_object, key=key, body=buf, content_type=content_type)
     return {
         "storageProvider": "s3",
         "bucket": uploaded["bucket"],
         "storagePath": key,
-        "fileId": None,
+        "fileId": file_id,
         "resumeUrl": RESUME_DOWNLOAD_API_PATH,
     }
 
@@ -131,6 +144,8 @@ async def resolve_resume_download_from_profile(
         err = ValueError("No stored resume file for this account.")
         err.status = 404  # type: ignore[attr-defined]
         raise err
+    if storage_keys.is_legacy_key(str(key)):
+        storage_keys.note_legacy_read("resume")
     name = stored_resume_filename(str(key), profile.get("resumeName"))
     stored_type = profile.get("resumeContentType") or profile.get("contentType")
     content_type = infer_resume_content_type(name, str(stored_type) if stored_type else None)

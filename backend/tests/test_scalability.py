@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 
+from app.data import cache as read_cache  # the read cache moved here from app.db.store (WP1)
 from app.db import store
 from app.server import runtime
 from app.services.vendor import org_candidates as oc
@@ -13,7 +14,7 @@ from app.services.vendor import org_candidates as oc
 
 @pytest.fixture(autouse=True)
 def _clean_cache(monkeypatch):
-    monkeypatch.setattr(store, "_READ_TTL_S", 60.0)
+    monkeypatch.setattr(read_cache, "_READ_TTL_S", 60.0)
     store.invalidate_read_caches()
     yield
     store.invalidate_read_caches()
@@ -45,7 +46,7 @@ def test_throttled_sync_skips_query_while_fresh_and_refreshes_after_write():
 
 
 def test_throttled_sync_disabled_when_ttl_zero(monkeypatch):
-    monkeypatch.setattr(store, "_READ_TTL_S", 0)
+    monkeypatch.setattr(read_cache, "_READ_TTL_S", 0)
     calls = []
 
     @store._throttled_sync
