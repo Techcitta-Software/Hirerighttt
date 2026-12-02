@@ -125,11 +125,31 @@ _NONTECH_TITLES_RAW = (
     "call center",
     "contact center",
     "recruiter",
+    "it recruiter",
+    "us it recruiter",
+    "technical recruiter",
     "talent acquisition",
+    "talent sourcer",
+    "talent mapping",
+    "candidate mapping",
+    "requirement mapping",
+    "recruitment mapping",
+    "mapping executive",
+    "mapping specialist",
+    "recruitment consultant",
+    "recruitment executive",
+    "recruitment coordinator",
+    "hiring coordinator",
+    "sourcing specialist",
+    "bench sales",
+    "staffing specialist",
+    "staffing recruiter",
     "human resources",
     "hr executive",
     "hr manager",
     "hr generalist",
+    "hr business partner",
+    "people operations",
     "operations executive",
     "operations manager",
     "admin executive",
@@ -231,6 +251,10 @@ _NONTECH_SKILLS_RAW = (
     "ticketing",
     "sla",
     "recruitment",
+    "candidate mapping",
+    "requirement mapping",
+    "boolean search",
+    "bench sales",
     "payroll",
     "tally",
     "quickbooks",
@@ -376,6 +400,36 @@ def _title_strings(profile: dict) -> list[str]:
         if title:
             titles.append(title)
     return titles
+
+
+_STAFFING_TITLE_PHRASES = _phrases((
+    "recruiter",
+    "it recruiter",
+    "us it recruiter",
+    "technical recruiter",
+    "recruitment",
+    "recruiting",
+    "talent acquisition",
+    "talent sourcer",
+    "talent mapping",
+    "candidate mapping",
+    "requirement mapping",
+    "recruitment mapping",
+    "mapping executive",
+    "mapping specialist",
+    "sourcing specialist",
+    "bench sales",
+    "staffing",
+    "hiring coordinator",
+))
+
+
+def _is_staffing_title(raw: str) -> bool:
+    """IT recruiter, mapping, and staffing titles. These are talent acquisition, not general HR."""
+    norm = normalize_evidence(raw)
+    if not norm:
+        return False
+    return any(_has_phrase(norm, phrase) for phrase in _STAFFING_TITLE_PHRASES)
 
 
 def _match_title(raw: str) -> tuple[str, str] | None:
@@ -542,6 +596,10 @@ def _classify_resume_core(profile: dict | None) -> dict[str, str]:
     has_tech_title = bool(tech_titles)
     has_non_title = bool(non_titles)
     no_title = not has_tech_title and not has_non_title
+
+    if _is_staffing_title(deciding_raw):
+        # Java, React and AWS on a recruiter or mapping resume are the stacks they hire for, not a software job.
+        return _result("non_technical", "high", "talent_acquisition_title")
 
     if deciding_hit and deciding_hit[0] == "mixed":
         phrase = deciding_hit[1]

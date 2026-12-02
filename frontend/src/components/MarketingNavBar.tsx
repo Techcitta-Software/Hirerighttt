@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { prefetchOnIntent, prefetchRouteChunk } from '../routeImports'
-import { getApiToken } from '../lib/api'
 import { requireApiForAuth } from '../lib/authConfig'
 import { apiSessionStatus, clearStoredAuth } from '../lib/authSession'
 import { getUser, type User } from '../lib/store'
@@ -67,8 +66,7 @@ export function MarketingNavBar() {
     let cancelled = false
     async function refresh() {
       const local = getUser()
-      if (!local || (requireApiForAuth() && !getApiToken())) {
-        if (local) clearStoredAuth()
+      if (!local) {
         if (!cancelled) setUser(null)
         return
       }

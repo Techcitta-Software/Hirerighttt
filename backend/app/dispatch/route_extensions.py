@@ -187,6 +187,8 @@ async def try_extended_routes(
         app = get_org_application_for_recruiter(db, access["tenant"]["organization"]["id"], app_id, vendor_scope(access))
         if not app:
             return json_fn(404, {"error": "Applicant not found."})
+        if str(app.get("status") or "").lower() == "withdrawn":
+            return json_fn(409, {"error": "This candidate withdrew their application."})
         status_updated = False
         if body.get("status"):
             # Only the pipeline states the product knows; anything else was stored verbatim (QA: "<script>").

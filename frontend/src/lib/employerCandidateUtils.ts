@@ -26,6 +26,7 @@ export function mapApplicantStatusFromApi(status: string): EmployerApplicant['st
     interviewed: 'In Review',
     shortlisted: 'Shortlisted',
     rejected: 'Rejected',
+    withdrawn: 'Withdrawn',
   }
   return map[status] || 'New'
 }
@@ -37,6 +38,7 @@ export function mapApplicantStatusToApi(status: EmployerApplicant['status']): st
     Shortlisted: 'shortlisted',
     Interviewing: 'interviewed',
     Rejected: 'rejected',
+    Withdrawn: 'withdrawn',
   }
   return map[status] || 'applied'
 }
@@ -47,6 +49,7 @@ export function mapVendorApplicant(a: VendorApplicant): EmployerApplicant {
     interviewed: 'In Review',
     shortlisted: 'Shortlisted',
     rejected: 'Rejected',
+    withdrawn: 'Withdrawn',
   }
   const interviewResult = a.data.interviewResult as EmployerApplicant['interviewResult']
   const overallFromInterview =

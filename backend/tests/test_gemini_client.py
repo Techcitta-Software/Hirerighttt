@@ -70,6 +70,13 @@ def test_uses_first_key_when_it_works():
     assert c.calls == [("key-one", "model-a")]
 
 
+def test_successive_calls_start_on_the_next_key():
+    first = FakeClient(lambda k, m: FakeResponse(200, text="one"))
+    second = FakeClient(lambda k, m: FakeResponse(200, text="two"))
+    assert run(first).key_index == 1 and first.calls == [("key-one", "model-a")]
+    assert run(second).key_index == 2 and second.calls == [("key-two", "model-a")]
+
+
 def test_invalid_first_key_falls_over_to_second_key():
     def script(k, m):
         return err(400, "API key not valid. Please pass a valid API key.", "INVALID_ARGUMENT") if k == "key-one" else FakeResponse(200, text="from two")

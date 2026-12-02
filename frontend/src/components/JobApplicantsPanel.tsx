@@ -35,6 +35,7 @@ const STATUS_TONE: Partial<Record<EmployerApplicant['status'], string>> = {
   Interviewing: styles.statusBrand,
   Shortlisted: styles.statusGood,
   Rejected: styles.statusBad,
+  Withdrawn: styles.statusBad,
 }
 
 /** Sentence-case display labels; the stored status values are unchanged. */
@@ -157,6 +158,7 @@ export function JobApplicantsPanel({ rows, loading, onViewDocument, onOpenApplic
             <option value="Interviewing">Interviewing</option>
             <option value="Shortlisted">Shortlisted</option>
             <option value="Rejected">Rejected</option>
+            <option value="Withdrawn">Withdrawn</option>
           </select>
         </label>
         <label className={styles.filterField}>

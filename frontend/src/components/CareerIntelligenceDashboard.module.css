@@ -1142,9 +1142,11 @@
 }
 
 /* ─── PDF export (html2canvas captures at a fixed 900px width) ───
-   html2canvas paints grid/flex tracks and absolute bars on top of each other
-   when a track height collapses. Export only: stack every section in normal flow.
-   On-screen layout is unchanged. */
+   html2canvas collapses CSS grid tracks and paints later sections on top of
+   earlier ones. Export only: every on-screen grid becomes a flex row with
+   explicit widths that fit in 900px. Card chrome is 42px (20px padding and
+   1px border, each side), so full-width card content is laid out in 850px.
+   On-screen selectors are unchanged. */
 .dashboardContainer[data-pdf-export] {
   container-type: normal !important;
   contain: none !important;
@@ -1162,6 +1164,7 @@
   flex: none !important;
   float: none !important;
   transform: none !important;
+  background: #ffffff !important;
 }
 
 .dashboardContainer[data-pdf-export] > * {
@@ -1169,8 +1172,10 @@
   position: static !important;
   float: none !important;
   clear: both !important;
-  width: auto !important;
-  max-width: 100% !important;
+  box-sizing: border-box !important;
+  width: 900px !important;
+  min-width: 900px !important;
+  max-width: 900px !important;
   height: auto !important;
   min-height: 0 !important;
   max-height: none !important;
@@ -1187,74 +1192,613 @@
 
 .dashboardContainer[data-pdf-export] .card,
 .dashboardContainer[data-pdf-export] .headerCard,
-.dashboardContainer[data-pdf-export] .footerRibbon,
-.dashboardContainer[data-pdf-export] .candidateProfileRow,
-.dashboardContainer[data-pdf-export] .candidateLeftBlock,
-.dashboardContainer[data-pdf-export] .metaGridRight,
-.dashboardContainer[data-pdf-export] .summaryCard,
-.dashboardContainer[data-pdf-export] .summaryBody,
-.dashboardContainer[data-pdf-export] .summaryStats,
-.dashboardContainer[data-pdf-export] .scoreBandList,
-.dashboardContainer[data-pdf-export] .healthList,
-.dashboardContainer[data-pdf-export] .healthRow,
-.dashboardContainer[data-pdf-export] .donutRow,
-.dashboardContainer[data-pdf-export] .rowGridTwo,
-.dashboardContainer[data-pdf-export] .rowGridThree,
-.dashboardContainer[data-pdf-export] .starSummaryGrid,
-.dashboardContainer[data-pdf-export] .footerTopRow,
-.dashboardContainer[data-pdf-export] .brandRow,
-.dashboardContainer[data-pdf-export] .cardHead,
-.dashboardContainer[data-pdf-export] .strengthsList,
-.dashboardContainer[data-pdf-export] .growthAreasList,
-.dashboardContainer[data-pdf-export] .priorityList,
-.dashboardContainer[data-pdf-export] .growthList,
-.dashboardContainer[data-pdf-export] .positioningIcons,
-.dashboardContainer[data-pdf-export] .skillsRibbon,
-.dashboardContainer[data-pdf-export] .rolePills {
-  display: block !important;
-  grid-template-columns: none !important;
-  grid-template-rows: none !important;
-  grid-auto-rows: auto !important;
+.dashboardContainer[data-pdf-export] .footerRibbon {
   position: static !important;
   float: none !important;
-  width: auto !important;
-  max-width: 100% !important;
   height: auto !important;
   min-height: 0 !important;
   max-height: none !important;
   overflow: visible !important;
   transform: none !important;
+  overflow-wrap: anywhere;
 }
 
-.dashboardContainer[data-pdf-export] .candidateProfileRow > *,
-.dashboardContainer[data-pdf-export] .metaGridRight > *,
-.dashboardContainer[data-pdf-export] .summaryCard > *,
-.dashboardContainer[data-pdf-export] .summaryStats > *,
-.dashboardContainer[data-pdf-export] .scoreBandList > *,
-.dashboardContainer[data-pdf-export] .healthRow > *,
-.dashboardContainer[data-pdf-export] .donutRow > *,
-.dashboardContainer[data-pdf-export] .rowGridTwo > *,
-.dashboardContainer[data-pdf-export] .rowGridThree > *,
-.dashboardContainer[data-pdf-export] .starSummaryGrid > *,
-.dashboardContainer[data-pdf-export] .footerTopRow > *,
-.dashboardContainer[data-pdf-export] .brandRow > *,
-.dashboardContainer[data-pdf-export] .strengthsList > li,
-.dashboardContainer[data-pdf-export] .growthAreasList > li,
-.dashboardContainer[data-pdf-export] .priorityList > li,
-.dashboardContainer[data-pdf-export] .growthList > li,
-.dashboardContainer[data-pdf-export] .positioningIcons > li {
-  display: block !important;
+/* Two columns: 440 + 16 + 440 = 896 inside the 900px capture. */
+.dashboardContainer[data-pdf-export] .rowGridTwo,
+.dashboardContainer[data-pdf-export] .rowGridThree,
+.dashboardContainer[data-pdf-export] .summaryCard,
+.dashboardContainer[data-pdf-export] .candidateProfileRow,
+.dashboardContainer[data-pdf-export] .metaGridRight,
+.dashboardContainer[data-pdf-export] .summaryStats,
+.dashboardContainer[data-pdf-export] .scoreBandList,
+.dashboardContainer[data-pdf-export] .healthRow,
+.dashboardContainer[data-pdf-export] .donutRow,
+.dashboardContainer[data-pdf-export] .starSummaryGrid,
+.dashboardContainer[data-pdf-export] .footerTopRow,
+.dashboardContainer[data-pdf-export] .brandRow,
+.dashboardContainer[data-pdf-export] .cardHead,
+.dashboardContainer[data-pdf-export] .candidateLeftBlock,
+.dashboardContainer[data-pdf-export] .skillsRibbon,
+.dashboardContainer[data-pdf-export] .rolePills {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 0 !important;
   position: static !important;
   float: none !important;
-  grid-column: auto !important;
-  grid-row: auto !important;
-  width: auto !important;
-  max-width: 100% !important;
   height: auto !important;
   min-height: 0 !important;
-  margin: 0 0 12px !important;
+  max-height: none !important;
   overflow: visible !important;
   transform: none !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .rowGridTwo {
+  width: 900px !important;
+  min-width: 900px !important;
+  max-width: 900px !important;
+}
+
+.dashboardContainer[data-pdf-export] .rowGridTwo > * {
+  display: block !important;
+  flex: 0 0 440px !important;
+  width: 440px !important;
+  min-width: 440px !important;
+  max-width: 440px !important;
+  margin: 0 16px 0 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Three columns: 288 * 3 + 16 * 2 = 896. */
+.dashboardContainer[data-pdf-export] .rowGridThree {
+  width: 900px !important;
+  min-width: 900px !important;
+  max-width: 900px !important;
+}
+
+.dashboardContainer[data-pdf-export] .rowGridThree > * {
+  display: block !important;
+  flex: 0 0 288px !important;
+  width: 288px !important;
+  min-width: 288px !important;
+  max-width: 288px !important;
+  margin: 0 16px 0 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .rowGridTwo > *:last-child,
+.dashboardContainer[data-pdf-export] .rowGridThree > *:last-child {
+  margin-right: 0 !important;
+}
+
+/* Summary: 300 + 32 + 520 = 852 inside the 858px card content box. */
+.dashboardContainer[data-pdf-export] .summaryCard {
+  width: 900px !important;
+  max-width: 900px !important;
+}
+
+.dashboardContainer[data-pdf-export] .summaryCard > .summaryScore {
+  display: block !important;
+  flex: 0 0 300px !important;
+  width: 300px !important;
+  min-width: 300px !important;
+  max-width: 300px !important;
+  margin: 0 32px 0 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .summaryCard > .summaryBody {
+  display: block !important;
+  flex: 0 0 520px !important;
+  width: 520px !important;
+  min-width: 520px !important;
+  max-width: 520px !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .summaryStats {
+  flex-wrap: nowrap !important;
+  width: 520px !important;
+  min-width: 520px !important;
+  max-width: 520px !important;
+}
+
+.dashboardContainer[data-pdf-export] .summaryStats > * {
+  display: block !important;
+  flex: 0 0 130px !important;
+  width: 130px !important;
+  min-width: 130px !important;
+  max-width: 130px !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreBandList {
+  flex-wrap: wrap !important;
+  align-content: flex-start !important;
+  width: 512px !important;
+  min-width: 512px !important;
+  max-width: 512px !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreBandList > * {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
+  flex: 0 0 246px !important;
+  width: 246px !important;
+  min-width: 246px !important;
+  max-width: 246px !important;
+  margin: 0 20px 6px 0 !important;
+  gap: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreBandList .bandBadge {
+  flex: 0 0 88px !important;
+  width: 88px !important;
+  min-width: 88px !important;
+  max-width: 88px !important;
+  margin: 0 12px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreBandList .bandLabel {
+  flex: 0 0 140px !important;
+  width: 140px !important;
+  min-width: 0 !important;
+  max-width: 140px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreBandList > *:nth-child(2n) {
+  margin-right: 0 !important;
+}
+
+/* Header profile: 360 + 32 + 456 = 848 inside the header content box. */
+.dashboardContainer[data-pdf-export] .brandRow,
+.dashboardContainer[data-pdf-export] .cardHead {
+  justify-content: space-between !important;
+  width: 850px !important;
+  min-width: 850px !important;
+  max-width: 100% !important;
+}
+
+.dashboardContainer[data-pdf-export] .brandRow > .logoTitle {
+  display: flex !important;
+  flex: 0 0 420px !important;
+  width: 420px !important;
+  min-width: 420px !important;
+  max-width: 420px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .cardHead > .cardTitle {
+  flex: 0 0 280px !important;
+  width: 280px !important;
+  min-width: 280px !important;
+  max-width: 280px !important;
+  margin: 0 16px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .cardHead > .donutLegend {
+  display: flex !important;
+  flex: 0 0 546px !important;
+  flex-wrap: wrap !important;
+  width: 546px !important;
+  min-width: 546px !important;
+  max-width: 546px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .candidateProfileRow {
+  width: 848px !important;
+  min-width: 848px !important;
+  max-width: 100% !important;
+}
+
+.dashboardContainer[data-pdf-export] .candidateProfileRow > .candidateLeftBlock {
+  display: flex !important;
+  flex: 0 0 360px !important;
+  width: 360px !important;
+  min-width: 360px !important;
+  max-width: 360px !important;
+  margin: 0 32px 0 0 !important;
+  align-items: center !important;
+}
+
+.dashboardContainer[data-pdf-export] .candidateLeftBlock > .avatarBox {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 64px !important;
+  width: 64px !important;
+  min-width: 64px !important;
+  max-width: 64px !important;
+  height: 64px !important;
+  margin: 0 16px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .candidateLeftBlock > .candidateInfo {
+  flex: 0 0 276px !important;
+  width: 276px !important;
+  min-width: 276px !important;
+  max-width: 276px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .candidateProfileRow > .metaGridRight {
+  display: flex !important;
+  flex: 0 0 456px !important;
+  flex-wrap: wrap !important;
+  align-content: flex-start !important;
+  width: 456px !important;
+  min-width: 456px !important;
+  max-width: 456px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .metaGridRight > * {
+  display: block !important;
+  flex: 0 0 216px !important;
+  width: 216px !important;
+  min-width: 216px !important;
+  max-width: 216px !important;
+  margin: 0 20px 12px 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .metaGridRight > *:nth-child(2n) {
+  margin-right: 0 !important;
+}
+
+/* Score-by-area rows: 244 + 16 + 406 + 16 + 48 + 16 + 104 = 850. */
+.dashboardContainer[data-pdf-export] .healthList {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  width: 850px !important;
+  max-width: 100% !important;
+  gap: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .healthRow {
+  align-items: center !important;
+  width: 850px !important;
+  min-width: 850px !important;
+  max-width: 100% !important;
+}
+
+.dashboardContainer[data-pdf-export] .healthRow > .healthCategory {
+  flex: 0 0 244px !important;
+  width: 244px !important;
+  min-width: 244px !important;
+  max-width: 244px !important;
+  margin: 0 16px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .healthRow > .healthScoreNum {
+  flex: 0 0 48px !important;
+  width: 48px !important;
+  min-width: 48px !important;
+  max-width: 48px !important;
+  margin: 0 16px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .healthRow > .healthPerformanceTag {
+  flex: 0 0 104px !important;
+  width: 104px !important;
+  min-width: 104px !important;
+  max-width: 104px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .donutRow {
+  flex-wrap: wrap !important;
+  align-content: flex-start !important;
+  width: 848px !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+.dashboardContainer[data-pdf-export] .donutRow > * {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  flex: 0 0 160px !important;
+  width: 160px !important;
+  min-width: 160px !important;
+  max-width: 160px !important;
+  margin: 0 12px 12px 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .donutRow > *:nth-child(5n) {
+  margin-right: 0 !important;
+}
+
+/* Star grid: 276 * 3 + 8 * 2 = 844. */
+.dashboardContainer[data-pdf-export] .starSummaryGrid {
+  flex-wrap: wrap !important;
+  align-content: flex-start !important;
+  width: 844px !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+.dashboardContainer[data-pdf-export] .starSummaryGrid > * {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  flex: 0 0 276px !important;
+  width: 276px !important;
+  min-width: 276px !important;
+  max-width: 276px !important;
+  margin: 0 8px 8px 0 !important;
+  gap: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboardContainer[data-pdf-export] .starSummaryGrid > *:nth-child(3n) {
+  margin-right: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .starSummaryItem > .starCategoryName {
+  flex: 0 0 100px !important;
+  width: 100px !important;
+  min-width: 100px !important;
+  max-width: 100px !important;
+  margin: 0 8px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .starSummaryItem > .starString {
+  flex: 0 0 64px !important;
+  width: 64px !important;
+  min-width: 64px !important;
+  max-width: 64px !important;
+  margin: 0 8px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .starSummaryItem > .starLevelTag {
+  flex: 0 0 72px !important;
+  width: 72px !important;
+  min-width: 72px !important;
+  max-width: 72px !important;
+  margin: 0 !important;
+}
+
+/* Footer: 240 + 40 + 560 = 840 inside the 850px content width. */
+.dashboardContainer[data-pdf-export] .footerTopRow {
+  width: 840px !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+.dashboardContainer[data-pdf-export] .footerTopRow > .finalStatusGroup {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 0 0 240px !important;
+  width: 240px !important;
+  min-width: 240px !important;
+  max-width: 240px !important;
+  margin: 0 40px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .footerTopRow > .recommendedRoles {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 0 0 560px !important;
+  width: 560px !important;
+  min-width: 560px !important;
+  max-width: 560px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .skillsRibbon,
+.dashboardContainer[data-pdf-export] .rolePills {
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  align-content: flex-start !important;
+}
+
+.dashboardContainer[data-pdf-export] .skillsRibbon {
+  width: 850px !important;
+  max-width: 100% !important;
+}
+
+.dashboardContainer[data-pdf-export] .rolePills {
+  width: 560px !important;
+  max-width: 100% !important;
+}
+
+.dashboardContainer[data-pdf-export] .skillsRibbon > *,
+.dashboardContainer[data-pdf-export] .rolePills > * {
+  display: inline-block !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  max-width: 100% !important;
+  margin: 0 8px 8px 0 !important;
+}
+
+/* Lists stay vertical. Icon and text stay on one row inside the column. */
+.dashboardContainer[data-pdf-export] .strengthsList,
+.dashboardContainer[data-pdf-export] .growthAreasList,
+.dashboardContainer[data-pdf-export] .priorityList {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 390px !important;
+  max-width: 100% !important;
+  gap: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .strengthsList > li,
+.dashboardContainer[data-pdf-export] .growthAreasList > li {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
+  width: 390px !important;
+  max-width: 100% !important;
+  margin: 0 0 12px !important;
+  gap: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .strengthsList > li > svg,
+.dashboardContainer[data-pdf-export] .growthAreasList > li > svg {
+  flex: 0 0 14px !important;
+  width: 14px !important;
+  min-width: 14px !important;
+  max-width: 14px !important;
+  margin: 4px 8px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .strengthsList > li > span,
+.dashboardContainer[data-pdf-export] .growthAreasList > li > span {
+  flex: 0 0 368px !important;
+  width: 368px !important;
+  min-width: 0 !important;
+  max-width: 368px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .priorityList > li {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
+  width: 390px !important;
+  max-width: 100% !important;
+  margin: 0 0 16px !important;
+  gap: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .priorityNum,
+.dashboardContainer[data-pdf-export] .coachAvatar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 auto !important;
+}
+
+.dashboardContainer[data-pdf-export] .priorityItem > .priorityNum {
+  width: 24px !important;
+  min-width: 24px !important;
+  max-width: 24px !important;
+  height: 24px !important;
+  margin: 0 12px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .priorityItem > div {
+  flex: 0 0 354px !important;
+  width: 354px !important;
+  min-width: 0 !important;
+  max-width: 354px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .coachBubble {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
+  width: 390px !important;
+  max-width: 100% !important;
+  gap: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .coachBubble > .coachAvatar {
+  width: 40px !important;
+  min-width: 40px !important;
+  max-width: 40px !important;
+  height: 40px !important;
+  margin: 0 12px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .coachBubble > div:last-child {
+  flex: 0 0 338px !important;
+  width: 338px !important;
+  min-width: 0 !important;
+  max-width: 338px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .growthList {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 240px !important;
+  max-width: 100% !important;
+  gap: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .growthList > li {
+  display: block !important;
+  width: 240px !important;
+  max-width: 100% !important;
+  margin: 0 0 12px !important;
+}
+
+.dashboardContainer[data-pdf-export] .growthItemHeader,
+.dashboardContainer[data-pdf-export] .alignRow {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
+  width: 240px !important;
+  max-width: 100% !important;
+  gap: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .growthItemHeader > span:first-child,
+.dashboardContainer[data-pdf-export] .alignRow > .alignCaption {
+  flex: 0 0 156px !important;
+  width: 156px !important;
+  min-width: 0 !important;
+  max-width: 156px !important;
+  margin: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .growthItemHeader > span:first-child {
+  flex-basis: 176px !important;
+  width: 176px !important;
+  max-width: 176px !important;
+  margin: 0 12px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .growthItemHeader > span:last-child {
+  flex: 0 0 52px !important;
+  width: 52px !important;
+  min-width: 52px !important;
+  max-width: 52px !important;
+  margin: 0 !important;
+  text-align: right !important;
+}
+
+.dashboardContainer[data-pdf-export] .alignRow > .alignValue {
+  flex: 0 0 72px !important;
+  width: 72px !important;
+  min-width: 72px !important;
+  max-width: 72px !important;
+  margin: 0 12px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .positioningIcons {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 850px !important;
+  max-width: 100% !important;
+  gap: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .positioningIcons > li {
+  display: block !important;
+  width: 850px !important;
+  max-width: 100% !important;
+  margin: 0 0 8px !important;
 }
 
 /* Keep the thin score bars inside their tracks. Absolute fills were escaping a 0-height grid. */
@@ -1263,11 +1807,33 @@
   display: block !important;
   position: relative !important;
   width: 100% !important;
+  min-width: 48px !important;
   height: 6px !important;
   min-height: 6px !important;
   max-height: 6px !important;
   margin: 8px 0 !important;
   overflow: hidden !important;
+}
+
+.dashboardContainer[data-pdf-export] .healthRow > .barTrack {
+  flex: 0 0 406px !important;
+  width: 406px !important;
+  min-width: 406px !important;
+  max-width: 406px !important;
+  margin: 0 16px 0 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .rowGridThree .barTrack,
+.dashboardContainer[data-pdf-export] .radarSvg {
+  width: 240px !important;
+  min-width: 0 !important;
+  max-width: 240px !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreScaleTrack {
+  width: 250px !important;
+  min-width: 250px !important;
+  max-width: 100% !important;
 }
 
 .dashboardContainer[data-pdf-export] .scoreScaleFill,
@@ -1287,13 +1853,30 @@
   margin: 0 !important;
 }
 
-.dashboardContainer[data-pdf-export] .summaryScore {
-  padding-right: 0 !important;
-  border-right: none !important;
-}
-
 .dashboardContainer[data-pdf-export] .posIconBox {
   position: relative !important;
+}
+
+/* A block captured on its own is a full 900px page slice, not a column width. */
+.dashboardContainer[data-pdf-export] [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .rowGridTwo > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .rowGridThree > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .summaryCard > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .candidateProfileRow > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .metaGridRight > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .summaryStats > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .scoreBandList > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .healthRow[data-pdf-capture],
+.dashboardContainer[data-pdf-export] .healthRow > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .donutRow > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .starSummaryGrid > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .footerTopRow > [data-pdf-capture],
+.dashboardContainer[data-pdf-export] .candidateLeftBlock > [data-pdf-capture] {
+  width: 900px !important;
+  min-width: 900px !important;
+  max-width: 900px !important;
+  flex: none !important;
+  margin: 0 !important;
 }
 
 @media print {

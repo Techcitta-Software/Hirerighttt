@@ -36,7 +36,6 @@ import {
   apiChangePassword,
   apiLogout,
   apiSignup,
-  getApiToken,
   setApiToken,
 } from '../lib/api'
 import { pullProfileFromApi, syncSessionFromApi } from '../lib/apiSync'
@@ -334,7 +333,7 @@ export function LoginPage({
   // Already signed in: login can resume into workspace, but Get started /signup must always show
   // the signup form (never jump back to the last unfinished onboarding step).
   const [resumingSession, setResumingSession] = useState(
-    () => !explicitLogin && !explicitSignup && Boolean(getUser() && getApiToken()),
+    () => !explicitLogin && !explicitSignup && Boolean(getUser()),
   )
 
   // Prefill login after signup or navigation state

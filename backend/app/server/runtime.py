@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 from typing import Any
 
@@ -118,9 +117,11 @@ def client_ip(request: Request) -> str:
             return viewer.rsplit(":", 1)[0].strip("[]") or viewer
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
-            first = forwarded.split(",")[0].strip()
-            if first:
-                return first
+            # The caller can put any address first. The nearest proxy appends the address it actually saw, so the
+            # last entry is the one a single proxy (Render) added.
+            parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+            if parts:
+                return parts[-1]
     if request.client:
         return request.client.host
     return "local"
@@ -166,8 +167,11 @@ def forget_sessions(*, token: str | None = None, email: str | None = None) -> No
 
 
 async def require_auth_email(request: Request) -> str:
-    header = request.headers.get("authorization") or ""
-    token = re.sub(r"^Bearer\s+", "", header, flags=re.I).strip()
+    from app.server.session_cookie import assert_cookie_origin, read_session_token
+
+    token, source = read_session_token(request)
+    if source == "cookie":
+        assert_cookie_origin(request)
     if not token or len(token) > 256:
         raise HTTPException(status_code=401, detail="Unauthorized")
     email = _cached_session_email(token)

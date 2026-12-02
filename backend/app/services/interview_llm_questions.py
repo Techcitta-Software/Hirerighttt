@@ -272,6 +272,39 @@ def _batch_system_prompt_non_technical(*, total: int, role: str, level: str, fre
     return batch_system_prompt(total=total, role=role, level=level, fresher=fresher, skip=skip, family=family)
 
 
+def _technical_fallback_question(
+    *, turn: int, purpose: str, role: str, prior: list[str], fresher: bool = False
+) -> dict[str, Any]:
+    """A concrete question when Gemini returns nothing, so the interview still advances."""
+    skill = "your main skill"
+    match = re.search(r"\bon ([^(]+)", purpose or "", re.I)
+    if match:
+        skill = match.group(1).strip().rstrip(".") or skill
+    if turn <= 1:
+        if fresher:
+            text = f"Tell me about your studies and the kind of {role} work you want to do."
+        else:
+            text = f"In your most recent role as a {role}, what did you own day to day?"
+        category = "Experience"
+    elif turn >= 5 or "project" in (purpose or "").lower():
+        text = f"Walk me through one project where you used {skill}. What did you build, and what was your part?"
+        category = "Experience"
+    else:
+        text = f"How does {skill} work in practice, and when would you choose it over a simpler option?"
+        category = "Technical"
+    if any(text.lower() == (p or "").strip().lower() for p in prior):
+        text = f"What is one trade-off you accept when you use {skill} on a real piece of work?"
+    return {
+        "text": text,
+        "category": category,
+        "keywords": [skill],
+        "hint": "Use one concrete example from your own work.",
+        "topic": skill[:80],
+        "focus": "local-fallback",
+        "fallback": True,
+    }
+
+
 def _pending_fallback_question() -> dict[str, Any]:
     return {
         "text": "",
@@ -400,9 +433,21 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
             q = _stamp_nontech_question(q, nt_meta, anchors)
         if q:
             return q
-    raise InterviewLlmQuestionError(
-        "LLM_QUESTION_FAILED",
-        "Gemini could not produce a valid interview question. Please try again.",
+    prior_texts = [p for p in prior if p]
+    if nontech and nt_meta is not None:
+        _log.warning("Live interview question: local fallback for turn %s (Gemini produced nothing usable)", turn)
+        return _nontech_fallback_for_turn(nt_meta, anchors, prior_texts, str(input.get("varietySeed") or ""))
+    profile = input.get("profile") if isinstance(input.get("profile"), dict) else {}
+    from app.services.interview_api import _is_fresher
+
+    fresher = _is_fresher(profile, level, ctx)
+    role_skills = [str(s) for s in (input.get("skillFocus") or []) if str(s).strip()]
+    if not role_skills:
+        role_skills = _resume_grounded_role_skills(role, profile, ctx)
+    plan = _turn_plan(total=total, fresher=fresher, role_skills=role_skills, from_job=bool(input.get("skillFocus")))
+    _log.warning("Live interview question: local fallback for turn %s (Gemini produced nothing usable)", turn)
+    return _technical_fallback_question(
+        turn=turn, purpose=str(plan.get(turn) or ""), role=role, prior=prior_texts, fresher=fresher
     )
 
 
@@ -535,17 +580,31 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
             payload["alreadyAsked"] = [q["text"] for q in ordered if q and q.get("text")]
         raw = await _gemini_generate(system, json.dumps(payload), temperature=temperature, max_tokens=8192)
         apply_batch(raw)
-    if not missing_turns():
-        return {
-            "questions": ordered,
-            "fallbackTurn": fallback_turn,
-            "closingTurn": closing_turn,
-            "totalTurns": total,
-        }
-    raise InterviewLlmQuestionError(
-        "LLM_QUESTION_FAILED",
-        "Gemini could not produce a valid interview question batch. Please try again.",
-    )
+    if missing_turns():
+        from app.services.gemini_client import status_snapshot
+
+        _log.warning(
+            "Interview plan: %d questions from the local fallback (Gemini: %s)",
+            len(missing_turns()),
+            (status_snapshot().get("lastError") or "no usable output")[:200],
+        )
+        for turn in missing_turns():
+            prior = [str(q.get("text") or "") for q in ordered if q and q.get("text")]
+            if nontech:
+                meta = nt_plan.get(turn) or {}
+                ordered[turn - 1] = _nontech_fallback_for_turn(
+                    meta, anchors, prior, str(input.get("varietySeed") or "")
+                )
+            else:
+                ordered[turn - 1] = _technical_fallback_question(
+                    turn=turn, purpose=str(plan.get(turn) or ""), role=role, prior=prior, fresher=fresher
+                )
+    return {
+        "questions": ordered,
+        "fallbackTurn": fallback_turn,
+        "closingTurn": closing_turn,
+        "totalTurns": total,
+    }
 
 
 def _jd_batch_system_prompt(*, total: int, role: str, level: str, tier: str, question_model: str = "") -> str:

@@ -553,7 +553,7 @@ def update_application_interview(
     from datetime import datetime, timezone
 
     # A vendor's decision (shortlisted / rejected) stands; the interview only moves a new applicant forward.
-    if str(app.get("status") or "applied").lower() not in ("shortlisted", "rejected"):
+    if str(app.get("status") or "applied").lower() not in ("shortlisted", "rejected", "withdrawn"):
         app["status"] = "interviewed"
     app["data"] = {
         **(app.get("data") or {}),

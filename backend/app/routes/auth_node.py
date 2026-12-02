@@ -8,6 +8,7 @@ import secrets
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from app.auth_passwords import hash_password, verify_password
 from app.auth_register import UniqueAccountError, register_account
@@ -18,6 +19,7 @@ from app.db.talent_index import upsert_candidate_talent
 from app.node_config import config, is_prod_like
 from app.proctoring.strip_proctoring import strip_interview_result_for_candidate
 from app.server import background, runtime
+from app.server.session_cookie import clear_session_cookie, read_session_token, session_json
 from app.services import audit, login_guard, password_reset as pw_reset
 from app.services.candidate_name import apply_resume_name, is_candidate_account
 from app.services.interview_question_model import apply_question_model
@@ -29,7 +31,7 @@ logger = logging.getLogger("hireright.auth")
 
 
 @router.post("/signup", status_code=201)
-async def signup(request: Request, body: dict) -> dict:
+async def signup(request: Request, body: dict) -> JSONResponse:
     ip = runtime.client_ip(request)
     if not config.signup_enabled:
         raise HTTPException(status_code=403, detail="Sign-up is disabled on this deployment.")
@@ -119,21 +121,26 @@ async def signup(request: Request, body: dict) -> dict:
             await asyncio.to_thread(_create_profile)  # never block the event loop on the database
     token = secrets.token_hex(16)
     await runtime.register_session(token, email)
-    return {
-        "token": token,
-        "user": {
-            "id": user["id"],
-            "name": user["name"],
-            "email": user["email"],
-            "role": user["role"],
-            "companyName": user.get("companyName"),
-            "phone": user.get("phone"),
+    return session_json(
+        request,
+        {
+            "token": token,
+            "user": {
+                "id": user["id"],
+                "name": user["name"],
+                "email": user["email"],
+                "role": user["role"],
+                "companyName": user.get("companyName"),
+                "phone": user.get("phone"),
+            },
         },
-    }
+        token,
+        status_code=201,
+    )
 
 
 @router.post("/login")
-async def login(request: Request, body: dict) -> dict:
+async def login(request: Request, body: dict) -> JSONResponse:
     ip = runtime.client_ip(request)
     email = str(body.get("email") or "").strip().lower()
     password = str(body.get("password") or "")
@@ -182,18 +189,22 @@ async def login(request: Request, body: dict) -> dict:
         entity_id=user["id"],
         meta={"ip": ip, "role": actual_role},
     )
-    return {
-        "token": token,
-        "user": {
-            "id": user["id"],
-            "name": user["name"],
-            "email": user["email"],
-            "role": actual_role,
-            "companyName": user.get("companyName"),
-            "phone": user.get("phone"),
-            "primaryOrganizationId": user.get("primaryOrganizationId"),
+    return session_json(
+        request,
+        {
+            "token": token,
+            "user": {
+                "id": user["id"],
+                "name": user["name"],
+                "email": user["email"],
+                "role": actual_role,
+                "companyName": user.get("companyName"),
+                "phone": user.get("phone"),
+                "primaryOrganizationId": user.get("primaryOrganizationId"),
+            },
         },
-    }
+        token,
+    )
 
 
 @router.post("/password/forgot")
@@ -275,7 +286,7 @@ async def reset_password(request: Request, body: dict) -> dict:
 
 
 @router.post("/password/change")
-async def change_password(request: Request, body: dict) -> dict:
+async def change_password(request: Request, body: dict) -> JSONResponse:
     """Signed-in password change (Settings > Email & password). Needs the current password; signs out every other
     session and returns a fresh token for this one."""
     email = await runtime.require_auth_email(request)
@@ -303,15 +314,21 @@ async def change_password(request: Request, body: dict) -> dict:
         await asyncio.to_thread(pw_reset.revoke_all_sessions, config.database_url, email)
     token = secrets.token_hex(16)
     await runtime.register_session(token, email)
-    return {"ok": True, "token": token, "message": "Password updated. Other devices were signed out."}
+    return session_json(
+        request,
+        {"ok": True, "token": token, "message": "Password updated. Other devices were signed out."},
+        token,
+    )
 
 
 @router.post("/logout")
-async def logout(request: Request) -> dict:
-    header = request.headers.get("authorization") or ""
-    token = re.sub(r"^Bearer\s+", "", header, flags=re.I).strip()
-    await runtime.logout_token(token)
-    return {"ok": True}
+async def logout(request: Request) -> JSONResponse:
+    token, _source = read_session_token(request)
+    if token:
+        await runtime.logout_token(token)
+    response = JSONResponse({"ok": True})
+    clear_session_cookie(response, request)
+    return response
 
 
 def _me_payload(email: str, lite: bool) -> dict:

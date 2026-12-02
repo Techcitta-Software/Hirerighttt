@@ -337,7 +337,7 @@ export type EmployerApplicant = {
   resumeText?: string
   interviewResult?: InterviewResult
   appliedAt: string
-  status: 'New' | 'Shortlisted' | 'In Review' | 'Interviewing' | 'Rejected'
+  status: 'New' | 'Shortlisted' | 'In Review' | 'Interviewing' | 'Rejected' | 'Withdrawn'
   integrityStatus?: 'verified' | 'pending' | 'unverified'
   interviewRecordingAvailable?: boolean
   aiScore?: number
@@ -829,7 +829,7 @@ export function calcProfileStrength(profile: SavedProfile | null): number {
 /** Minimum 0–100 interview overall to apply (0 = disabled for testing). */
 export const MIN_APPLY_SCORE = 0
 
-/** 0–100 interview overall used for apply gates and job match (not career scorecard scale). */
+/** 0–100 interview overall used for apply gates and job match. The career score is this same number. */
 export function resolveInterviewOverall(interview: InterviewResult | null | undefined): number | null {
   if (!interview) return null
   if (typeof interview.overall === 'number' && Number.isFinite(interview.overall)) {
@@ -857,6 +857,14 @@ export function normalizeInterviewResult(result: InterviewResult): InterviewResu
 export function interviewResultKey(email?: string) {
   const e = (email ?? getUser()?.email)?.trim().toLowerCase()
   return e ? `${RESULT_KEY}.${e}` : RESULT_KEY
+}
+
+/** Forgets this account's cached interview result (e.g. the server has none: never interviewed, or resume replaced). */
+export function clearInterviewResult(email?: string) {
+  const raw = (email ?? getUser()?.email)?.trim()
+  if (!raw) return
+  localStorage.removeItem(`${RESULT_KEY}.${raw.toLowerCase()}`)
+  if (raw !== raw.toLowerCase()) localStorage.removeItem(`${RESULT_KEY}.${raw}`)
 }
 
 export function hasInterviewScore(): boolean {

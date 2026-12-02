@@ -70,9 +70,28 @@ describe('HomePage hero', () => {
 
   it('keeps a single primary CTA in the hero and only safe external links', () => {
     const out = html(createElement(HomePage))
-    const hero = out.slice(out.indexOf('id="hero-title"'), out.indexOf('id="journey"'))
+    const heroStart = out.indexOf('id="hero-title"')
+    const heroEnd = out.indexOf('id="how"')
+    expect(heroStart).toBeGreaterThan(-1)
+    expect(heroEnd).toBeGreaterThan(heroStart)
+    const hero = out.slice(heroStart, heroEnd)
     expect(hero.match(/start the conversation/g)).toHaveLength(1)
+    expect(hero).toContain('href="#report"')
     for (const m of out.matchAll(/<a [^>]*target="_blank"[^>]*>/g)) expect(m[0]).toMatch(/rel="[^"]*noopener/)
+  })
+
+  it('keeps the page short: hero, how it works, a sample report and a closing CTA', () => {
+    const out = html(createElement(HomePage))
+    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
+    expect(main.match(/<section/g)).toHaveLength(4)
+    expect(main.indexOf('id="how"')).toBeLessThan(main.indexOf('id="report"'))
+    expect(main).toContain('illustrative sample')
+  })
+
+  it('stays candidate-facing: no organisation or hiring-side pitch in the page body', () => {
+    const out = html(createElement(HomePage))
+    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
+    expect(main).not.toMatch(/organi[sz]ation|employer|recruiter|vendor|enterprise|hiring team|for teams|for companies/i)
   })
 })
 

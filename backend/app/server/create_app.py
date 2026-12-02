@@ -159,6 +159,27 @@ def create_app() -> FastAPI:
         try:
             response = await call_next(request)
             response.headers["X-Request-ID"] = rid
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "DENY")
+            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+            response.headers.setdefault(
+                "Permissions-Policy", "camera=(self), microphone=(self), geolocation=()"
+            )
+            response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+            if (
+                request.url.path.startswith("/api")
+                and request.url.path != "/api/logout"
+                and response.status_code < 400
+            ):
+                from app.server.session_cookie import (
+                    COOKIE_NAME,
+                    response_already_sets_cookie,
+                    set_session_cookie,
+                )
+
+                held = (request.cookies.get(COOKIE_NAME) or "").strip()
+                if held and not response_already_sets_cookie(response):
+                    set_session_cookie(response, request, held)
             if request.url.path.startswith("/api") and request.url.path not in ("/api/health", "/api/health/live"):
                 logger.info(
                     "%s %s -> %s in %dms",

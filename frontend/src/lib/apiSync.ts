@@ -120,10 +120,16 @@ export async function pullInterviewFromApi(): Promise<InterviewResult | null> {
   try {
     const data = await apiMe()
     const remote = data.interview as InterviewResult | null | undefined
-    const { getInterviewResult, getUser, normalizeInterviewResult, saveInterviewResult } =
+    const { clearInterviewResult, getInterviewResult, getUser, normalizeInterviewResult, saveInterviewResult } =
       await import('./store')
     const user = getUser()
-    if (!user?.email || !remote) return getInterviewResult()
+    if (!user?.email) return getInterviewResult()
+    if (!remote) {
+      // The server is the source of truth: no interview there means none for this account. A browser copy is
+      // stale (older session, replaced resume, earlier account data) and must not show on the dashboard/report.
+      clearInterviewResult(user.email)
+      return null
+    }
 
     const local = getInterviewResult()
     const remoteTime = Date.parse(remote.date || '')

@@ -5,6 +5,7 @@ import { isEndInterviewRequest } from './answerTiming'
 import { ensureApiSession } from './apiSession'
 import { candidateFullName } from './store'
 import { clientLlmAllowed } from './clientLlm'
+import { isNetworkError } from './candidateMessages'
 
 import {
   generateAdaptiveQuestionClient,
@@ -59,6 +60,11 @@ export async function fetchNextAdaptiveQuestion(options: {
   lastQuestion: Question
   lastAnswer: string
   varietySeed?: string
+  /** Index of the answered question: the server records the answer with /next too, so /answer and /next can run
+   *  in parallel without either write losing it. */
+  questionIndex?: number
+  advanceReason?: string
+  signal?: AbortSignal
 }): Promise<Question> {
   const maxTurns =
     options.totalTurns ??
@@ -90,7 +96,10 @@ export async function fetchNextAdaptiveQuestion(options: {
         lastQuestion: options.lastQuestion,
         lastAnswer: options.lastAnswer,
         varietySeed,
+        questionIndex: options.questionIndex,
+        advanceReason: options.advanceReason,
       }),
+      signal: options.signal,
     })
     const data = (await res.json().catch(() => ({}))) as {
       complete?: boolean
@@ -110,7 +119,12 @@ export async function fetchNextAdaptiveQuestion(options: {
   } catch (err) {
     if (err instanceof Error && err.message === 'INTERVIEW_COMPLETE') throw err
     if (err instanceof InterviewLlmError) throw err
+    // B2: a dropped connection is not an LLM failure. Rethrow it as-is so sendWithReconnect waits for the network
+    // and retries, instead of the candidate getting "couldn't prepare the next question".
+    if (isNetworkError(err)) throw err
+    if (options.signal?.aborted) throw err
   }
+  if (options.signal?.aborted) throw new Error('INTERVIEW_NEXT_ABORTED')
 
   if (clientLlmAllowed()) {
     return generateAdaptiveQuestionClient({

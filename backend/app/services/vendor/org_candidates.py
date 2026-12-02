@@ -32,6 +32,8 @@ def _status_from_app(app: dict) -> str:
         return "Shortlisted"
     if st == "rejected":
         return "Rejected"
+    if st == "withdrawn":
+        return "Withdrawn"
     return "New"
 
 
@@ -53,6 +55,7 @@ def _with_stored_interview(db: dict, row: dict) -> dict:
     out = {**row, "interviewResult": stored}
     if row.get("status") == "New":
         out["status"] = "In Review"
+    # A withdrawn application stays withdrawn even when a scored interview is still on file.
     return out
 
 

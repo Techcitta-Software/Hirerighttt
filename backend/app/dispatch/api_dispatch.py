@@ -1856,7 +1856,9 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             # Answers the server recorded turn by turn win; the browser only supplies the final turn's answer.
             answers = authoritative_answers(session, answers, questions)
             pair_count = min(len(questions), len(answers))
-            if not pair_count:
+            # Skipped / silent turns are stored as "". A session where nothing was said is not an interview:
+            # scoring it would save a 0/100 result that replaces the candidate's real dashboard and report.
+            if not pair_count or not any(str(a).strip() for a in answers[:pair_count]):
                 return _json(400, {"error": "At least one answer is required to score the interview."})
             scored_questions = questions[:pair_count]
             scored_answers = answers[:pair_count]
@@ -1994,16 +1996,16 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 return _json(400, {"error": "Application id must be a string."})
             if given_id is not None and len(str(given_id)) > 100:
                 return _json(400, {"error": "Application id is too long."})
-            record = {
-                **body,
-                "id": str(given_id) if given_id not in (None, "") else secrets.token_hex(6),
-                "appliedAt": body.get("appliedAt") or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                "status": body.get("status") or "Applied",
-            }
+            from app.services.vendor.candidate_applications import candidate_submitted_application
+
+            new_id = str(given_id) if given_id not in (None, "") else secrets.token_hex(6)
+            applied_at = body.get("appliedAt") or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             db.setdefault("applications", {}).setdefault(email, [])
-            idx = next((i for i, a in enumerate(db["applications"][email]) if a.get("id") == record["id"]), -1)
+            idx = next((i for i, a in enumerate(db["applications"][email]) if str(a.get("id")) == new_id), -1)
+            previous = db["applications"][email][idx] if idx >= 0 else None
+            record = candidate_submitted_application(body, previous, new_id=new_id, applied_at=applied_at)
             if idx >= 0:
-                db["applications"][email][idx] = {**db["applications"][email][idx], **record}
+                db["applications"][email][idx] = record
             else:
                 db["applications"][email].insert(0, record)
             if persistence_ready(config.database_url):
@@ -2170,9 +2172,27 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             profile = await asyncio.to_thread(runtime.merge_interview_profile, db, email, body.get("profile"))
             account = await asyncio.to_thread(find_user, db, email=email)
             digest = ia.summarize_profile(profile, account.get("name") if account else None)
+            # A copy: the merge below may edit the session's own turn dicts in place.
+            previous = [dict(t) for t in session.get("history") or [] if isinstance(t, dict)]
             history = runtime.merge_turn_into_interview_history(
                 body.get("history") or session.get("history") or [], body.get("lastQuestion"), body.get("lastAnswer")
             )
+            # The client may send /answer and /next at the same time: /next records the answer the same way (same
+            # empty-overwrite guard, advance reason kept), so whichever write lands last still has it.
+            answered_index = _int_param(body.get("questionIndex"), -1, lo=-1, hi=100)
+            if answered_index >= 0 and body.get("lastQuestion"):
+                history = ivlife.record_answer(
+                    {"questions": session.get("questions") or [], "history": history},
+                    answered_index, body.get("lastQuestion"), str(body.get("lastAnswer") or ""),
+                    advance_reason=str(body.get("advanceReason") or "") or None,
+                )
+            for i, turn in enumerate(history):
+                if i < len(previous) and "advanceReason" not in turn and previous[i].get("advanceReason"):
+                    turn["advanceReason"] = previous[i]["advanceReason"]
+                if i < len(previous) and not str(turn.get("answer") or "").strip():
+                    kept = str(previous[i].get("answer") or "")
+                    if kept.strip():
+                        turn["answer"] = kept
             session["history"] = history
             total_turns = session.get("totalTurns") or ia.INTERVIEW_TURN_COUNT
             if len(history) >= total_turns:
@@ -2311,9 +2331,21 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             if not app_id:
                 return _json(400, {"error": "Application id required."})
             db = ctx.load_db()
-            lst = [a for a in (db.get("applications") or {}).get(email) or [] if str(a.get("id")) != app_id]
+            rows = list((db.get("applications") or {}).get(email) or [])
+            if persistence_ready(config.database_url) and not any(str(a.get("id")) == app_id for a in rows):
+                stored = await asyncio.to_thread(db_store.load_job_applications_for_email, config.database_url, email)
+                rows = stored or rows
+            target = next((a for a in rows if str(a.get("id")) == app_id), None)
+            from app.services.vendor.candidate_applications import withdraw_linked_employer_application
+
+            withdrawn = withdraw_linked_employer_application(db, email, app_id, target)
+            lst = [a for a in rows if str(a.get("id")) != app_id]
             db.setdefault("applications", {})[email] = lst
             if persistence_ready(config.database_url):
+                job_id = str((target or withdrawn or {}).get("jobId") or "")
+                await asyncio.to_thread(
+                    db_store.mark_employer_application_withdrawn, config.database_url, email, app_id, job_id
+                )
                 await asyncio.to_thread(db_store.delete_job_application_record, config.database_url, email, app_id)
             await ctx.save_db(db)
             return _json(200, {"applications": lst})

@@ -3,28 +3,60 @@
  *
  * The server sends raw 16-bit PCM, mono, 24 kHz. Chunks are decoded and scheduled back to back on one
  * AudioContext, so the first words play about a second after the request and the rest follows without gaps.
- * If the voice cannot start (no key, quota used up, offline) `speakNeural` resolves `false` straight away and the
- * caller uses the browser's own voice instead; after a failure the neural path rests briefly so the next
- * question is not delayed by another doomed request.
+ *
+ * Every request goes through an in-memory clip cache keyed by the exact text, so a line can be fetched BEFORE it is
+ * needed (prefetchNeuralSpeech: the next question while the candidate answers, the short acknowledgements once in
+ * the lobby) and then starts instantly. Text over TTS_MAX_CHARS is split into sentences and played as consecutive
+ * clips instead of being cut off by the server (B8).
+ *
+ * If the voice cannot start (no key, quota used up, offline, no audio within FIRST_AUDIO_TIMEOUT_MS) `speakNeural`
+ * resolves `false` and the caller uses the browser's own voice instead; after a failure the neural path rests
+ * briefly so the next question is not delayed by another doomed request. The lobby decides the voice path once
+ * (chooseNeuralVoicePath): when the neural voice does not work there, the whole interview uses the device voice.
  */
 import { apiFetch } from './api'
 import { SPEECH_WATCHDOG_MARGIN_MS } from './speech'
 
 const SAMPLE_RATE = 24_000
-/** Wait this long for the first audio before giving up and using the device voice. */
-const FIRST_AUDIO_TIMEOUT_MS = 6_000
+/** Wait this long for the first audio before giving up and using the device voice (was 6 s). */
+export const FIRST_AUDIO_TIMEOUT_MS = 2_500
 /** After a failed start, skip the neural voice for this long. */
-const REST_AFTER_FAILURE_MS = 60_000
+export const REST_AFTER_FAILURE_MS = 60_000
 /** Audio buffered before playback starts, so a slow network chunk does not cause a stutter. */
 const PREROLL_SECONDS = 0.25
+/** The server truncates longer text (backend services/tts.py MAX_CHARS); longer text is split client-side. */
+export const TTS_MAX_CHARS = 700
+/** Clips kept in memory (~48 KB per second of speech; pinned clips are not counted against this). */
+const CACHE_LIMIT = 12
+/** Volume while the candidate talks over Ava (before she stops). */
+export const DUCK_GAIN = 0.2
 
 let restUntil = 0
 let sharedContext: AudioContext | null = null
+let masterGain: GainNode | null = null
 
-export function isNeuralVoiceEnabled(): boolean {
+export type NeuralVoicePath = 'unknown' | 'neural' | 'device'
+let voicePath: NeuralVoicePath = 'unknown'
+
+export function neuralVoicePath(): NeuralVoicePath {
+  return voicePath
+}
+
+/** Tests / a new interview: forget the lobby decision and any rest period. */
+export function resetNeuralVoiceState(): void {
+  voicePath = 'unknown'
+  restUntil = 0
+  clearNeuralSpeechCache({ keepPinned: false })
+}
+
+function neuralSupported(): boolean {
   if (typeof window === 'undefined') return false
   if (import.meta.env.VITE_NEURAL_VOICE === 'false') return false
-  if (!(window.AudioContext || (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext)) return false
+  return Boolean(window.AudioContext || (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext)
+}
+
+export function isNeuralVoiceEnabled(): boolean {
+  if (!neuralSupported() || voicePath === 'device') return false
   return Date.now() >= restUntil
 }
 
@@ -36,7 +68,59 @@ function audioContext(): AudioContext {
   } catch {
     sharedContext = new Ctor()
   }
+  masterGain = null
   return sharedContext
+}
+
+/** Everything Ava says goes through one gain node, so barge-in can duck her instantly. */
+function output(ctx: AudioContext): AudioNode {
+  if (masterGain) return masterGain
+  if (typeof (ctx as Partial<AudioContext>).createGain !== 'function') return ctx.destination
+  masterGain = ctx.createGain()
+  masterGain.gain.value = 1
+  masterGain.connect(ctx.destination)
+  return masterGain
+}
+
+function setGain(value: number): void {
+  if (!masterGain || !sharedContext) return
+  try {
+    masterGain.gain.cancelScheduledValues?.(sharedContext.currentTime)
+    masterGain.gain.setTargetAtTime?.(value, sharedContext.currentTime, 0.03)
+    if (typeof masterGain.gain.setTargetAtTime !== 'function') masterGain.gain.value = value
+  } catch {
+    masterGain.gain.value = value
+  }
+}
+
+/** The candidate started talking over Ava: lower her voice at once (barge-in stops her shortly after). */
+export function duckNeuralSpeech(level = DUCK_GAIN): void {
+  setGain(level)
+}
+
+export function restoreNeuralSpeech(): void {
+  setGain(1)
+}
+
+/**
+ * Call synchronously inside the "Enter interview room" click (B11): iOS Safari only lets audio start from a user
+ * gesture, and the context used to be created later, after async work, where resume() could be refused.
+ */
+export function unlockNeuralAudio(): void {
+  if (!neuralSupported()) return
+  try {
+    const ctx = audioContext()
+    output(ctx)
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined)
+    // A one-sample silent buffer started inside the gesture unlocks output on older iOS versions.
+    const buffer = ctx.createBuffer(1, 1, SAMPLE_RATE)
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(ctx.destination)
+    source.start(0)
+  } catch {
+    /* no audio output: the device voice is used */
+  }
 }
 
 /** 16-bit little-endian PCM bytes -> floats in [-1, 1]. `bytes.length` must be even. */
@@ -46,6 +130,253 @@ export function pcm16ToFloat32(bytes: Uint8Array): Float32Array {
   for (let i = 0; i < out.length; i += 1) out[i] = view.getInt16(i * 2, true) / 32768
   return out
 }
+
+/**
+ * Text the server would truncate (over `max` characters) as consecutive parts, split at sentence ends (then commas,
+ * then spaces) so every word is spoken. Short text comes back as one part.
+ */
+export function splitTextForTts(text: string, max = TTS_MAX_CHARS): string[] {
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (!clean) return []
+  if (clean.length <= max) return [clean]
+  const pieces: string[] = []
+  const sentences = clean.match(/[^.!?]+(?:[.!?]+|$)/g) ?? [clean]
+  const pushLong = (piece: string) => {
+    let rest = piece.trim()
+    while (rest.length > max) {
+      const window = rest.slice(0, max)
+      let cut = Math.max(window.lastIndexOf(', '), window.lastIndexOf('; '))
+      if (cut < max * 0.4) cut = window.lastIndexOf(' ')
+      if (cut <= 0) cut = max
+      else cut += 1
+      pieces.push(rest.slice(0, cut).trim())
+      rest = rest.slice(cut).trim()
+    }
+    if (rest) pieces.push(rest)
+  }
+  for (const sentence of sentences) {
+    const s = sentence.trim()
+    if (s) pushLong(s)
+  }
+  const parts: string[] = []
+  for (const piece of pieces) {
+    const last = parts[parts.length - 1]
+    if (last && last.length + 1 + piece.length <= max) parts[parts.length - 1] = `${last} ${piece}`
+    else parts.push(piece)
+  }
+  return parts
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Clip cache: one streaming download per exact text, shared by prefetch and playback.
+// ---------------------------------------------------------------------------------------------------------------
+
+type Clip = {
+  text: string
+  chunks: Float32Array[]
+  done: boolean
+  failed: boolean
+  controller: AbortController
+  waiters: Set<() => void>
+  pinned: boolean
+  users: number
+  lastUsed: number
+}
+
+const clips = new Map<string, Clip>()
+
+function wake(clip: Clip): void {
+  const waiters = [...clip.waiters]
+  clip.waiters.clear()
+  for (const w of waiters) w()
+}
+
+function evictClip(text: string): void {
+  const clip = clips.get(text)
+  if (!clip) return
+  clips.delete(text)
+  if (!clip.done) {
+    clip.failed = true
+    clip.controller.abort()
+    wake(clip)
+  }
+}
+
+function trimCache(): void {
+  const unpinned = [...clips.values()].filter((c) => !c.pinned && c.users === 0).sort((a, b) => a.lastUsed - b.lastUsed)
+  let excess = [...clips.values()].filter((c) => !c.pinned).length - CACHE_LIMIT
+  for (const clip of unpinned) {
+    if (excess <= 0) break
+    evictClip(clip.text)
+    excess -= 1
+  }
+}
+
+function startClip(text: string, pinned = false): Clip {
+  const existing = clips.get(text)
+  if (existing && !existing.failed) {
+    existing.pinned ||= pinned
+    existing.lastUsed = Date.now()
+    return existing
+  }
+  if (existing) clips.delete(text)
+  const clip: Clip = {
+    text,
+    chunks: [],
+    done: false,
+    failed: false,
+    controller: new AbortController(),
+    waiters: new Set(),
+    pinned,
+    users: 0,
+    lastUsed: Date.now(),
+  }
+  clips.set(text, clip)
+  trimCache()
+  void (async () => {
+    try {
+      const res = await apiFetch('/api/interview/tts', {
+        method: 'POST',
+        body: JSON.stringify({ text }),
+        signal: clip.controller.signal,
+        background: true,
+      })
+      if (!res.ok || !res.body) throw new Error(`tts ${res.status}`)
+      const reader = res.body.getReader()
+      let carry: Uint8Array | null = null
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (clip.failed) return
+        if (done) break
+        if (!value || value.length === 0) continue
+        let bytes = value
+        if (carry) {
+          const joined = new Uint8Array(carry.length + bytes.length)
+          joined.set(carry, 0)
+          joined.set(bytes, carry.length)
+          bytes = joined
+          carry = null
+        }
+        if (bytes.length % 2 === 1) {
+          carry = bytes.slice(bytes.length - 1)
+          bytes = bytes.slice(0, bytes.length - 1)
+        }
+        if (!bytes.length) continue
+        clip.chunks.push(pcm16ToFloat32(bytes))
+        wake(clip)
+      }
+      if (!clip.chunks.length) throw new Error('tts empty')
+      clip.done = true
+    } catch {
+      clip.failed = true
+      // A failed clip is never served from the cache; the next request for this text tries again.
+      if (clips.get(text) === clip) clips.delete(text)
+    } finally {
+      wake(clip)
+    }
+  })()
+  return clip
+}
+
+/** Waits for a new chunk / the end of the clip, at most `timeoutMs` (resolves false on timeout) or until `stop`. */
+function waitForClip(clip: Clip, timeoutMs: number | null, stop: Set<() => void>): Promise<boolean> {
+  return new Promise((resolve) => {
+    let timer: number | undefined
+    const done = (ok: boolean) => {
+      if (timer !== undefined) window.clearTimeout(timer)
+      clip.waiters.delete(onWake)
+      stop.delete(onStop)
+      resolve(ok)
+    }
+    const onWake = () => done(true)
+    const onStop = () => done(true)
+    clip.waiters.add(onWake)
+    stop.add(onStop)
+    if (timeoutMs !== null) timer = window.setTimeout(() => done(false), Math.max(0, timeoutMs))
+  })
+}
+
+/**
+ * Start downloading `text` now so it plays instantly later. `pinned` clips (the acknowledgements) are never evicted.
+ * Does nothing when the neural voice is off or resting.
+ */
+export function prefetchNeuralSpeech(text: string, options: { pinned?: boolean } = {}): void {
+  if (!isNeuralVoiceEnabled()) return
+  for (const part of splitTextForTts(text)) startClip(part, Boolean(options.pinned))
+}
+
+/** Every part of `text` is fully downloaded: speaking it starts with no network wait. */
+export function isNeuralSpeechReady(text: string): boolean {
+  if (!isNeuralVoiceEnabled()) return false
+  const parts = splitTextForTts(text)
+  return parts.length > 0 && parts.every((p) => clips.get(p)?.done === true)
+}
+
+/** A prefetch that is no longer needed (skipped / replaced question): stop its download. */
+export function cancelNeuralPrefetch(text: string): void {
+  for (const part of splitTextForTts(text)) {
+    const clip = clips.get(part)
+    if (clip && !clip.pinned && clip.users === 0) evictClip(part)
+  }
+}
+
+/** The interview ended / the page is closing: abort every download and free the memory. */
+export function clearNeuralSpeechCache(options: { keepPinned?: boolean } = {}): void {
+  for (const clip of [...clips.values()]) {
+    if (options.keepPinned && clip.pinned) continue
+    clips.delete(clip.text)
+    if (!clip.done) {
+      clip.failed = true
+      clip.controller.abort()
+      wake(clip)
+    }
+  }
+}
+
+/** Number of cached clips (tests / diagnostics). */
+export function neuralSpeechCacheSize(): number {
+  return clips.size
+}
+
+/**
+ * Lobby: decide once whether this interview uses the neural voice. Downloads `lines` (the acknowledgements, pinned)
+ * one after another; if the first one cannot be fetched within `timeoutMs` the interview uses the device voice, so a
+ * broken neural voice never costs dead air during the interview. Resolves the chosen path.
+ */
+export async function chooseNeuralVoicePath(lines: readonly string[], timeoutMs = 8_000): Promise<NeuralVoicePath> {
+  if (voicePath === 'neural') {
+    // Already decided (a retake): just make sure the clips are back in memory.
+    for (const line of lines) startClip(line, true)
+    return voicePath
+  }
+  if (voicePath !== 'unknown') return voicePath
+  if (!neuralSupported()) {
+    voicePath = 'device'
+    return voicePath
+  }
+  const [first, ...rest] = lines
+  if (!first) return voicePath
+  const clip = startClip(first, true)
+  const deadline = Date.now() + timeoutMs
+  while (!clip.done && !clip.failed && Date.now() < deadline) {
+    await waitForClip(clip, deadline - Date.now(), new Set())
+  }
+  if (!clip.done) {
+    if (!clip.failed) evictClip(first)
+    voicePath = 'device'
+    return voicePath
+  }
+  voicePath = 'neural'
+  for (const line of rest) {
+    const next = startClip(line, true)
+    while (!next.done && !next.failed) await waitForClip(next, null, new Set())
+  }
+  return voicePath
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Playback
+// ---------------------------------------------------------------------------------------------------------------
 
 export type NeuralPlayback = {
   /** Stops the audio and the download. Safe to call more than once. */
@@ -68,9 +399,12 @@ export function cancelNeuralSpeech(): void {
 export async function speakNeural(text: string, callbacks: Callbacks = {}): Promise<boolean> {
   if (!isNeuralVoiceEnabled() || !text.trim()) return false
   cancelNeuralSpeech()
+  const parts = splitTextForTts(text)
+  if (!parts.length) return false
 
-  const controller = new AbortController()
   const sources = new Set<AudioBufferSourceNode>()
+  const stopWaiting = new Set<() => void>()
+  const used: Clip[] = []
   let cancelled = false
   let streamDone = false
   let started = false
@@ -78,6 +412,8 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
   let nextTime = 0
 
   const ctx = audioContext()
+  const out = output(ctx)
+  restoreNeuralSpeech()
   let watchdog: number | undefined
   let lastProgressAt = 0
   const clearWatchdog = () => {
@@ -85,12 +421,20 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
     window.clearTimeout(watchdog)
     watchdog = undefined
   }
+  const release = () => {
+    for (const clip of used) {
+      clip.users = Math.max(0, clip.users - 1)
+      // A clip that never finished downloading (cancelled, stalled) is not kept: it could not be replayed.
+      if (!clip.done && !clip.pinned && clip.users === 0) evictClip(clip.text)
+    }
+    used.length = 0
+    for (const stop of [...stopWaiting]) stop()
+  }
   const handle: NeuralPlayback = {
     cancel: () => {
       if (cancelled) return
       cancelled = true
       clearWatchdog()
-      controller.abort()
       for (const s of sources) {
         try {
           s.onended = null
@@ -100,6 +444,7 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
         }
       }
       sources.clear()
+      release()
     },
   }
   const finish = () => {
@@ -107,6 +452,7 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
     ended = true
     clearWatchdog()
     if (active === handle) active = null
+    release()
     callbacks.onEnd?.()
   }
   // One timer: scheduled end (nextTime - currentTime) plus margin, or last progress plus margin when nothing is queued.
@@ -129,101 +475,82 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
     if (!cancelled && streamDone && sources.size === 0) finish()
   }
 
-  const firstAudioTimer = window.setTimeout(() => {
-    if (!started) controller.abort()
-  }, FIRST_AUDIO_TIMEOUT_MS)
+  const schedule = (samples: Float32Array) => {
+    if (cancelled || ended) return
+    const buffer = ctx.createBuffer(1, samples.length, SAMPLE_RATE)
+    buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0)
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(out)
+    nextTime = Math.max(nextTime, ctx.currentTime + 0.03)
+    source.onended = () => {
+      sources.delete(source)
+      if (!streamDone && sources.size === 0) armWatchdog()
+      maybeFinish()
+    }
+    sources.add(source)
+    source.start(nextTime)
+    nextTime += buffer.duration
+    lastProgressAt = Date.now()
+    armWatchdog()
+  }
+
+  let pending: Float32Array[] = []
+  let pendingSeconds = 0
+  const flushPending = () => {
+    for (const samples of pending) schedule(samples)
+    pending = []
+    pendingSeconds = 0
+  }
+  const beginPlayback = () => {
+    started = true
+    flushPending()
+    callbacks.onStart?.()
+  }
+
+  const firstAudioDeadline = Date.now() + FIRST_AUDIO_TIMEOUT_MS
 
   try {
     if (ctx.state === 'suspended') await ctx.resume().catch(() => undefined)
-    const res = await apiFetch('/api/interview/tts', {
-      method: 'POST',
-      body: JSON.stringify({ text }),
-      signal: controller.signal,
-      background: true,
-    })
-    if (!res.ok || !res.body) throw new Error(`tts ${res.status}`)
-
-    const reader = res.body.getReader()
-    let carry: Uint8Array | null = null
-    let pending: Float32Array[] = []
-    let pendingSeconds = 0
-
-    const schedule = (samples: Float32Array) => {
-      if (cancelled || ended) return
-      const buffer = ctx.createBuffer(1, samples.length, SAMPLE_RATE)
-      buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0)
-      const source = ctx.createBufferSource()
-      source.buffer = buffer
-      source.connect(ctx.destination)
-      nextTime = Math.max(nextTime, ctx.currentTime + 0.03)
-      source.onended = () => {
-        sources.delete(source)
-        if (!streamDone && sources.size === 0) armWatchdog()
-        maybeFinish()
-      }
-      sources.add(source)
-      source.start(nextTime)
-      nextTime += buffer.duration
-      lastProgressAt = Date.now()
-      armWatchdog()
-    }
-
-    const flushPending = () => {
-      for (const samples of pending) schedule(samples)
-      pending = []
-      pendingSeconds = 0
-    }
-
-    for (;;) {
-      const { done, value } = await reader.read()
+    for (let p = 0; p < parts.length; p += 1) {
       if (cancelled || ended) return started
-      if (done) break
-      if (!value || value.length === 0) continue
-      lastProgressAt = Date.now()
-      let bytes = value
-      if (carry) {
-        const joined = new Uint8Array(carry.length + bytes.length)
-        joined.set(carry, 0)
-        joined.set(bytes, carry.length)
-        bytes = joined
-        carry = null
-      }
-      if (bytes.length % 2 === 1) {
-        carry = bytes.slice(bytes.length - 1)
-        bytes = bytes.slice(0, bytes.length - 1)
-      }
-      if (!bytes.length) continue
-      const samples = pcm16ToFloat32(bytes)
-
-      if (!started) {
-        pending.push(samples)
-        pendingSeconds += samples.length / SAMPLE_RATE
-        if (pendingSeconds >= PREROLL_SECONDS) {
-          started = true
-          window.clearTimeout(firstAudioTimer)
-          flushPending()
-          callbacks.onStart?.()
+      const clip = startClip(parts[p])
+      clip.users += 1
+      clip.lastUsed = Date.now()
+      used.push(clip)
+      // The next part downloads while this one plays.
+      if (p + 1 < parts.length) startClip(parts[p + 1])
+      let index = 0
+      for (;;) {
+        if (cancelled || ended) return started
+        if (index < clip.chunks.length) {
+          const samples = clip.chunks[index]
+          index += 1
+          lastProgressAt = Date.now()
+          if (!started) {
+            pending.push(samples)
+            pendingSeconds += samples.length / SAMPLE_RATE
+            if (pendingSeconds >= PREROLL_SECONDS) beginPlayback()
+          } else {
+            schedule(samples)
+          }
+          continue
         }
-      } else {
-        schedule(samples)
+        if (clip.done) break
+        if (clip.failed) throw new Error('tts failed')
+        const ok = await waitForClip(clip, started ? null : firstAudioDeadline - Date.now(), stopWaiting)
+        if (!ok && !started) throw new Error('tts first audio timeout')
       }
     }
-
     streamDone = true
     if (!started) {
       // A short sentence can end before the pre-roll fills: play what arrived.
-      if (pending.length) {
-        started = true
-        flushPending()
-        callbacks.onStart?.()
-      } else {
-        throw new Error('tts empty')
-      }
+      if (pending.length) beginPlayback()
+      else throw new Error('tts empty')
     }
     maybeFinish()
     return true
   } catch {
-    window.clearTimeout(firstAudioTimer)
     if (cancelled) return started
     if (!started) {
       restUntil = Date.now() + REST_AFTER_FAILURE_MS
@@ -235,7 +562,5 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
     streamDone = true
     maybeFinish()
     return true
-  } finally {
-    window.clearTimeout(firstAudioTimer)
   }
 }

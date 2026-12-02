@@ -3,7 +3,7 @@
  */
 import type { NavigateFunction } from 'react-router-dom'
 import { consumeInviteReturn, peekInviteReturn, rememberInviteReturn } from './inviteReturn'
-import { apiMe, getApiToken, setApiToken } from './api'
+import { apiMe, getApiToken, hasApiSession, markCookieSession, setApiToken } from './api'
 import { isNetworkFailure } from './networkFailure'
 import { initialFormData, type ProfileFormData } from '../data/wizard'
 import { isOnboardingComplete, onboardingResumeStep, ONBOARDING_STEP_COUNT } from './onboardingProgress'
@@ -66,7 +66,6 @@ export async function isApiSessionValid(): Promise<boolean> {
 export async function apiSessionStatus(): Promise<'valid' | 'invalid' | 'offline'> {
   const user = getUser()
   if (!user?.email?.trim()) return 'invalid'
-  if (!getApiToken()) return 'invalid'
   const expected = user.email.trim().toLowerCase()
   const now = Date.now()
   if (
@@ -94,6 +93,7 @@ export async function apiSessionStatus(): Promise<'valid' | 'invalid' | 'offline
       sessionValidCache = { email: expected, ok: false, at: now }
       return 'invalid'
     }
+    if (!getApiToken()) markCookieSession()
     sessionValidCache = { email: expected, ok: true, at: now }
     return 'valid'
   } catch (err) {
@@ -112,7 +112,7 @@ export async function apiSessionStatus(): Promise<'valid' | 'invalid' | 'offline
 export async function restoreOnboardingFromServer(): Promise<void> {
   try {
     const user = getUser()
-    if (!user || user.role === 'employer' || !getApiToken()) return
+    if (!user || user.role === 'employer' || !hasApiSession()) return
     if (isOnboardingComplete(getProfile())) return
     const me = (await apiMe()) as {
       profile?: { completedSteps?: number } | null
@@ -236,11 +236,10 @@ export async function reconcileAuthOnAuthPage(options?: {
     return { action: 'none' }
   }
   const user = getUser()
-  const token = getApiToken()
 
-  if (!user && !token) return { action: 'none' }
+  if (!user && !hasApiSession()) return { action: 'none' }
 
-  if ((user && !token) || (!user && token)) {
+  if (!user && hasApiSession()) {
     clearStoredAuth()
     return {
       action: 'invalid',

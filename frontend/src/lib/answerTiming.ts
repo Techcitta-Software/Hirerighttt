@@ -3,29 +3,64 @@
  * delay candidates feel most (it used to be a flat 5 seconds of silence after every answer).
  */
 
-/** Silence (ms) after the last words before the answer is submitted. Under 25 words waits 4.5 s, 25 through
- *  60 waits 3 s, and a longer answer waits 2 s. Never below SPEECH_SETTLE_MS. */
+/**
+ * Silence (ms) after the candidate's LAST WORD before the answer counts as finished. `lastSpeechAt` is anchored to the
+ * real last voiced frame (moonshineVadStt subtracts the VAD's end-of-speech wait), so this silence is not counted on
+ * top of the VAD wait any more. Over 60 words: 1.2 s, 25 through 60: 1.6 s, under 25 (more likely to be a thinking
+ * pause): 2.2 s. An answer whose last words look unfinished ("…with the", "…for example…") waits
+ * UNFINISHED_SILENCE_MS instead. A trailing "and / so / because / um" never ends by itself (see voiceAnswerComplete).
+ */
 export function silenceAdvanceMs(transcript: string): number {
   const words = countWords(transcript)
-  const ms = words > 60 ? 2_000 : words >= 25 ? 3_000 : 4_500
-  return Math.max(SPEECH_SETTLE_MS, ms)
+  const ms = words > 60 ? 1_200 : words >= 25 ? 1_600 : 2_200
+  const base = Math.max(SPEECH_SETTLE_MS, ms)
+  return looksUnfinished(transcript) ? Math.max(base, UNFINISHED_SILENCE_MS) : base
+}
+
+/**
+ * Silence the VAD (moonshineVadStt) waits after the last voiced frame before it ends a speech segment (the library
+ * default is 1400). The answer-length silence below is measured from the REAL last word (see lastVoicedAt).
+ */
+export const VAD_REDEMPTION_MS = 700
+
+/**
+ * When the candidate actually stopped talking: the VAD fires speech-end VAD_REDEMPTION_MS after the last voiced
+ * frame, so the silence measured here starts from there (that wait used to be counted twice).
+ */
+export function lastVoicedAt(speechEndFiredAt: number, redemptionMs = VAD_REDEMPTION_MS): number {
+  return Math.max(0, speechEndFiredAt - redemptionMs)
 }
 
 /** A spoken answer needs at least this many words before it can end by itself (fewer is a false start). */
 export const MIN_ANSWER_WORDS = 6
 /** "…and", "…so", "…because": the candidate is mid-thought, never end the answer there. */
 const TRAILING_CONNECTOR_RE = /\b(and|so|because|but|like|or|um+|uh+|then)[\s,.…-]*$/i
-/** The visible "Moving on… keep talking to continue" countdown before a voice answer is submitted. */
-export const ENDING_COUNTDOWN_MS = 1_500
+/**
+ * Softer "probably not finished" endings: an article / preposition / "such as" as the last word, or a trailing
+ * ellipsis. These do not block the answer forever (a real sentence can end with "…familiar with."), they only use
+ * the longer UNFINISHED_SILENCE_MS wait.
+ */
+const UNFINISHED_TAIL_RE =
+  /(\b(the|a|an|to|of|with|for|from|by|into|onto|my|our|their|your|which|who|whose|if|when|while|although|though|also|plus|as|such as|for example|e\.g)[\s,…-]*$)|((\.\.\.|…)\s*$)/i
+/** Silence before an answer that looks unfinished (UNFINISHED_TAIL_RE) can end by itself. */
+export const UNFINISHED_SILENCE_MS = 3_000
+/** The visible "Moving on… keep talking to continue" countdown before a voice answer is submitted. Any new speech
+ *  (the VAD's first voiced frame, ~0.1 s) cancels it. */
+export const ENDING_COUNTDOWN_MS = 600
 export const ENDING_COUNTDOWN_LABEL = 'Moving on… keep talking to continue'
 
 export function endsWithConnector(transcript: string): boolean {
   return TRAILING_CONNECTOR_RE.test(transcript.trim())
 }
 
+export function looksUnfinished(transcript: string): boolean {
+  return UNFINISHED_TAIL_RE.test(transcript.trim())
+}
+
 /**
  * Has a spoken answer clearly ended? At least MIN_ANSWER_WORDS words (6), a silence that scales with the answer
- * (4.5 s under 25 words / 3 s for 25 through 60 / 2 s over 60), no trailing connector, and the recogniser is idle.
+ * (silenceAdvanceMs: 2.2 s under 25 words / 1.6 s for 25 through 60 / 1.2 s over 60, 3 s when it looks
+ * unfinished), no trailing connector, and the recogniser is idle.
  */
 export function voiceAnswerComplete(input: {
   transcript: string
@@ -134,8 +169,9 @@ export const SILENCE_NUDGE_PROMPT =
 /** Seconds left on the answer clock when the second (last) nudge is given. */
 export const TIME_LEFT_NUDGE_SEC = 30
 export const TIME_LEFT_NUDGE_PROMPT = 'About 30 seconds left.'
-/** Nothing advances (and Ava does not speak) within this long after the candidate's last words. */
-export const SPEECH_SETTLE_MS = 2_000
+/** Nothing advances (and Ava does not speak) within this long after the candidate's last words. Equal to the
+ *  shortest silenceAdvanceMs; lastSpeechAt is the real last-word time (VAD wait already subtracted). */
+export const SPEECH_SETTLE_MS = 1_200
 /**
  * The 3:00 ran out while speech recognition is still "capturing" or "transcribing" and there is no transcription
  * promise in flight. Wait this long so a real last sentence can land, then move on anyway. A hung phase with no
@@ -209,7 +245,7 @@ export type AnswerTickDecision =
 /**
  * What the answer loop should do on this tick:
  * - 'submit-now': the candidate said "next question" / "that's my answer" / "skip" (recogniser idle).
- * - 'start-countdown': a voice answer looks complete (voiceAnswerComplete): show the 1.5 s ENDING_COUNTDOWN_LABEL.
+ * - 'start-countdown': a voice answer looks complete (voiceAnswerComplete): show the 0.6 s ENDING_COUNTDOWN_LABEL.
  * - 'cancel-countdown': the candidate spoke again during the countdown: keep listening.
  * - 'submit': the countdown ran out with no new speech: submit the voice answer.
  * - 'nudge': SILENCE_NUDGE_MS of quiet and no answer yet: Ava nudges once and keeps listening.
@@ -247,6 +283,29 @@ export function decideAnswerTick(input: AnswerTickInput): AnswerTickDecision {
 }
 
 /**
+ * Event-driven answer loop: the next moment decideAnswerTick could return something other than 'wait' with no new
+ * input (end of the countdown, end of the silence window, the silence nudge). Returns 0 when nothing is scheduled;
+ * new speech, a phase change or the answer window opening re-run the loop anyway. The page keeps a slow safety poll
+ * for the answer clock / time-up.
+ */
+export function answerTickWakeAt(input: AnswerTickInput): number {
+  if (!input.answerWindowStartedAt) return 0
+  if (input.countdownStartedAt) return input.countdownStartedAt + ENDING_COUNTDOWN_MS
+  if (input.sttPhase !== 'idle') return 0
+  const text = input.transcript.trim()
+  const words = countWords(text)
+  const times: number[] = []
+  if (input.lastSpeechAt && words >= MIN_ANSWER_WORDS && !endsWithConnector(text)) {
+    times.push(input.lastSpeechAt + Math.max(SPEECH_SETTLE_MS, silenceAdvanceMs(text)))
+  }
+  if (words < MIN_ANSWER_WORDS && !input.nudged) {
+    times.push(Math.max(input.answerWindowStartedAt, input.lastSpeechAt || 0) + SILENCE_NUDGE_MS)
+  }
+  const future = times.filter((t) => t > 0)
+  return future.length ? Math.min(...future) : 0
+}
+
+/**
  * The 3:00 ran out: move on, but not within SPEECH_SETTLE_MS of their last words, and not if no listening window
  * was opened. A capturing/transcribing phase with no transcription promise that lasts past STUCK_STT_GRACE_MS
  * still moves on. While a promise is in flight this returns false; the caller submits into TRANSCRIPT_JOIN_MS.
@@ -279,7 +338,7 @@ export function isClosingStatement(q: { focus?: string | null } | null | undefin
   return focus === 'structured-closing' || focus === 'pending-closing'
 }
 
-/** The question the 400ms tick and the answer clock must read: the live list, at the live index. */
+/** The question the answer loop and the answer clock must read: the live list, at the live index. */
 export function questionAtTick<T>(questions: readonly T[] | null | undefined, index: number): T | undefined {
   if (!questions || index < 0 || index >= questions.length) return undefined
   return questions[index]

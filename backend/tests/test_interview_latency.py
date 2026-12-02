@@ -107,7 +107,7 @@ def test_start_batch_re_asks_only_the_missing_questions(monkeypatch):
             return g.GeminiResult(text=json.dumps({"questions": good}), model="m", key_index=1, attempts=1)
         return g.GeminiResult(text=json.dumps({"questions": [question(t) for t in turns]}), model="m", key_index=1, attempts=1)
 
-    monkeypatch.setattr(q, "generate_content", fake_generate)
+    monkeypatch.setattr(q, "generate_content_hedged", fake_generate)
     out = asyncio.run(
         q.generate_adaptive_question_batch_llm(
             {"role": "Backend Engineer", "level": "3 years", "fresher": False, "profile": {}, "ctx": {"skills": ["Python"]}}
@@ -127,3 +127,28 @@ def test_start_batch_re_asks_only_the_missing_questions(monkeypatch):
     closing = out["questions"][out["closingTurn"] - 1]
     assert closing["focus"] == "structured-closing"
     assert closing["text"]
+
+
+def test_open_role_interview_starts_when_gemini_returns_nothing(monkeypatch):
+    """A Gemini outage must not stop the interview. Empty slots become local questions."""
+    from app.services import interview_llm_questions as q
+
+    async def down(*_args, **_kwargs):
+        return ""
+
+    monkeypatch.setattr(q, "_gemini_generate", down)
+    monkeypatch.setattr("app.services.interview_api.llm_configured", lambda: True)
+    out = asyncio.run(
+        q.generate_adaptive_question_batch_llm(
+            {
+                "role": "Backend Engineer",
+                "level": "3 years",
+                "fresher": False,
+                "profile": {"skills": ["Python"]},
+                "ctx": {"skills": ["Python"]},
+            }
+        )
+    )
+    spoken = [item for item in out["questions"] if item.get("focus") != q.PENDING_FALLBACK_FOCUS]
+    assert spoken and all(str(item.get("text") or "").strip() for item in spoken)
+    assert any(item.get("fallback") for item in out["questions"])

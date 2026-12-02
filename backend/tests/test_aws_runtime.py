@@ -78,7 +78,7 @@ class _Req:
     [
         ({"cloudfront-viewer-address": "49.37.12.8:51234", "x-forwarded-for": "1.2.3.4, 49.37.12.8"}, "49.37.12.8"),
         ({"cloudfront-viewer-address": "2401:4900:1c3a::12:443"}, "2401:4900:1c3a::12"),
-        ({"x-forwarded-for": "49.37.12.8, 10.0.0.1"}, "49.37.12.8"),
+        ({"x-forwarded-for": "49.37.12.8, 10.0.0.1"}, "10.0.0.1"),
     ],
 )
 def test_client_ip_prefers_the_address_cloudfront_saw(monkeypatch, headers, expected):

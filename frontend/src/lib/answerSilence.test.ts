@@ -84,14 +84,16 @@ describe('no listening window, no advance (the Q3-skip bug)', () => {
 })
 
 describe('a question advances only on an answer, a skip, or the time running out', () => {
-  it('a real voice answer ends only after a silence, then a 1.5 s "keep talking" countdown', () => {
+  // Timing updated with the approved latency plan: silence measured from the real last word (2.2 s under 25 words)
+  // and a 0.6 s countdown, instead of 4.5 s after the VAD's own 1.4 s and a 1.5 s countdown.
+  it('a real voice answer ends only after a silence, then a 0.6 s "keep talking" countdown', () => {
     const transcript = 'I would start by profiling the slow query and then add an index on the filter column'
     const spoke = ASKED_AT + 20_000
     expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 1_000 })).toBe('wait')
-    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 4_400 })).toBe('wait') // under 25 words: 4.5 s
-    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 4_500 })).toBe('start-countdown')
-    const cd = spoke + 4_500
-    expect(tick({ transcript, lastSpeechAt: spoke, now: cd + 1_000, countdownStartedAt: cd })).toBe('wait')
+    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 2_100 })).toBe('wait') // under 25 words: 2.2 s
+    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 2_200 })).toBe('start-countdown')
+    const cd = spoke + 2_200
+    expect(tick({ transcript, lastSpeechAt: spoke, now: cd + ENDING_COUNTDOWN_MS - 1, countdownStartedAt: cd })).toBe('wait')
     expect(tick({ transcript, lastSpeechAt: spoke, now: cd + ENDING_COUNTDOWN_MS, countdownStartedAt: cd })).toBe('submit')
     // Any speech during the countdown cancels it.
     expect(tick({ transcript, lastSpeechAt: cd + 500, now: cd + 2_000, countdownStartedAt: cd })).toBe('cancel-countdown')
@@ -113,13 +115,14 @@ describe('a question advances only on an answer, a skip, or the time running out
     expect(ENDING_COUNTDOWN_LABEL).toMatch(/keep talking/i)
   })
 
-  it('long answers end sooner (2 s) and medium ones after 3 s', () => {
+  it('long answers end sooner (1.2 s) and medium ones after 1.6 s', () => {
     const long = Array.from({ length: 70 }, (_, i) => `w${i}`).join(' ')
     const medium = Array.from({ length: 30 }, (_, i) => `w${i}`).join(' ')
     const spoke = ASKED_AT + 5_000
-    expect(tick({ transcript: long, lastSpeechAt: spoke, now: spoke + 2_000 })).toBe('start-countdown')
-    expect(tick({ transcript: medium, lastSpeechAt: spoke, now: spoke + 2_900 })).toBe('wait')
-    expect(tick({ transcript: medium, lastSpeechAt: spoke, now: spoke + 3_000 })).toBe('start-countdown')
+    expect(tick({ transcript: long, lastSpeechAt: spoke, now: spoke + 1_100 })).toBe('wait')
+    expect(tick({ transcript: long, lastSpeechAt: spoke, now: spoke + 1_200 })).toBe('start-countdown')
+    expect(tick({ transcript: medium, lastSpeechAt: spoke, now: spoke + 1_500 })).toBe('wait')
+    expect(tick({ transcript: medium, lastSpeechAt: spoke, now: spoke + 1_600 })).toBe('start-countdown')
   })
 
   it('Ava saying a nudge can never trigger a spoken command (mic stays on during the nudge)', () => {
@@ -142,7 +145,7 @@ describe('a question advances only on an answer, a skip, or the time running out
     expect(ADVANCE_REASONS).toEqual(['submit', 'voice-complete', 'said-next', 'skip', 'time-up', 'end'])
   })
 
-  it('never while the candidate is speaking or within ~2 s of their last words', () => {
+  it('never while the candidate is speaking or within SPEECH_SETTLE_MS (1.2 s) of their last words', () => {
     const transcript = 'I would start by profiling the slow query and then add an index'
     const now = ASKED_AT + 60_000
     expect(tick({ transcript, lastSpeechAt: now - 100_000, now, sttPhase: 'capturing' })).toBe('wait')

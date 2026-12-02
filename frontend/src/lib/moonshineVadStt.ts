@@ -4,21 +4,43 @@
 
 import { MicVAD } from '@ricky0123/vad-web'
 import { moonshineStt } from './moonshineStt'
+import { VAD_REDEMPTION_MS, lastVoicedAt } from './answerTiming'
+import {
+  AI_SPEAKING_SPEECH_PROB,
+  createBargeInGate,
+  createSegmentEchoTracker,
+  frameRms,
+  type BargeInAction,
+} from './bargeInGate'
 
 const VAD_PKG_VERSION = '0.0.31'
 const ORT_WASM_VERSION = '1.30.0'
 /** Match moonshineStt / Silero VAD output (16 kHz). */
 const MIN_VAD_SAMPLES = 4000
+/** Normal VAD thresholds (library defaults), and the raised ones used while Ava speaks (echo gate, B3). */
+const SPEECH_THRESHOLDS = { positiveSpeechThreshold: 0.3, negativeSpeechThreshold: 0.25 }
+const AI_SPEAKING_THRESHOLDS = { positiveSpeechThreshold: AI_SPEAKING_SPEECH_PROB, negativeSpeechThreshold: 0.65 }
+/** Silero legacy model: 1536 samples per frame at 16 kHz. */
+const FRAME_MS = 96
+
+export { VAD_REDEMPTION_MS, lastVoicedAt }
 
 export type MoonshineVadSttHandlers = {
   getStream: () => MediaStream | null
-  /** `captureEndedAt` is Date.now() from the start of onSpeechEnd, before transcribeAudio. */
+  /** `captureEndedAt` is the time of the segment's last voiced frame (speech-end time minus VAD_REDEMPTION_MS). */
   onSegmentText: (text: string, captureEndedAt?: number) => void
   onSpeechCaptureStart?: () => void
   onSpeechCaptureEnd?: () => void
   onTranscribing?: (active: boolean) => void
   onSpeechStart?: () => void
+  /** The VAD's first voiced frame turned out to be noise (shorter than minSpeechMs). */
+  onSpeechMisfire?: () => void
+  /** Used for the echo gate: while true, the VAD needs louder, more certain speech and drops echo-only segments. */
   isAiSpeaking: () => boolean
+  /** Candidate speech over Ava: 'duck' her voice, 'stop' her, or 'release' (it faded; restore her volume). */
+  onBargeIn?: (action: Exclude<BargeInAction, null>) => void
+  /** A segment that was only Ava's own voice was dropped (not transcribed). */
+  onEchoDropped?: () => void
   onError?: (message: string) => void
   /** Moonshine failed or returned no text — UI can fall back to keyboard / Web Speech. */
   onTranscriptionMiss?: (reason: string) => void
@@ -31,6 +53,8 @@ export type MoonshineVadSttController = {
   /** Wait for the in-flight transcribeAudio, or resolve immediately when there is none. Gives up at maxMs. */
   joinTranscript: (maxMs: number) => Promise<void>
   transcribeInFlight: () => boolean
+  /** The VAD is inside a speech segment right now (first voiced frame seen, segment not ended). */
+  isSpeaking: () => boolean
 }
 
 export async function createMoonshineVadSttController(
@@ -38,6 +62,13 @@ export async function createMoonshineVadSttController(
 ): Promise<MoonshineVadSttController | null> {
   try {
     const inflight = new Set<Promise<void>>()
+    const gate = createBargeInGate()
+    const echo = createSegmentEchoTracker()
+    let aiSpeakingMode = false
+    let speaking = false
+    let positiveThreshold = SPEECH_THRESHOLDS.positiveSpeechThreshold
+    // Assigned right after MicVAD.new resolves; frames only arrive after start().
+    let setThresholds: (update: typeof SPEECH_THRESHOLDS) => void = () => undefined
     const vad = await MicVAD.new({
       startOnLoad: false,
       baseAssetPath: `https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@${VAD_PKG_VERSION}/dist/`,
@@ -51,14 +82,45 @@ export async function createMoonshineVadSttController(
       },
       pauseStream: async () => undefined,
       resumeStream: async (stream: MediaStream) => stream,
+      redemptionMs: VAD_REDEMPTION_MS,
+      ...SPEECH_THRESHOLDS,
+      onFrameProcessed: (probs: { isSpeech: number }, frame: Float32Array) => {
+        const aiSpeaking = Boolean(handlers.isAiSpeaking())
+        if (aiSpeaking !== aiSpeakingMode) {
+          aiSpeakingMode = aiSpeaking
+          const next = aiSpeaking ? AI_SPEAKING_THRESHOLDS : SPEECH_THRESHOLDS
+          positiveThreshold = next.positiveSpeechThreshold
+          setThresholds(next)
+        }
+        const prob = probs?.isSpeech ?? 0
+        const action = gate.frame({ prob, rms: frameRms(frame), aiSpeaking, frameMs: FRAME_MS })
+        if (prob >= positiveThreshold) echo.speechFrame(aiSpeaking, gate.lastFrameWasCandidate())
+        if (action) handlers.onBargeIn?.(action)
+      },
       onSpeechStart: () => {
+        // The first voiced frame (~0.1 s): the answer loop treats the candidate as speaking from here, so a
+        // "Moving on…" countdown is cancelled at once. A misfire puts the phase back.
+        speaking = true
         handlers.onSpeechStart?.()
+        handlers.onSpeechCaptureStart?.()
+      },
+      onVADMisfire: () => {
+        speaking = false
+        echo.end()
+        handlers.onSpeechMisfire?.()
       },
       onSpeechRealStart: () => {
         handlers.onSpeechCaptureStart?.()
       },
       onSpeechEnd: (audio: Float32Array) => {
-        const captureEndedAt = Date.now()
+        speaking = false
+        const captureEndedAt = lastVoicedAt(Date.now())
+        if (echo.end()) {
+          // Only Ava's voice leaking into the mic: never transcribe it into the answer.
+          handlers.onTranscribing?.(false)
+          handlers.onEchoDropped?.()
+          return
+        }
         // Too short to transcribe: do not keep a promise, and do not leave the phase on "capturing".
         if (!audio?.length || audio.length < MIN_VAD_SAMPLES) {
           handlers.onTranscribing?.(false)
@@ -90,6 +152,13 @@ export async function createMoonshineVadSttController(
       },
     })
 
+    setThresholds = (update) => {
+      try {
+        vad.setOptions(update)
+      } catch {
+        // a build without setOptions keeps the default thresholds
+      }
+    }
     let destroyed = false
     return {
       start: async () => {
@@ -120,12 +189,18 @@ export async function createMoonshineVadSttController(
         return wait()
       },
       transcribeInFlight: () => inflight.size > 0,
+      isSpeaking: () => speaking,
       // pause/destroy throw "MicVAD has null stream, audio context, or processor adapter" when the stream or audio
       // context is already gone (leaving the room). Nothing is left to stop then, so swallow it.
       // stop does not abort or forget an in-flight transcribeAudio promise.
       stop: async () => {
         if (destroyed) return
         try {
+          speaking = false
+          // A segment cut off by the pause never reaches onSpeechEnd: forget its echo / barge-in state so it
+          // cannot decide whether the next segment (after the mic reopens) was "only Ava".
+          echo.end()
+          gate.reset()
           await vad.pause()
         } catch {
           // already torn down

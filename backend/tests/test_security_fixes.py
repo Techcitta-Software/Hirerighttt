@@ -555,6 +555,27 @@ def test_score_uses_the_sessions_role_and_level_not_the_clients(env, monkeypatch
     assert seen["profile"].get("fullName") != "Forged"
 
 
+def test_score_refuses_a_session_where_every_answer_was_skipped(env, monkeypatch):
+    """All-silent / all-skipped sessions used to be scored 0/100 and replaced the candidate's dashboard result."""
+    client, db, _ = env
+    called = []
+
+    async def fake_score(payload):
+        called.append(payload)
+        return {"overall": 0, "integrity": {}}
+
+    monkeypatch.setattr(api_dispatch.ia, "score_interview_session", fake_score)
+    db["interviewSessions"]["s10"] = {
+        "email": "cand@example.com", "status": "active", "role": "Technical Recruiter", "level": "3–6 years",
+        "questions": [{"text": "Tell me about a hard hire you closed?"}, {"text": "How do you source niche talent?"}],
+        "startedAt": "2099-01-01T00:00:00Z",
+    }
+    res = client.post("/api/interview/score", headers=_auth("tok-cand"), json={"sessionId": "s10", "answers": ["", "  "]})
+    assert res.status_code == 400, res.text
+    assert not called
+    assert "cand@example.com" not in (db.get("interviews") or {})
+
+
 # --------------------------------------------------------------------------------------------- alerts consistency
 def test_job_alerts_only_for_jobs_shown_on_the_matched_board():
     """The bell showed 3 job-match alerts while "matched roles" and "For you" showed none: alerts for closed jobs or

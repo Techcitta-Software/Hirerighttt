@@ -165,6 +165,24 @@ def record_answer(
     if advance_reason in ADVANCE_REASONS:
         turn["advanceReason"] = advance_reason
     history = [t for t in session.get("history") or [] if isinstance(t, dict)]
+    if 0 <= index < len(history) and not turn["answer"].strip() and str(history[index].get("answer") or "").strip():
+        # Never replace a recorded answer with an empty one (a Skip / retry after a failed next-question load
+        # used to wipe the real answer). The later turns are kept too.
+        session["lastActivityAt"] = now_iso(now)
+        return history
+    if (
+        0 <= index < len(history)
+        and turn["answer"].strip()
+        and turn["answer"].strip() == str(history[index].get("answer") or "").strip()
+    ):
+        # The same answer re-sent (Skip / Retry after a failed next-question load resends the saved one, or a save
+        # that timed out in the browser lands late): not a new decision. Keep the reason it was first given with
+        # ("voice-complete", not "skip") and never drop the later turns.
+        if not history[index].get("advanceReason") and turn.get("advanceReason"):
+            history[index] = {**history[index], "advanceReason": turn["advanceReason"]}
+        session["history"] = history
+        session["lastActivityAt"] = now_iso(now)
+        return history
     if index < len(history):
         history = history[:index] + [turn]
     else:

@@ -97,6 +97,13 @@ export function toCandidateDimension(label: string, score: number, role: string)
   }
 }
 
+function isFitMetric(label: string, key: string) {
+  return key === 'alignment' || /\bfit\b/.test(normalizeKey(label))
+}
+
+/** Strength / focus lines that only restate a fit score (e.g. "Role skills on résumé: 3/3 (…)"). */
+const FIT_LINE = /^(role skills on r[ée]sum[ée]|role skills fit|role fit)(?![a-z])/i
+
 export function buildPerformanceDimensions(interview: InterviewResult | null | undefined): CandidatePerformanceDimension[] {
   if (!interview?.categories?.length) return []
   const role = interview.role || 'your target role'
@@ -105,6 +112,8 @@ export function buildPerformanceDimensions(interview: InterviewResult | null | u
   for (const row of interview.categories) {
     if (!Number.isFinite(row.score)) continue
     const dim = toCandidateDimension(row.label, row.score, role)
+    // Fit scores ("Role fit", "Role Skills Fit") are for the hiring side only, never shown to the candidate.
+    if (isFitMetric(row.label, dim.key)) continue
     if (seen.has(dim.key)) continue
     seen.add(dim.key)
     out.push(dim)
@@ -132,7 +141,7 @@ export function buildCandidateHighlights(
 ): string[] {
   if (!interview) return []
 
-  const fromStrengths = uniqueLines(interview.strengths ?? [], 4)
+  const fromStrengths = uniqueLines((interview.strengths ?? []).filter((s) => !FIT_LINE.test(s.trim())), 4)
   if (fromStrengths.length) return fromStrengths
 
   const fromAnswers = (interview.answers ?? [])

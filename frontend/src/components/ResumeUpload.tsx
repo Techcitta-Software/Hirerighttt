@@ -201,7 +201,7 @@ export function ResumeUpload({
   return (
     <section className={styles.card}>
       <div className={styles.header}>
-        <h2>Upload your resume</h2>
+        <h2 className={styles.dropPromptTitle}>Upload your latest resume to get started</h2>
         <button
           type="button"
           className={styles.whyLink}
@@ -235,7 +235,6 @@ export function ResumeUpload({
       <div className={styles.resumeUploadWrapper}>
         {/* Drop Content */}
         <div className={styles.resumeDropContent}>
-          <h3 className={styles.dropPromptTitle}>Upload your latest resume to get started</h3>
           <p className={styles.dropPromptDesc}>We&apos;ll use it to understand your background and make the process easier.</p>
 
           {!file && !existingFileName ? (

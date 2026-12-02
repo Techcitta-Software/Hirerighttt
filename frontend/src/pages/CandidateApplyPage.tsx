@@ -20,7 +20,7 @@ import { isJobClosedError, resolvePublicJob } from '../lib/resolvePublicJob'
 import { vendorJobToEmployerJob } from '../lib/employerCandidateUtils'
 import { applyToPublicJob } from '../lib/vendorApi'
 import { ensureApiSession } from '../lib/apiSession'
-import { apiHealth, getApiToken } from '../lib/api'
+import { apiHealth } from '../lib/api'
 import { isValidPhone, normalizePhone } from '../lib/phone'
 import { canonicalJobPath, companySlugMatches, slugifyCompany } from '../lib/jobLink'
 import { setPendingJob } from '../lib/pendingJobApply'
@@ -50,9 +50,7 @@ export function CandidateApplyPage() {
   const sessionUser = getUser()
   // Applying always happens from the candidate's own account. (This page used to create an account on the
   // fly with a default password when nobody was signed in.)
-  const signedInCandidate = Boolean(
-    isLoggedIn() && sessionUser && sessionUser.role !== 'employer' && getApiToken(),
-  )
+  const signedInCandidate = Boolean(isLoggedIn() && sessionUser && sessionUser.role !== 'employer')
   const signedInEmployer = sessionUser?.role === 'employer'
 
   const [job, setJob] = useState<ApplyJob | null>(() => {

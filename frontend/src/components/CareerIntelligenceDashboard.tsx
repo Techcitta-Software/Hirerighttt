@@ -50,8 +50,12 @@ export function CareerIntelligenceDashboard({
   const [downloadError, setDownloadError] = useState('')
   const sc = result.scorecard
   const overall = result.overall
-  const careerScore =
-    sc?.careerScore ?? Math.min(980, Math.max(50, Math.round(overall * 10)))
+  // One 0–100 score everywhere. Older saved reports stored careerScore on a 0–1000 scale.
+  const careerScore = (() => {
+    const raw = typeof sc?.careerScore === 'number' && Number.isFinite(sc.careerScore) ? sc.careerScore : overall
+    const hundred = raw > 100 ? raw / 10 : raw
+    return Math.round(Math.min(100, Math.max(0, hundred)))
+  })()
 
   const tagFor = (score: number) =>
     score >= 75 ? 'Strong' : score >= 50 ? 'Moderate' : score >= 25 ? 'Developing' : 'Needs work'
@@ -79,11 +83,11 @@ export function CareerIntelligenceDashboard({
 
   const statusLabel =
     sc?.finalCareerStatus ??
-    (careerScore >= 850
+    (careerScore >= 85
       ? 'Premium Market-Ready'
-      : careerScore >= 700
+      : careerScore >= 70
         ? 'Industry Ready'
-        : careerScore >= 550
+        : careerScore >= 55
           ? 'Growth Potential'
           : 'Skill Enhancement Recommended')
 
@@ -241,11 +245,11 @@ export function CareerIntelligenceDashboard({
   }, [radarAxes])
 
 
-  const careerScorePct = Math.max(0, Math.min(100, careerScore / 10))
+  const careerScorePct = Math.max(0, Math.min(100, careerScore))
   const separateCategoryScores = Boolean(sc?.healthMetrics) && donuts.length > 0
   const interviewScore = sessionStats?.overallInterviewScore ?? overall
   const statusTone =
-    careerScore >= 700 ? styles.toneSuccess : careerScore >= 550 ? styles.toneWarning : styles.toneNeutral
+    careerScore >= 70 ? styles.toneSuccess : careerScore >= 55 ? styles.toneWarning : styles.toneNeutral
   const starCount = (stars: string) => (stars.match(/★/g) ?? []).length
 
   return (
@@ -341,7 +345,7 @@ export function CareerIntelligenceDashboard({
           <h2 id="report-summary-heading" className={styles.cardTitle}>Career score</h2>
           <div className={styles.scoreLine}>
             <span className={styles.scoreValue}>{careerScore}</span>
-            <span className={styles.scoreOutOf}>/1000</span>
+            <span className={styles.scoreOutOf}>/100</span>
           </div>
           <span className={`${styles.statusPill} ${statusTone}`}>{statusLabel}</span>
           <p className={styles.scoreSubHint}>{scoreSubHint}</p>
@@ -355,7 +359,7 @@ export function CareerIntelligenceDashboard({
             </div>
             <div className={styles.scoreScaleEnds}>
               <span>0</span>
-              <span>1000</span>
+              <span>100</span>
             </div>
           </div>
         </div>
@@ -392,19 +396,19 @@ export function CareerIntelligenceDashboard({
           <h3 className={styles.subTitle}>Score bands</h3>
           <ul className={styles.scoreBandList}>
             <li className={styles.bandItem}>
-              <span className={styles.bandBadge}>850–1000</span>
+              <span className={styles.bandBadge}>85–100</span>
               <span className={styles.bandLabel}>Premium market-ready talent</span>
             </li>
             <li className={styles.bandItem}>
-              <span className={styles.bandBadge}>700–849</span>
+              <span className={styles.bandBadge}>70–84</span>
               <span className={styles.bandLabel}>Industry ready</span>
             </li>
             <li className={styles.bandItem}>
-              <span className={styles.bandBadge}>550–699</span>
+              <span className={styles.bandBadge}>55–69</span>
               <span className={styles.bandLabel}>Growth potential</span>
             </li>
             <li className={styles.bandItem}>
-              <span className={styles.bandBadge}>Below 550</span>
+              <span className={styles.bandBadge}>Below 55</span>
               <span className={styles.bandLabel}>Skill enhancement recommended</span>
             </li>
           </ul>

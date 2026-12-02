@@ -1,7 +1,19 @@
 /** Browser speech helpers for the video AI interview. */
 
 import { INTERVIEW_VOICE, prepareTextForInterviewSpeech } from './interviewVoiceConfig'
-import { cancelNeuralSpeech, speakNeural } from './neuralVoice'
+import {
+  cancelNeuralPrefetch,
+  cancelNeuralSpeech,
+  chooseNeuralVoicePath,
+  clearNeuralSpeechCache,
+  duckNeuralSpeech,
+  isNeuralSpeechReady,
+  prefetchNeuralSpeech,
+  restoreNeuralSpeech,
+  speakNeural,
+  unlockNeuralAudio,
+  type NeuralVoicePath,
+} from './neuralVoice'
 
 export function isSpeechRecognitionSupported(): boolean {
   if (typeof window === 'undefined') return false
@@ -96,6 +108,66 @@ export function speakText(text: string, options?: SpeakOptions): void {
     if (spoke || generation !== speakGeneration) return
     speakWithDeviceVoice(prepared, options)
   })
+}
+
+/**
+ * Speak a short line (an acknowledgement) with no network wait: the neural voice when its clip is already
+ * downloaded (prefetched in the lobby), otherwise the device voice straight away. Never waits for a TTS request.
+ */
+export function speakTextInstant(text: string, options?: SpeakOptions): void {
+  const prepared = prepareTextForInterviewSpeech(text)
+  if (!prepared) {
+    options?.onEnd?.()
+    return
+  }
+  if (isNeuralSpeechReady(prepared)) {
+    speakText(text, options)
+    return
+  }
+  cancelSpeech()
+  speakWithDeviceVoice(prepared, options)
+}
+
+/** Download what Ava will say next (same text normalisation as speakText, so the cache key matches). */
+export function prefetchSpeech(text: string, options: { pinned?: boolean } = {}): void {
+  const prepared = prepareTextForInterviewSpeech(text)
+  if (prepared) prefetchNeuralSpeech(prepared, options)
+}
+
+/** The line is fully downloaded and will start instantly. */
+export function isSpeechReady(text: string): boolean {
+  const prepared = prepareTextForInterviewSpeech(text)
+  return Boolean(prepared) && isNeuralSpeechReady(prepared)
+}
+
+/** Drop a prefetch that is no longer needed. */
+export function cancelPrefetchedSpeech(text: string): void {
+  const prepared = prepareTextForInterviewSpeech(text)
+  if (prepared) cancelNeuralPrefetch(prepared)
+}
+
+/** End of the interview: abort downloads and free cached audio (the lobby acknowledgements are kept unless asked). */
+export function clearSpeechCache(options: { keepPinned?: boolean } = {}): void {
+  clearNeuralSpeechCache(options)
+}
+
+/** Lobby, once: fetch the acknowledgement clips and decide between the neural and the device voice. */
+export function prepareInterviewVoice(lines: readonly string[]): Promise<NeuralVoicePath> {
+  return chooseNeuralVoicePath(lines.map((l) => prepareTextForInterviewSpeech(l)).filter(Boolean))
+}
+
+/** Inside the join click (iOS autoplay): create / resume the audio output. */
+export function unlockSpeechAudio(): void {
+  unlockNeuralAudio()
+}
+
+/** Barge-in: lower Ava's neural voice now (a device voice cannot be ducked; it is stopped instead). */
+export function duckSpeech(): void {
+  duckNeuralSpeech()
+}
+
+export function restoreSpeech(): void {
+  restoreNeuralSpeech()
 }
 
 /** Device voices speak roughly this many words per second at rate 1. */

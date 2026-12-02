@@ -17,6 +17,7 @@ const PIPELINE: Array<{ status: EmployerApplicant['status']; label: string; tone
   { status: 'In Review', label: 'In review', tone: styles.toneReview },
   { status: 'Shortlisted', label: 'Shortlisted', tone: styles.toneShortlisted },
   { status: 'Rejected', label: 'Rejected', tone: styles.toneRejected },
+  { status: 'Withdrawn', label: 'Withdrawn', tone: styles.toneRejected },
 ]
 
 

@@ -42,10 +42,12 @@ const renderReport = (r: InterviewResult) =>
   )
 
 describe('interview report', () => {
-  it('keeps the career score report: 0-1000 score, status, summary sections, and download', () => {
+  it('shows one 0-100 score, status, summary sections, and download', () => {
     const html = renderReport(result)
-    expect(html).toContain('720')
-    expect(html).toContain('/1000')
+    expect(html).toContain('72')
+    expect(html).toContain('/100')
+    expect(html).not.toContain('/1000')
+    expect(html).not.toContain('720')
     expect(html).toContain('Industry Ready')
     expect(html).toContain('Score bands')
     expect(html).toContain('Score by area')

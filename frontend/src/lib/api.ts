@@ -15,6 +15,16 @@ let resolveApiBasePromise: Promise<string> | null = null
 
 const TOKEN_KEY = 'hireright.apiToken'
 
+/** In-memory only. The browser session itself is the HttpOnly cookie, which script cannot read. */
+let memoryToken: string | null = null
+let cookieSession = false
+
+try {
+  localStorage.removeItem(TOKEN_KEY)
+} catch {
+  // Storage can be blocked; the cookie session does not depend on it.
+}
+
 export const API_OFFLINE_HINT =
   'Cannot reach the API. From the project folder run: npm run dev:all (Vite :5173 + API :8787), then reload this page.'
 
@@ -73,13 +83,39 @@ export async function resolveApiBase(): Promise<string> {
 export { DEMO_CANDIDATE } from './authDemo'
 
 export function getApiToken() {
-  return localStorage.getItem(TOKEN_KEY)
+  return memoryToken
+}
+
+/** True when this tab has a bearer token or the HttpOnly session cookie has been confirmed. */
+export function hasApiSession() {
+  return Boolean(memoryToken) || cookieSession
 }
 
 export function setApiToken(token: string | null) {
-  if (token) localStorage.setItem(TOKEN_KEY, token)
-  else localStorage.removeItem(TOKEN_KEY)
+  memoryToken = token
+  if (!token) cookieSession = false
+  try {
+    localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    // ignore
+  }
   invalidateMeCache()
+}
+
+/** Sign-in succeeded and the session lives in the HttpOnly cookie, not in script-readable storage. */
+export function markCookieSession() {
+  const was = cookieSession || Boolean(memoryToken)
+  memoryToken = null
+  cookieSession = true
+  try {
+    localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    // ignore
+  }
+  invalidateMeCache()
+  if (!was && typeof window !== 'undefined') {
+    window.dispatchEvent?.(new Event('hireright-auth'))
+  }
 }
 
 /** Same-origin `/api` in Vite dev; absolute URL when `VITE_API_URL` or dev fallback is set. */
@@ -109,7 +145,7 @@ export async function apiFetch(path: string, { background = false, ...options }:
   if (token) headers.Authorization = `Bearer ${token}`
 
   const send = (signal?: AbortSignal) => {
-    const pending = fetch(apiUrl(path), { ...options, headers, signal })
+    const pending = fetch(apiUrl(path), { ...options, headers, credentials: 'include', signal })
     trackReachability(pending)
     return pending
   }
@@ -305,7 +341,10 @@ export async function apiSignup(
     }),
   })
   if (extras?.storeSessionToken !== false) {
-    setApiToken(data.token)
+    markCookieSession()
+  } else {
+    cookieSession = false
+    await apiFetch('/api/logout', { method: 'POST' }).catch(() => undefined)
   }
   return data.user
 }
@@ -335,7 +374,7 @@ export async function apiChangePassword(currentPassword: string, newPassword: st
     method: 'POST',
     body: JSON.stringify({ currentPassword, newPassword }),
   })
-  if (typeof data.token === 'string' && data.token) setApiToken(data.token)
+  markCookieSession()
   return String(data.message || 'Password updated.')
 }
 
@@ -356,7 +395,7 @@ export async function apiLogin(
     method: 'POST',
     body: JSON.stringify({ email, password, expectedRole }),
   })
-  setApiToken(data.token)
+  markCookieSession()
   return data.user as ApiUser
 }
 
@@ -526,13 +565,10 @@ export async function fetchMailStatus() {
 }
 
 export async function apiLogout() {
-  const token = getApiToken()
   try {
-    if (token) {
-      await apiFetch('/api/logout', { method: 'POST' })
-    }
+    await apiFetch('/api/logout', { method: 'POST' })
   } catch {
-    // Server may be offline; still clear local session token.
+    // Server may be offline; still clear the local session flag.
   } finally {
     setApiToken(null)
   }

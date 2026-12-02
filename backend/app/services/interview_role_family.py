@@ -1,6 +1,6 @@
 """Job-family detection and the per-family interview data for the non-technical question model.
 
-No LLM. `detect_role_family` decides which of 15 job families a candidate (or the job they applied to) belongs to:
+No LLM. `detect_role_family` decides which of 16 job families a candidate (or the job they applied to) belongs to:
 - job signals (job title, then JD text) win when they are present;
 - otherwise the resume decides, using the resume classifier in `interview_question_model` as the technical vs
   non-technical backbone;
@@ -26,6 +26,7 @@ TECHNICAL_FAMILIES = ("software", "data", "core_engineering", "it_qa")
 NON_TECHNICAL_FAMILIES = (
     "sales",
     "support",
+    "talent_acquisition",
     "hr",
     "operations",
     "finance",
@@ -147,16 +148,29 @@ _FAMILY_SIGNALS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         "education": (),
     },
-    "hr": {
+    "talent_acquisition": {
         "titles": (
-            "recruiter", "talent acquisition", "human resources", "hr executive", "hr manager", "hr generalist",
-            "hr business partner", "hrbp", "hr intern", "people operations", "hr coordinator", "hr associate",
-            "payroll executive", "hr admin", "talent partner",
+            "recruiter", "it recruiter", "us it recruiter", "technical recruiter", "talent acquisition",
+            "talent sourcer", "talent partner", "talent mapping", "candidate mapping", "requirement mapping",
+            "recruitment mapping", "mapping executive", "mapping specialist", "recruitment consultant",
+            "recruitment executive", "recruitment coordinator", "hiring coordinator", "sourcing specialist",
+            "bench sales", "staffing specialist", "staffing recruiter",
         ),
         "terms": (
-            "recruitment", "sourcing", "onboarding", "employee engagement", "payroll", "hris", "labour law",
-            "labor law", "performance appraisal", "naukri", "linkedin recruiter", "exit interviews", "grievance",
-            "background verification", "induction", "compensation and benefits", "statutory compliance",
+            "recruitment", "sourcing", "candidate mapping", "requirement mapping", "boolean search", "bench sales",
+            "naukri", "linkedin recruiter", "screening", "submissions",
+        ),
+        "education": (),
+    },
+    "hr": {
+        "titles": (
+            "human resources", "hr executive", "hr manager", "hr generalist", "hr business partner", "hrbp",
+            "hr intern", "people operations", "hr coordinator", "hr associate", "payroll executive", "hr admin",
+        ),
+        "terms": (
+            "onboarding", "employee engagement", "payroll", "hris", "labour law", "labor law",
+            "performance appraisal", "exit interviews", "grievance", "background verification", "induction",
+            "compensation and benefits", "statutory compliance",
         ),
         "education": ("mba hr", "human resource management"),
     },
@@ -376,20 +390,50 @@ ROLE_FAMILIES: dict[str, dict[str, Any]] = {
                   "Tell me about a time you worked under heavy pressure in college, an internship or a part-time job. How did you handle it?"),
         ),
     },
-    "hr": {
-        "label": "HR & recruiting",
+    "talent_acquisition": {
+        "label": "Talent acquisition",
         "track": NON_TECHNICAL,
-        "categories": ("HR Knowledge",) + _NONTECH_CATS,
+        "categories": ("Talent Acquisition",) + _NONTECH_CATS,
         "stakeholder": "hiring manager",
         "knowledge": (
-            ("screen", "How do you screen two hundred applications for one role? What do you check first, and what makes you reject a profile?"),
-            ("onboard", "How do you plan the first week of onboarding for a new joiner so they settle in and become productive quickly?"),
-            ("panel", "How do you prepare an interview panel so that every candidate for a role is assessed fairly and consistently?"),
+            ("screen", "How do you screen a large batch of profiles for one open role, including what you check first and what makes a profile a no?"),
+            ("mapping", "How do you do candidate mapping for an open role, including what you match first and what makes a profile a no?"),
+            ("source", "How do you source candidates with a boolean search for a hard-to-fill role, and how you separate a real match from a keyword hit?"),
         ),
         "scenarios": (
             ("offer", "A strong candidate accepts your offer, then says a week before joining that a competitor offered 20% more. What would you do?"),
+            ("submission", "A client rejects five profiles from your candidate mapping and says they are not relevant. What would you do before the next submission?"),
+            ("hiring", "Your hiring manager has three open roles and you can only push one to closure this week. What would you do?"),
+        ),
+        "competencies": (
+            _comp("sourcing", "sourcing", "source",
+                  "Tell me about a time you had to source candidates and the profiles were wrong. What did you change, and what was the result?",
+                  "Tell me about a time you had to source people for a college event, club or internship drive. What did you do, and who did you find?"),
+            _comp("mapping", "candidate mapping", "mapping",
+                  "Tell me about a time your candidate mapping missed what the hiring manager needed. What did you change, and how did the next shortlist do?",
+                  "Tell me about a time you matched people to roles in a college placement drive or club. How did you do that mapping, and what happened?"),
+            _comp("offer", "closing an offer", "offer",
+                  "Tell me about a time a candidate was about to drop your offer. What did you do, and did they join?",
+                  "Tell me about a time you convinced someone in college or an internship to accept an offer of a role. What did you say, and what did they decide?"),
+            _comp("calibration", "hiring manager alignment", "hiring",
+                  "Tell me about a time you and a hiring manager disagreed on a profile. What did you show them, and how did it end?",
+                  "Tell me about a time you disagreed with someone about a hiring choice in college or an internship. What did you do, and how did it end?"),
+        ),
+    },
+    "hr": {
+        "label": "Human resources",
+        "track": NON_TECHNICAL,
+        "categories": ("HR Knowledge",) + _NONTECH_CATS,
+        "stakeholder": "employee",
+        "knowledge": (
+            ("onboard", "How do you plan the first week of onboarding for a new joiner so they settle in and become productive quickly?"),
+            ("policy", "How do you apply one leave or attendance policy so every employee is treated the same way?"),
+            ("panel", "How do you prepare an interview panel so that every candidate for a role is assessed fairly and consistently?"),
+        ),
+        "scenarios": (
             ("complaint", "An employee brings you a harassment complaint against their manager. What would you do in the first 24 hours?"),
-            ("hiring manager", "A hiring manager rejects every candidate you send but cannot say what is missing. What would you do?"),
+            ("policy", "Two managers want different exceptions to the same leave policy for similar cases. What would you do?"),
+            ("attrition", "A team lead tells you attrition is rising and three people plan to resign this month. What would you do first?"),
         ),
         "competencies": (
             _comp("conflict", "conflict resolution", "conflict",
@@ -1164,6 +1208,7 @@ def nontech_dimension_summary(per_question: list[dict[str, Any]]) -> list[dict[s
 _FAMILY_KNOWLEDGE_NOUN = {
     "sales": "sales process",
     "support": "support process",
+    "talent_acquisition": "talent acquisition",
     "hr": "HR practice",
     "operations": "operations practice",
     "finance": "accounting practice",

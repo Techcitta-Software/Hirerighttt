@@ -9,6 +9,7 @@ import {
   apiMe,
   apiSaveProfile,
   getApiToken,
+  markCookieSession,
   setApiToken,
 } from './api'
 import { demoAccountForEmail } from './authDemo'
@@ -23,7 +24,7 @@ let tokenValidCache: { email: string; ok: boolean; at: number } | null = null
 const TOKEN_VALID_CACHE_MS = 45_000
 
 async function validateToken(expectedEmail?: string): Promise<boolean> {
-  if (!getApiToken()) return false
+  if (!getApiToken() && !isLoggedIn()) return false
   const key = (expectedEmail || '').toLowerCase()
   const now = Date.now()
   if (
@@ -42,6 +43,7 @@ async function validateToken(expectedEmail?: string): Promise<boolean> {
       tokenValidCache = { email: key, ok: false, at: now }
       return false
     }
+    if (!getApiToken()) markCookieSession()
     tokenValidCache = { email: key, ok: true, at: now }
     return true
   } catch (err) {

@@ -101,7 +101,6 @@ function applyCaptureStyles(cloned: HTMLElement, captureWidth: number): void {
   cloned.style.width = `${captureWidth}px`
   cloned.style.minWidth = `${captureWidth}px`
   cloned.style.maxWidth = `${captureWidth}px`
-  cloned.style.display = 'block'
   cloned.style.position = 'relative'
   cloned.style.transform = 'none'
   let parent = cloned.parentElement
@@ -118,6 +117,62 @@ function applyCaptureStyles(cloned: HTMLElement, captureWidth: number): void {
   }
 }
 
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  })
+}
+
+/** One A4 content box in CSS pixels at the 900px capture width. */
+function pageContentCssPx(): number {
+  return (CONTENT_HEIGHT * CAPTURE_WIDTH) / CONTENT_WIDTH
+}
+
+function canvasCssHeight(canvas: HTMLCanvasElement): number {
+  if (!(canvas.width > 0)) return 0
+  return (canvas.height * CAPTURE_WIDTH) / canvas.width
+}
+
+function relaxFlexItem(node: HTMLElement): () => void {
+  const prev = {
+    alignSelf: node.style.alignSelf,
+    height: node.style.height,
+    maxHeight: node.style.maxHeight,
+    minHeight: node.style.minHeight,
+  }
+  node.style.alignSelf = 'flex-start'
+  node.style.height = 'auto'
+  node.style.maxHeight = 'none'
+  node.style.minHeight = '0'
+  return () => {
+    node.style.alignSelf = prev.alignSelf
+    node.style.height = prev.height
+    node.style.maxHeight = prev.maxHeight
+    node.style.minHeight = prev.minHeight
+  }
+}
+
+function measureContentHeight(node: HTMLElement): number {
+  const restore = relaxFlexItem(node)
+  const height = Math.ceil(
+    Math.max(node.scrollHeight, node.offsetHeight, node.getBoundingClientRect().height),
+  )
+  restore()
+  return height
+}
+
+function hideExcluded(root: HTMLElement): () => void {
+  const backups: { el: HTMLElement; display: string }[] = []
+  root.querySelectorAll('[data-download-exclude]').forEach((node) => {
+    if (!(node instanceof HTMLElement)) return
+    backups.push({ el: node, display: node.style.display })
+    node.style.display = 'none'
+  })
+  return () => {
+    for (const backup of backups) backup.el.style.display = backup.display
+  }
+}
+
 async function captureElementCanvas(root: HTMLElement): Promise<HTMLCanvasElement> {
   const { default: html2canvas } = await import('html2canvas')
 
@@ -129,16 +184,21 @@ async function captureElementCanvas(root: HTMLElement): Promise<HTMLCanvasElemen
   root.setAttribute('data-pdf-capture', 'true')
   root.scrollTop = 0
   window.scrollTo(0, 0)
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-
-  // The export stylesheet lays the scorecard out at 900px. A wider windowWidth
-  // (scrollWidth from an overflowing grid) reflows the clone after the height
-  // was measured, and html2canvas then paints the sections on top of each other.
-  const captureWidth = CAPTURE_WIDTH
-  const captureHeight = Math.max(root.scrollHeight, root.offsetHeight)
-  const scale = Math.min(2, 2400 / captureWidth)
+  let restoreBox = () => {}
+  let restoreExcluded = () => {}
 
   try {
+    restoreBox = relaxFlexItem(root)
+    restoreExcluded = hideExcluded(root)
+    await nextFrame()
+
+    // The export stylesheet lays the scorecard out at 900px. A wider windowWidth
+    // (scrollWidth from an overflowing grid) reflows the clone after the height
+    // was measured, and html2canvas then paints the sections on top of each other.
+    const captureWidth = CAPTURE_WIDTH
+    const captureHeight = Math.max(root.scrollHeight, root.offsetHeight, 1)
+    const scale = Math.min(2, 2400 / captureWidth)
+
     return await html2canvas(root, {
       backgroundColor: '#ffffff',
       scale,
@@ -165,6 +225,8 @@ async function captureElementCanvas(root: HTMLElement): Promise<HTMLCanvasElemen
       },
     })
   } finally {
+    restoreExcluded()
+    restoreBox()
     root.removeAttribute('data-pdf-export')
     root.removeAttribute('data-pdf-capture')
     if (markedDashboard) dashboard!.removeAttribute('data-pdf-export')
@@ -175,23 +237,88 @@ function blockHasSize(node: HTMLElement): boolean {
   return Math.max(node.scrollHeight, node.offsetHeight) > 0 && Math.max(node.scrollWidth, node.offsetWidth) > 0
 }
 
+/** A row that is laid out side by side must be captured as one picture. Splitting it
+ * draws each column at full page width and stacks them, which drops the design. */
+function keepsItsColumns(node: HTMLElement): boolean {
+  const style = getComputedStyle(node)
+  const display = style.display
+  if (display !== 'flex' && display !== 'inline-flex') return false
+  const direction = style.flexDirection
+  return direction === 'row' || direction === 'row-reverse'
+}
+
+function splittableChildren(node: HTMLElement): HTMLElement[] {
+  const children: HTMLElement[] = []
+  for (const child of Array.from(node.children)) {
+    if (!(child instanceof HTMLElement)) continue
+    if (child.hasAttribute('data-download-exclude')) continue
+    if (!blockHasSize(child)) continue
+    children.push(child)
+  }
+  return children
+}
+
+/**
+ * Capture one section. When it fits on a page, keep it whole so side-by-side
+ * columns stay side by side. When it is taller than a page and has more than
+ * one child, capture those children in order instead of cropping the bitmap.
+ * Pixel-slicing is left to planPdfPages only for a child that is itself taller
+ * than one page (or a section that cannot be split).
+ */
+async function captureSectionBlocks(
+  node: HTMLElement,
+  pageCssPx: number,
+  depth = 0,
+): Promise<HTMLCanvasElement[]> {
+  const children = splittableChildren(node)
+  const canSplit = depth < 8 && children.length > 1 && !keepsItsColumns(node)
+
+  if (canSplit && measureContentHeight(node) > pageCssPx) {
+    const parts = await captureChildBlocks(children, pageCssPx, depth + 1)
+    if (parts.length > 0) return parts
+  }
+
+  const canvas = await captureElementCanvas(node)
+  if (!(canvas.width > 0 && canvas.height > 0)) return []
+  if (canSplit && canvasCssHeight(canvas) > pageCssPx) {
+    const parts = await captureChildBlocks(children, pageCssPx, depth + 1)
+    if (parts.length > 0) return parts
+  }
+  return [canvas]
+}
+
+async function captureChildBlocks(
+  children: HTMLElement[],
+  pageCssPx: number,
+  depth: number,
+): Promise<HTMLCanvasElement[]> {
+  const parts: HTMLCanvasElement[] = []
+  for (const child of children) {
+    parts.push(...(await captureSectionBlocks(child, pageCssPx, depth)))
+  }
+  return parts
+}
+
 /** Each top-level section of the career report, skipping empty nodes. */
 async function captureReportBlocks(root: HTMLElement): Promise<HTMLCanvasElement[]> {
   root.setAttribute('data-pdf-export', 'true')
+  const restoreExcluded = hideExcluded(root)
   root.scrollTop = 0
   window.scrollTo(0, 0)
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  await nextFrame()
 
   try {
+    const pageCssPx = pageContentCssPx()
     const canvases: HTMLCanvasElement[] = []
-    for (const node of root.children) {
-      if (!(node instanceof HTMLElement) || !blockHasSize(node)) continue
-      const canvas = await captureElementCanvas(node)
-      if (canvas.width > 0 && canvas.height > 0) canvases.push(canvas)
+    for (const node of Array.from(root.children)) {
+      if (!(node instanceof HTMLElement) || node.hasAttribute('data-download-exclude')) continue
+      if (!blockHasSize(node)) continue
+      canvases.push(...(await captureSectionBlocks(node, pageCssPx)))
     }
     if (canvases.length === 0) throw new Error('Could not capture the report.')
     return canvases
   } finally {
+    restoreExcluded()
     root.removeAttribute('data-pdf-export')
   }
 }

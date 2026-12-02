@@ -6,6 +6,64 @@ from typing import Any
 
 JOB_DELETED_MESSAGE = "This job was removed by the employer."
 
+# The employer decides these. A candidate posting their own application cannot set them.
+SERVER_OWNED_APPLICATION_FIELDS = frozenset(
+    {
+        "employerStatus",
+        "timeline",
+        "atsScore",
+        "jdMatchScore",
+        "interviewScore",
+        "interviewResult",
+        "status",
+    }
+)
+
+
+def candidate_submitted_application(body: dict, previous: dict | None, *, new_id: str, applied_at: str) -> dict:
+    """A candidate's application write, with employer-owned fields left as the server stored them."""
+    src = body if isinstance(body, dict) else {}
+    clean = {k: v for k, v in src.items() if k not in SERVER_OWNED_APPLICATION_FIELDS}
+    if previous:
+        record = {**previous, **clean, "id": str(previous.get("id") or new_id)}
+        for key in SERVER_OWNED_APPLICATION_FIELDS:
+            if key in previous:
+                record[key] = previous[key]
+            else:
+                record.pop(key, None)
+        return record
+    return {**clean, "id": new_id, "appliedAt": applied_at, "status": "Applied"}
+
+
+def withdraw_linked_employer_application(
+    db: dict, email: str, application_id: str, record: dict | None = None
+) -> dict | None:
+    """The candidate withdrew. Mark the employer's copy so it is no longer an active application."""
+    owner = str(email or "").strip().lower()
+    if not owner:
+        return None
+    ids = {str(application_id or "").strip()}
+    job_id = ""
+    if isinstance(record, dict):
+        ids.add(str(record.get("employerApplicationId") or "").strip())
+        ids.add(str(record.get("id") or "").strip())
+        job_id = str(record.get("jobId") or "").strip()
+    ids.discard("")
+    found: dict | None = None
+    for app in db.get("employerApplications") or []:
+        if str(app.get("candidateEmail") or "").strip().lower() != owner:
+            continue
+        if str(app.get("id") or "") in ids or (job_id and str(app.get("jobId") or "") == job_id):
+            found = app
+            break
+    if not found:
+        return None
+    found["status"] = "withdrawn"
+    data = dict(found.get("data") or {})
+    data["withdrawnAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    found["data"] = data
+    return found
+
 
 def map_employer_status_to_candidate_status(employer_status: str) -> str:
     mapping = {

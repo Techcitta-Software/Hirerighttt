@@ -11,7 +11,9 @@ How a request is tried: for each model (primary first, then the fallbacks) it tr
 cooling down. A key that is invalid / disabled is skipped for 15 minutes, a rate-limited key for about a minute, and a
 model that no longer exists is skipped for 30 minutes, so later requests do not waste time on them. If every
 combination is cooling down it still tries them once instead of failing outright.
-Keys are never logged or returned; they are only referred to as "key 1", "key 2", ...
+Hedged calls spread across the configured keys (three keys means three starting keys, round-robin) and, if that key
+fails, try the next key of the same model before giving up. Keys are never logged or returned; they are only referred
+to as "key 1", "key 2", ...
 """
 
 from __future__ import annotations
@@ -30,19 +32,27 @@ logger = logging.getLogger("hireright.gemini")
 # Cap on simultaneous Gemini requests from this process. Without it a burst of interviews (hundreds of candidates
 # answering within the same seconds) fires hundreds of calls at once, trips Google's per-key rate limit and puts
 # every key into cooldown, so everyone gets the offline fallback. With it the excess simply waits its turn.
-# Tune with GEMINI_MAX_CONCURRENCY (raise it when you add keys or a higher quota).
+# Unset GEMINI_MAX_CONCURRENCY means 8 in-flight calls per configured key (3 keys → 24) so one process
+# cannot dump every interview onto a single key's quota.
 _gates: dict[int, asyncio.Semaphore] = {}
+_key_cursor = 0
+
+
+def _concurrency_limit() -> int:
+    raw = (os.environ.get("GEMINI_MAX_CONCURRENCY") or "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    return min(64, 8 * max(1, len(gemini_keys())))
 
 
 def _llm_gate() -> asyncio.Semaphore:
     loop_id = id(asyncio.get_running_loop())
     gate = _gates.get(loop_id)
     if gate is None:
-        try:
-            limit = max(1, int(os.environ.get("GEMINI_MAX_CONCURRENCY", "24") or 24))
-        except ValueError:
-            limit = 24
-        gate = _gates[loop_id] = asyncio.Semaphore(limit)
+        gate = _gates[loop_id] = asyncio.Semaphore(_concurrency_limit())
     return gate
 
 # One HTTP client per event loop (= per worker process), reused by every Gemini and voice call. Opening a fresh
@@ -163,9 +173,10 @@ _health = _Health()
 
 
 def reset_health() -> None:
-    """Clear cooldowns (tests, or after changing keys)."""
-    global _health
+    """Clear cooldowns and the key cursor (tests, or after changing keys)."""
+    global _health, _key_cursor
     _health = _Health()
+    _key_cursor = 0
 
 
 def _classify(status: int, body: dict[str, Any] | None) -> str:
@@ -221,9 +232,12 @@ async def generate_content(
     models = model_chain(primary_model)
     now = time.time()
 
+    # Same rotation as hedged interview calls: this request starts on the next key, then walks the rest.
+    start = _rotate_start(len(keys))
+    key_order = list(range(start, len(keys))) + list(range(0, start))
     combos: list[tuple[str, int]] = []
     for model in models:
-        for idx in range(len(keys)):
+        for idx in key_order:
             combos.append((model, idx))
     ready = [
         (m, i)
@@ -339,24 +353,64 @@ async def generate_content(
         pass  # the shared client stays open for the next call (keep-alive)
 
 
+def _rotate_start(count: int) -> int:
+    """Next starting key. Three keys means successive interviews begin on key 1, then 2, then 3."""
+    global _key_cursor
+    if count <= 1:
+        return 0
+    start = _key_cursor % count
+    _key_cursor = (start + 1) % count
+    return start
+
+
+def _pair_ready(model: str, idx: int, now: float) -> bool:
+    return (
+        _health.key_until.get(idx, 0) <= now
+        and _health.rate_until.get((idx, model), 0) <= now
+        and _health.model_until.get(model, 0) <= now
+    )
+
+
 def _hedge_pairs(primary: str | None) -> list[tuple[str, int]]:
-    """One ready (model, key) pair per model, primary first. If every pair is cooling down, try the chain once."""
+    """One ready (model, key) pair per model, primary first.
+
+    The key rotates across requests so three API keys share the load. If every pair is cooling down, try the
+    chain once on the rotated key instead of failing without an attempt.
+    """
     keys = gemini_keys()
     models = model_chain(primary)
     if not keys or not models:
         return []
     now = time.time()
+    start = _rotate_start(len(keys))
+    order = list(range(start, len(keys))) + list(range(0, start))
     ready: list[tuple[str, int]] = []
     for model in models:
-        for idx in range(len(keys)):
-            if (
-                _health.key_until.get(idx, 0) <= now
-                and _health.rate_until.get((idx, model), 0) <= now
-                and _health.model_until.get(model, 0) <= now
-            ):
+        for idx in order:
+            if _pair_ready(model, idx, now):
                 ready.append((model, idx))
                 break
-    return ready or [(model, 0) for model in models]
+    return ready or [(model, order[0]) for model in models]
+
+
+def _failover_keys(primary: str | None, timed: list[tuple[str, int]]) -> dict[str, list[int]]:
+    """Other healthy keys for each model. Used only after that model's attempt fails, not on the hedge timer."""
+    keys = gemini_keys()
+    if len(keys) <= 1:
+        return {}
+    allowed = set(model_chain(primary))
+    now = time.time()
+    chosen = {model: idx for model, idx in timed if model in allowed}
+    out: dict[str, list[int]] = {}
+    for model, first in chosen.items():
+        rest: list[int] = []
+        for step in range(1, len(keys)):
+            idx = (first + step) % len(keys)
+            if _pair_ready(model, idx, now):
+                rest.append(idx)
+        if rest:
+            out[model] = rest
+    return out
 
 
 async def _hedge_attempt(
@@ -454,7 +508,8 @@ async def generate_content_hedged(
     result is returned and the rest are cancelled. `cap` is the hard deadline for the whole call.
 
     Resume parse uses cap 6.5s. Interview question generation can call this with cap 9s.
-    `generate_content` is unchanged (serial failover).
+    The first key rotates across configured keys. A failed attempt tries the next key of that same model
+    immediately; the next model still starts on the hedge timer. `generate_content` is unchanged (serial failover).
     """
     keys = gemini_keys()
     if not keys:
@@ -463,6 +518,7 @@ async def generate_content_hedged(
     pairs = _hedge_pairs(primary_model)
     if not pairs:
         return None
+    failover = _failover_keys(primary_model, pairs)
 
     generation: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": max_tokens}
     if json_mode:
@@ -476,63 +532,78 @@ async def generate_content_hedged(
     per_request = {"timeout": cap} if client is None else {}
     deadline = time.monotonic() + max(0.05, float(cap))
     gap = max(0.0, float(hedge_after))
-    tasks: list[asyncio.Task] = []
+    inflight: list[tuple[asyncio.Task, str]] = []
     next_i = 0
     launched_at = time.monotonic()
 
+    def launch_one(model: str, idx: int) -> None:
+        nonlocal launched_at
+        launched_at = time.monotonic()
+        inflight.append(
+            (
+                asyncio.create_task(
+                    _hedge_attempt(
+                        model=model,
+                        key_index=idx,
+                        keys=keys,
+                        body=body,
+                        generation=generation,
+                        thinking=thinking,
+                        http=http,
+                        per_request=per_request,
+                        timeout=max(0.05, deadline - time.monotonic()),
+                    )
+                ),
+                model,
+            )
+        )
+
     def launch() -> None:
-        nonlocal next_i, launched_at
+        nonlocal next_i
         if next_i >= len(pairs) or time.monotonic() >= deadline:
             return
         model, idx = pairs[next_i]
         next_i += 1
-        launched_at = time.monotonic()
-        tasks.append(
-            asyncio.create_task(
-                _hedge_attempt(
-                    model=model,
-                    key_index=idx,
-                    keys=keys,
-                    body=body,
-                    generation=generation,
-                    thinking=thinking,
-                    http=http,
-                    per_request=per_request,
-                    timeout=max(0.05, deadline - launched_at),
-                )
-            )
-        )
+        launch_one(model, idx)
 
     launch()
     try:
         while time.monotonic() < deadline:
-            if not tasks and next_i >= len(pairs):
+            if not inflight and next_i >= len(pairs) and not any(failover.values()):
                 return None
             hedge_left = gap - (time.monotonic() - launched_at)
             if next_i < len(pairs) and hedge_left <= 0:
                 launch()
                 continue
-            if not tasks:
+            if not inflight:
                 return None
             wait = deadline - time.monotonic()
             if next_i < len(pairs):
                 wait = min(wait, max(0.0, hedge_left))
             done, _pending = await asyncio.wait(
-                set(tasks), timeout=max(0.0, wait), return_when=asyncio.FIRST_COMPLETED
+                {task for task, _model in inflight}, timeout=max(0.0, wait), return_when=asyncio.FIRST_COMPLETED
             )
             if not done:
                 continue
-            for task in list(done):
-                if task in tasks:
-                    tasks.remove(task)
+            finished = [(task, model) for task, model in inflight if task in done]
+            for task, _model in finished:
+                inflight.remove((task, _model))
+            winner: GeminiResult | None = None
+            for task, _model in finished:
                 result = task.result()
-                if result is not None and str(result.text or "").strip():
-                    return result
-            if next_i < len(pairs) and time.monotonic() < deadline:
-                launch()
+                if winner is None and result is not None and str(result.text or "").strip():
+                    winner = result
+            if winner is not None:
+                return winner
+            for _task, model in finished:
+                extras = failover.get(model) or []
+                if extras:
+                    launch_one(model, extras.pop(0))
+                elif next_i < len(pairs) and time.monotonic() < deadline:
+                    launch()
         return None
     finally:
-        pending = [task for task in tasks if not task.done()]
+        pending = [task for task, _model in inflight if not task.done()]
         for task in pending:
             task.cancel()
         if pending:

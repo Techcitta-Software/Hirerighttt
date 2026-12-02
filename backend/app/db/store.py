@@ -1177,6 +1177,31 @@ def mark_job_applications_deleted_in_postgres(database_url: str, job_id: str, pa
 
 
 @_invalidates_reads
+def mark_employer_application_withdrawn(
+    database_url: str, email: str, application_id: str, job_id: str = ""
+) -> None:
+    """Candidate withdrew. The employer row stays, with status withdrawn, so the vendor list is not still 'applied'."""
+    owner = str(email or "").strip().lower()
+    app_id = str(application_id or "").strip()
+    jid = str(job_id or "").strip()
+    if not owner or not (app_id or jid) or not database_url.strip():
+        return
+    _ensure_schema(database_url)
+    pool = _ensure_pool(database_url)
+    stamp = json.dumps({"withdrawnAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")})
+    with pool.connection() as conn:
+        conn.execute(
+            """UPDATE employer_applications
+               SET status = 'withdrawn',
+                   data = COALESCE(data, '{}'::jsonb) || %s::jsonb
+               WHERE lower(candidate_email) = lower(%s)
+                 AND (id = %s OR (%s <> '' AND job_id = %s))""",
+            (stamp, owner, app_id, jid, jid),
+        )
+        conn.commit()
+
+
+@_invalidates_reads
 def delete_job_application_record(database_url: str, email: str, application_id: str) -> None:
     if not email or not application_id:
         return
