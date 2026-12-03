@@ -377,3 +377,14 @@ def test_sidebar_date_column_pdf_keeps_the_title_with_the_job():
     assert "relocat" not in parsed["currentRole"].lower()
     assert parsed["workExperiences"][0]["company"].startswith("Techcitta")
     assert parsed["currentLocation"] == "Hyderabad, India"
+
+
+def test_city_glued_to_company_moves_to_location():
+    """'Company City, Country' on the employer line: the city and country are the location, never part of the name."""
+    from app.services.resume_parse.deterministic import place_tail
+
+    assert place_tail("Acme Software Private Limited Hyderabad, India") == ("Acme Software Private Limited", "Hyderabad, India")
+    assert place_tail("Tata Consultancy Services Navi Mumbai, India") == ("Tata Consultancy Services", "Navi Mumbai, India")
+    # A name that ends in a city keeps it: too short, or the city follows "of".
+    assert place_tail("Bank of Baroda, India") == ("Bank of Baroda", "India")
+    assert place_tail("Infosys Limited, Hyderabad") == ("Infosys Limited", "Hyderabad")

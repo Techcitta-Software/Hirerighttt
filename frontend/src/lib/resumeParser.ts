@@ -781,6 +781,25 @@ function isRelocationRole(value: string): boolean {
   return false
 }
 
+const COUNTRY_ONLY = new RegExp(`^(?:${COUNTRY_NAMES})$`, 'i')
+
+/** "India", "Hyderabad", "Hyderabad, India", "Remote": a place, which is never a job title or an employer. */
+function isPlaceName(value: string): boolean {
+  const v = value.replace(/\s+/g, ' ').replace(/^[\s,;|·•-]+|[\s,;|·•-]+$/g, '').trim()
+  if (!v || TITLE_LINE.test(v) || isCompanyLike(v)) return false
+  if (isRelocationRole(v) || COUNTRY_ONLY.test(v)) return true
+  const parts = v.split(/\s*,\s*/)
+  if (parts.length > 3 || v.split(/\s+/).length > 5) return false
+  return parts.every(
+    (p) => COUNTRY_ONLY.test(p) || LOCATION_OPTIONS.some((l) => l !== 'Other' && l.toLowerCase() === p.toLowerCase()),
+  )
+}
+
+/** A role must be a title: never a place or an "open to relocation" line. */
+function isNotARole(value: string): boolean {
+  return isRelocationRole(value) || isPlaceName(value)
+}
+
 function cleanJobTitle(title: string): string {
   const withoutLocation = title.replace(COUNTRY_TAIL, (_whole, first: string, second?: string) => {
     // "Engineer Hyderabad, India": the first word is part of the title, only the city goes.
@@ -966,6 +985,17 @@ function parseJobBlock(block: JobBlock, datePattern: RegExp): WorkExperience | n
   } else if (dash && !CURRENT_WORDS.test(dash[1])) {
     place = placeTailOf(dash[2])
     ;({ role, company } = splitRoleAndCompany(stripPlaceTail(dash[1]), stripPlaceTail(dash[2])))
+  } else if (header.includes(',') && isPlaceName(tidyFragment(header.slice(header.indexOf(',') + 1)))) {
+    // "Techcitta Software Private Limited Hyderabad, India": employer + "City, Country". The part after the comma is
+    // a place, not a title; the title is on the next line ("AI Associate Engineer July 2026 – Present").
+    const first = header.indexOf(',')
+    const head = header.slice(0, first).trim()
+    const company0 = stripPlaceTail(head)
+    const city = tidyFragment(head.slice(company0.length))
+    const country = tidyFragment(header.slice(first + 1))
+    place = city ? `${city}, ${country}` : country
+    if (looksLikeRole(company0) && !isCompanyLike(company0)) role = company0
+    else company = company0
   } else if (header.includes(',')) {
     const first = header.indexOf(',')
     const rest = header.slice(first + 1)
@@ -977,6 +1007,12 @@ function parseJobBlock(block: JobBlock, datePattern: RegExp): WorkExperience | n
   }
   role = tidyFragment(stripPlaceTail(role))
   company = tidyFragment(company)
+  // Safety net: a place ("India", "Hyderabad, India") is never a job title. Keep it as the location and read the
+  // title from the lines under the header instead.
+  if (role && isPlaceName(role)) {
+    if (!place) place = role
+    role = ''
+  }
 
   // ---- whatever is still missing comes from the lines under the header
   const usable = (l: string) => !/^[•\-*]/.test(l) && l.split(/\s+/).length <= 10 && !/[.;]$/.test(l)
@@ -1628,7 +1664,7 @@ export function parseResumeText(raw: string): ResumeExtract {
   const latestAny = latestJob(workExperiences)
   const acceptRole = (value: string) => {
     const cleaned = cleanJobTitle(value)
-    return cleaned && !isRelocationRole(cleaned) ? cleaned : ''
+    return cleaned && !isNotARole(cleaned) ? cleaned : ''
   }
   const currentRole =
     (latestReal?.jobTitle ? acceptRole(latestReal.jobTitle) : '') ||
@@ -1877,7 +1913,7 @@ export function formatAiExtract(parsed: Record<string, unknown>, rawText: string
   const rawRole = String(parsed.currentRole || '').trim()
   // The role is a title that is written on the resume; a model's re-worded title is ignored.
   // "India · Open to relocation" is the location line, never the job.
-  extract.currentRole = rawRole && onResume(rawRole) && !isRelocationRole(rawRole) ? rawRole : undefined
+  extract.currentRole = rawRole && onResume(rawRole) && !isNotARole(rawRole) ? rawRole : undefined
 
   // Never trust a model's guess at total experience: it is worked out from the jobs actually on the page.
   const experienceInfo = computeExperience(experiences, rawText, pickExperienceSectionBody(rawText))
@@ -1951,7 +1987,7 @@ function contactFromRulesExtract(parsed: Record<string, unknown>, rawText: strin
   const location = fieldText(parsed.currentLocation || parsed.location)
   if (location) extract.currentLocation = location
   const role = fieldText(parsed.currentRole)
-  if (role && !isRelocationRole(role) && TITLE_LINE.test(role)) extract.currentRole = role
+  if (role && !isNotARole(role) && TITLE_LINE.test(role)) extract.currentRole = role
   return extract
 }
 
@@ -1963,7 +1999,7 @@ function mergeRulesContact(regexFallback: ResumeExtract, rules: ResumeExtract, t
   if (rules.phone) merged.phone = rules.phone
   if (rules.currentLocation) merged.currentLocation = rules.currentLocation
   const localRole = String(merged.currentRole || '').trim()
-  if (rules.currentRole && (!localRole || isRelocationRole(localRole))) merged.currentRole = rules.currentRole
+  if (rules.currentRole && !isNotARole(rules.currentRole) && (!localRole || isNotARole(localRole))) merged.currentRole = rules.currentRole
   if (rules.fileHash) merged.fileHash = rules.fileHash
   merged.resumeText = clip(text || regexFallback.resumeText || '', 12000)
   delete merged.parseSource
@@ -2199,14 +2235,22 @@ export function mergeAiWithRegex(text: string, aiExtract: ResumeExtract, regexFa
   for (const key of ['currentRole', 'currentLocation'] as const) {
     const aiValue = has(aiExtract[key]) ? String(aiExtract[key]) : ''
     const localValue = has(regexFallback[key]) ? String(regexFallback[key]) : ''
-    const aiOk = key !== 'currentRole' || !isRelocationRole(aiValue)
-    const localOk = key !== 'currentRole' || !isRelocationRole(localValue)
+    const aiOk = key !== 'currentRole' || !isNotARole(aiValue)
+    const localOk = key !== 'currentRole' || !isNotARole(localValue)
     const value = (aiOk && aiValue) || (localOk && localValue) || ''
     if (has(value)) merged[key] = value
     else delete merged[key]
   }
   merged.skills = mergeSkills(regexFallback.skills || [], aiExtract.skills || [])
-  merged.workExperiences = has(aiExtract.workExperiences) ? aiExtract.workExperiences : regexFallback.workExperiences
+  merged.workExperiences = (has(aiExtract.workExperiences) ? aiExtract.workExperiences : regexFallback.workExperiences)?.map(
+    // A job whose "title" is a place ("India") keeps that place as its location, never as the title.
+    (job) => (job.jobTitle && isPlaceName(job.jobTitle) ? { ...job, location: job.location || job.jobTitle, jobTitle: '' } : job),
+  )
+  if (!has(merged.currentRole)) {
+    const latest = latestJob(merged.workExperiences || [], true) || latestJob(merged.workExperiences || [])
+    const title = latest?.jobTitle ? cleanJobTitle(latest.jobTitle) : ''
+    if (title && !isNotARole(title)) merged.currentRole = title
+  }
   merged.education = has(aiExtract.education) ? aiExtract.education : regexFallback.education
   if (!has(merged.education)) delete merged.education
   const experience = computeExperience(merged.workExperiences || [], text, pickExperienceSectionBody(text))

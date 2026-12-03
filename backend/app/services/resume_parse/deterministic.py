@@ -340,10 +340,19 @@ def place_tail(value: str) -> tuple[str, str]:
     while len(parts) > 1 and (known_city(parts[-1]) or _is_state_or_country(parts[-1]) or _US_STATE.match(parts[-1])
                               or (tail and re.fullmatch(_PLACE_WORD, parts[-1]) and len(parts) > 2 and _looks_us_city(parts[-1], tail))):
         tail.insert(0, parts.pop())
-    if tail and not any(known_city(t) for t in tail) and not (len(tail) == 2 and _US_STATE.match(tail[-1])):
-        # Only a state/country with no city (", India"): still split it off but keep it as the location.
-        pass
-    return ", ".join(parts).strip(), ", ".join(tail).strip()
+    head = ", ".join(parts).strip()
+    if tail and not any(known_city(t) for t in tail):
+        # "Techcitta Software Private Limited Hyderabad, India": the city is glued to the company with no comma.
+        # Peel it into the location, but only when a real name remains ("Bank of Baroda, India" stays intact).
+        words = head.split()
+        for n in (2, 1):
+            rest = words[:-n]
+            if len(rest) >= 3 and rest[-1].lower() not in ("of", "and", "&", "the", "for", "at") \
+                    and known_city(" ".join(words[-n:])):
+                head = " ".join(rest)
+                tail.insert(0, " ".join(words[-n:]))
+                break
+    return head, ", ".join(tail).strip()
 
 
 def _looks_us_city(word: str, tail: list[str]) -> bool:

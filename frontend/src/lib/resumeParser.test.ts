@@ -43,3 +43,38 @@ describe('parseResumeText', () => {
     expect(companies.some((c) => c.includes('Finlytics'))).toBe(true)
   })
 })
+
+describe('employer line "Company City, Country" with the title and dates on the next line', () => {
+  const text = `Asha Rao
++91 90000 00000 | asha.rao@example.com
+
+Professional Summary
+AI engineer building LLM-powered workflows and backend services.
+
+Professional Experience
+Acme Software Private Limited Hyderabad, India
+AI Associate Engineer July 2026 – Present
+• Built retrieval pipelines with embeddings and semantic search.
+• Developed FastAPI services backed by PostgreSQL.
+
+Education
+Sreenidhi Institute of Science and Technology Hyderabad, India
+Bachelor of Technology (B.Tech) 2022 – 2026
+`
+
+  it('reads the title from the next line, never the country', () => {
+    const r = parseResumeText(text)
+    expect(r.currentRole).toBe('AI Associate Engineer')
+    const job = r.workExperiences?.[0]
+    expect(job?.jobTitle).toBe('AI Associate Engineer')
+    expect(job?.company).toBe('Acme Software Private Limited')
+    expect(job?.location).toBe('Hyderabad, India')
+    expect(job?.currentlyWorking).toBe(true)
+  })
+
+  it.each(['India', 'Hyderabad', 'Hyderabad, India', 'Remote'])('never uses the place "%s" as the role', (place) => {
+    const r = parseResumeText(text.replace('Hyderabad, India\nAI', `${place}\nAI`))
+    expect(r.currentRole).toBe('AI Associate Engineer')
+    expect(r.workExperiences?.[0]?.jobTitle).toBe('AI Associate Engineer')
+  })
+})
