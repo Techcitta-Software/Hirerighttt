@@ -49,7 +49,7 @@ describe('job status', () => {
   })
 
   it('offers the moves the API allows', () => {
-    expect(jobStatusActions('published').map((a) => a.key)).toEqual(['close', 'unpublish'])
+    expect(jobStatusActions('published').map((a) => a.key)).toEqual(['close'])
     expect(jobStatusActions('closed').map((a) => a.to)).toEqual(['published'])
     expect(jobStatusActions('draft').map((a) => a.key)).toEqual(['publish'])
     expect(jobStatusActions('archived')).toEqual([])
@@ -61,7 +61,7 @@ describe('job status', () => {
     )
     expect(open).toContain('>Edit<')
     expect(open).toContain('Close job')
-    expect(open).toContain('Unpublish')
+    expect(open).not.toContain('Unpublish')
     expect(open).not.toContain('Reopen')
     const closed = renderToStaticMarkup(
       createElement(JobLifecycleActions, { job: { ...JOB, status: 'closed' }, onChanged: () => {}, onNotice: () => {} }),
@@ -77,7 +77,7 @@ describe('job status', () => {
     const html = renderToStaticMarkup(
       createElement(JobLifecycleActions, { job: JOB, disabled: true, onEdit: () => {}, onChanged: () => {}, onNotice: () => {} }),
     )
-    expect(html.match(/disabled=""/g)?.length).toBe(3)
+    expect(html.match(/disabled=""/g)?.length).toBe(2)
     // without an edit handler there is no Edit button (the form lives in the Create job dialog)
     const noEdit = renderToStaticMarkup(
       createElement(JobLifecycleActions, { job: JOB, onChanged: () => {}, onNotice: () => {} }),

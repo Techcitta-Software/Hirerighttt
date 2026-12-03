@@ -1,1906 +1,1079 @@
-/* ─── Interview report ───
-   Summary first, evidence second. Neutral surfaces; colour only for scores and status.
-   Also rendered inside the employer modal (~860–1200px) and captured to PDF
-   by html2canvas, so: no color-mix/oklch, no collapsed content. */
-
 .dashboardContainer {
-  container-type: inline-size;
   width: 100%;
-  max-width: var(--page-max, 1280px);
+  max-width: 1280px;
   margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  color: var(--ds-text);
-  font-family: var(--font-sans, 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
-  font-size: var(--fs-body);
-  line-height: 1.55;
-}
-
-.dashboardContainer *,
-.dashboardContainer *::before,
-.dashboardContainer *::after {
+  padding: 24px;
+  background: #ffffff;
+  border-radius: 20px;
+  border: 1px solid #e5e5ef;
+  box-shadow: 0 12px 48px rgba(15, 23, 42, 0.08);
+  font-family: var(--font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  color: #141638;
   box-sizing: border-box;
 }
 
-.dashboardContainer ul,
-.dashboardContainer ol,
-.dashboardContainer dl,
-.dashboardContainer dd {
-  margin: 0;
-  padding: 0;
+/* Header Area */
+.headerCard {
+  border-bottom: 2px solid #e5e5ef;
+  padding-bottom: 18px;
+  margin-bottom: 22px;
 }
 
-.dashboardContainer ul,
-.dashboardContainer ol {
-  list-style: none;
-}
-
-.dashboardContainer button:focus-visible {
-  outline: var(--ds-focus-outline, 2px solid var(--ds-brand));
-  outline-offset: 2px;
-}
-
-/* Warning alert */
-.provisionalBanner {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--ds-warning-border);
-  background: var(--ds-warning-soft);
-  color: var(--ds-text);
-  font-size: var(--fs-sm);
-  line-height: 1.5;
-}
-
-.provisionalBanner strong {
-  font-weight: 700;
-  color: var(--ds-warning);
-}
-
-/* ─── Shared card ─── */
-.card,
-.headerCard,
-.footerRibbon {
-  min-width: 0;
-  padding: var(--space-5);
-  border-radius: var(--radius-lg);
-  background: var(--ds-surface);
-  border: 1px solid var(--ds-border);
-}
-
-.cardTitle {
-  margin: 0 0 var(--space-3);
-  font-size: var(--fs-card-title);
-  font-weight: 700;
-  line-height: 1.4;
-  color: var(--ds-text);
-}
-
-.cardHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-  margin-bottom: var(--space-3);
-}
-
-.cardHead .cardTitle {
-  margin: 0;
-}
-
-.cardNote {
-  margin: 0;
-  font-size: var(--fs-xs);
-  color: var(--ds-text-muted);
-}
-
-.subTitle {
-  margin: var(--space-6) 0 var(--space-3);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  line-height: 1.4;
-  color: var(--ds-text);
-}
-
-/* Status pill (§2.7) */
-.statusPill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-0-5) var(--space-2);
-  border-radius: var(--radius-full);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
-.toneSuccess {
-  background: var(--ds-success-soft);
-  color: var(--ds-success);
-}
-
-.toneWarning {
-  background: var(--ds-warning-soft);
-  color: var(--ds-warning);
-}
-
-.toneNeutral {
-  background: var(--ds-neutral-soft);
-  color: var(--ds-text-secondary);
-}
-
-.dotSuccess {
-  background: var(--ds-success);
-}
-
-.dotWarning {
-  background: var(--ds-warning);
-}
-
-.dotNeutral {
-  background: var(--ds-text-muted);
-}
-
-/* ─── Header ─── */
 .brandRow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding-bottom: var(--space-4);
-  margin-bottom: var(--space-5);
-  border-bottom: 1px solid var(--ds-border);
+  margin-bottom: 14px;
 }
 
 .logoTitle {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
+  gap: 12px;
 }
 
-.brandText {
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--ds-border);
-  font-size: var(--fs-sm);
+.logoBadge {
+  background: #e11d48;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.1rem;
+  padding: 6px 12px;
+  border-radius: 8px;
+  letter-spacing: -0.02em;
+}
+
+.brandText h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #141638;
+  letter-spacing: -0.02em;
+}
+
+.brandText span {
+  font-size: 0.8rem;
+  color: #5f6686;
   font-weight: 600;
-  color: var(--ds-text-muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .headerActions {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-1-5);
+  gap: 6px;
 }
 
-/* Buttons (§2.2, md) */
-.printBtn,
-.secondaryBtn,
-.primaryBtn {
+.printBtn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: var(--control-h-md);
-  padding: 0 var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
+  gap: 8px;
+  background: #f5f3fb;
+  border: 1px solid #d6d7e5;
+  color: #242849;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: 8px;
   cursor: pointer;
-  transition:
-    background-color var(--ds-duration-fast) var(--ds-ease-out),
-    border-color var(--ds-duration-fast) var(--ds-ease-out),
-    color var(--ds-duration-fast) var(--ds-ease-out);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
 }
 
-.printBtn,
-.secondaryBtn {
-  border-color: var(--ds-border-strong);
-  background: var(--ds-surface);
-  color: var(--ds-text);
-}
-
-.printBtn:hover:not(:disabled),
-.secondaryBtn:hover {
-  border-color: var(--ds-brand);
-  color: var(--ds-brand-hover);
+.printBtn:hover {
+  background: #e5e5ef;
 }
 
 .printBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.primaryBtn {
-  border-color: var(--ds-brand);
-  background: var(--ds-brand);
-  color: #ffffff;
-  box-shadow: var(--shadow-xs);
-}
-
-.primaryBtn:hover {
-  background: var(--ds-brand-hover);
-  border-color: var(--ds-brand-hover);
-}
-
-.primaryBtn:active {
-  background: var(--ds-brand-active);
-  border-color: var(--ds-brand-active);
+  opacity: 0.65;
+  cursor: progress;
 }
 
 .downloadError {
   margin: 0;
-  font-size: var(--fs-xs);
+  color: #b91c1c;
+  font-size: 0.75rem;
   font-weight: 600;
-  color: var(--ds-danger);
 }
 
 .candidateProfileRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
-  gap: var(--space-5) var(--space-8);
-  align-items: start;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
 }
 
 .candidateLeftBlock {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
+  gap: 18px;
 }
 
-/* Initials avatar (§2.17, 64px) */
 .avatarBox {
-  flex-shrink: 0;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #7047ff, #9c7aff);
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-full);
-  background: var(--ds-brand-soft);
-  color: var(--ds-brand-hover);
-  font-size: var(--fs-stat);
-  font-weight: 700;
+  font-size: 2rem;
+  font-weight: 800;
+  color: #ffffff;
+  border: 3px solid #f5f2ff;
+  box-shadow: 0 4px 14px rgba(112, 71, 255, 0.25);
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
-.candidateInfo {
-  min-width: 0;
-}
-
-.candidateInfo .candidateName {
-  margin: 0;
-  font-size: var(--fs-page-title);
-  font-weight: 700;
+.candidateInfo h1 {
+  margin: 0 0 4px;
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: #141638;
   letter-spacing: -0.02em;
-  line-height: 1.2;
-  color: var(--ds-text);
-  overflow-wrap: anywhere;
 }
 
 .candidateSubtitle {
-  margin: var(--space-1) 0 0;
-  font-size: var(--fs-body);
-  color: var(--ds-text);
-  overflow-wrap: anywhere;
+  margin: 0 0 3px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #363b5c;
 }
 
 .candidateTrack {
-  margin: var(--space-0-5) 0 0;
-  font-size: var(--fs-sm);
-  color: var(--ds-text-muted);
-  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #5f6686;
 }
 
+/* 2-Column Meta Grid on the right */
 .metaGridRight {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--space-3) var(--space-5);
+  grid-template-columns: auto auto;
+  gap: 8px 24px;
+  font-size: 0.82rem;
+  color: #5f6686;
+  background: #faf9ff;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: 1px solid #e5e5ef;
 }
 
 .metaItem {
-  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .metaLabel {
-  font-size: var(--fs-xs);
-  color: var(--ds-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #5f6686;
+  font-weight: 600;
 }
 
 .metaValue {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  margin-top: var(--space-0-5);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ds-text);
-  overflow-wrap: anywhere;
-}
-
-.metaValue svg {
-  flex-shrink: 0;
-}
-
-.metaDone {
-  color: var(--ds-success);
+  color: #141638;
+  font-weight: 700;
 }
 
 .metaPrivate {
-  color: var(--ds-text);
-}
-
-/* ─── Summary ─── */
-.summaryCard {
-  display: grid;
-  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-  gap: var(--space-8);
-}
-
-.summaryScore {
-  min-width: 0;
-  padding-right: var(--space-8);
-  border-right: 1px solid var(--ds-border);
-}
-
-.summaryScore .cardTitle {
-  margin-bottom: var(--space-2);
-}
-
-.scoreLine {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-1);
-}
-
-/* Hero score (§2.8) */
-.scoreValue {
-  font-size: var(--fs-score);
+  color: #dc2626 !important;
   font-weight: 800;
-  letter-spacing: -0.02em;
+}
+
+/* Skills Ribbon */
+.skillsRibbon {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed #e5e5ef;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.skillsLeftGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.skillsRibbonLabel {
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #7047ff;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.skillPill {
+  background: #faf9ff;
+  border: 1px solid #d6d7e5;
+  color: #363b5c;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+
+.industryStatusBadge {
+  background: #6036eb;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.82rem;
+  padding: 6px 16px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.25);
+  white-space: nowrap;
+}
+
+/* Row 1: Score Dial + Band Explanation + Donut Distribution */
+.rowGridThree {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid #e5e5ef;
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.cardTitle {
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #242849;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.speedometerCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  justify-content: center;
+}
+
+.speedometerSvg {
+  width: 220px;
+  height: 125px;
+  overflow: visible;
+}
+
+.scoreValue {
+  font-size: 2.8rem;
+  font-weight: 900;
+  color: #352264;
   line-height: 1;
-  color: var(--ds-text);
-  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
 }
 
 .scoreOutOf {
-  font-size: var(--fs-body);
-  font-weight: 400;
-  color: var(--ds-text-muted);
-  font-variant-numeric: tabular-nums;
+  font-size: 0.95rem;
+  color: #5f6686;
+  font-weight: 700;
+  margin-bottom: 8px;
 }
 
-.summaryScore .statusPill {
-  margin-top: var(--space-3);
-  white-space: normal;
+.scoreBadgeText {
+  background: #dcfce7;
+  color: #15803d;
+  font-weight: 800;
+  font-size: 0.9rem;
+  padding: 4px 14px;
+  border-radius: 999px;
+  margin-bottom: 4px;
 }
 
 .scoreSubHint {
-  margin: var(--space-3) 0 0;
-  font-size: var(--fs-sm);
-  color: var(--ds-text-muted);
-}
-
-.scoreScale {
-  margin-top: var(--space-5);
-}
-
-.scoreScaleTrack {
-  position: relative;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--ds-border);
-  overflow: hidden;
-}
-
-.scoreScaleFill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: var(--radius-full);
-  background: var(--ds-brand);
-}
-
-.scoreScaleTick {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--ds-surface);
-}
-
-.scoreScaleEnds {
-  display: flex;
-  justify-content: space-between;
-  margin-top: var(--space-1);
-  font-size: var(--fs-2xs);
-  color: var(--ds-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.summaryBody {
-  min-width: 0;
-}
-
-.summaryBody > .subTitle:first-child {
-  margin-top: 0;
-}
-
-.bandInterpretation {
-  margin: 0;
-  max-width: 72ch;
-  font-size: var(--fs-body-lg);
-  line-height: 1.6;
-  color: var(--ds-text);
-}
-
-/* Stat strip inside the summary card */
-.summaryStats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: var(--space-5);
-  border-radius: var(--radius-md);
-  background: var(--ds-surface-subtle);
-}
-
-.summaryStats > div {
-  min-width: 0;
-  padding: var(--space-3) var(--space-4);
-}
-
-.summaryStats > div + div {
-  border-left: 1px solid var(--ds-border);
-}
-
-.summaryStats dt {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--ds-text-muted);
-}
-
-.summaryStats dd {
-  margin-top: var(--space-1);
-  font-size: var(--fs-stat);
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: var(--ds-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.summaryStats dd small {
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--ds-text-muted);
-}
-
-.summaryStats .summaryStatText {
-  font-size: var(--fs-sm);
+  font-size: 0.78rem;
+  color: #16a34a;
   font-weight: 700;
-  line-height: 1.4;
-  letter-spacing: 0;
-  overflow-wrap: anywhere;
 }
 
+/* Score Band Explanation */
 .scoreBandList {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-1-5) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
 }
 
 .bandItem {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  font-size: var(--fs-sm);
+  align-items: center;
+  gap: 12px;
+  font-size: 0.8rem;
 }
 
 .bandBadge {
-  flex-shrink: 0;
-  min-width: 80px;
-  font-weight: 600;
-  color: var(--ds-text);
-  font-variant-numeric: tabular-nums;
+  min-width: 82px;
+  text-align: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-weight: 800;
+  font-size: 0.75rem;
+  color: #ffffff;
 }
 
 .bandLabel {
-  min-width: 0;
-  color: var(--ds-text-muted);
+  font-weight: 700;
+  color: #363b5c;
 }
 
-/* ─── Score by area ─── */
+.bandInterpretation {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: #166534;
+}
+
+.bandInterpretation strong {
+  color: #141638;
+}
+
+/* Donut Charts */
+.donutRow {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.donutCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.donutSvg {
+  width: 68px;
+  height: 68px;
+  position: relative;
+}
+
+.donutValueText {
+  font-size: 0.85rem;
+  font-weight: 800;
+  fill: #141638;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.donutLabel {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #242849;
+  margin-top: 6px;
+}
+
+.donutTag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
 .donutLegend {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  font-size: var(--fs-xs);
-  color: var(--ds-text-muted);
-}
-
-.donutLegend > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
+  justify-content: center;
+  gap: 16px;
+  font-size: 0.72rem;
+  color: #5f6686;
+  font-weight: 600;
+  border-top: 1px solid #f5f3fb;
+  padding-top: 10px;
 }
 
 .legendDot {
   display: inline-block;
   width: 8px;
   height: 8px;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+/* Row 2: Metrics List + Pattern Assessment */
+.rowGridTwo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-bottom: 24px;
 }
 
 .healthList {
   display: flex;
   flex-direction: column;
+  gap: 10px;
 }
 
-/* Competency bar (§2.8) */
 .healthRow {
   display: grid;
-  grid-template-columns: minmax(140px, 1.2fr) minmax(80px, 2fr) 48px 104px;
+  grid-template-columns: 1.4fr 1.6fr 45px 95px;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--ds-border);
-}
-
-.healthRow:first-child {
-  border-top: none;
-  padding-top: 0;
+  gap: 10px;
+  font-size: 0.8rem;
 }
 
 .healthCategory {
-  min-width: 0;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ds-text);
-  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: #242849;
+}
+
+.healthIconRose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #7047ff;
+  color: #ffffff;
+  flex-shrink: 0;
 }
 
 .barTrack {
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--ds-border);
+  width: 100%;
+  height: 8px;
+  background: #f5f3fb;
+  border-radius: 999px;
   overflow: hidden;
 }
 
 .barFill {
   height: 100%;
-  border-radius: var(--radius-full);
-  background: var(--ds-brand);
+  border-radius: 999px;
+  transition: width 0.6s ease;
 }
 
 .healthScoreNum {
-  font-size: var(--fs-sm);
   font-weight: 800;
+  color: #141638;
   text-align: right;
-  color: var(--ds-text);
-  font-variant-numeric: tabular-nums;
 }
 
 .healthPerformanceTag {
-  justify-self: start;
-}
-
-.donutRow {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: var(--space-3);
-}
-
-.donutCol {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--ds-surface-subtle);
-}
-
-.donutValue {
-  font-size: var(--fs-stat);
+  font-size: 0.72rem;
   font-weight: 800;
-  line-height: 1.2;
-  color: var(--ds-text);
-  font-variant-numeric: tabular-nums;
+  text-align: center;
+  padding: 2px 8px;
+  border-radius: 999px;
 }
 
-.donutLabel {
-  font-size: var(--fs-sm);
-  color: var(--ds-text);
-  overflow-wrap: anywhere;
-}
-
-.donutTag {
-  margin-top: var(--space-0-5);
-}
-
-/* ─── Two- and three-column rows ─── */
-.rowGridTwo {
+/* Pattern Assessment Card */
+.patternStatRow {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
-.rowGridThree {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
+.patternStatBox {
+  background: #faf9ff;
+  border: 1px solid #e5e5ef;
+  border-radius: 12px;
+  padding: 12px 8px;
+  text-align: center;
 }
 
-.strengthsList,
-.growthAreasList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+.patternStatIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #7047ff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 6px;
 }
 
-.strengthsList li,
-.growthAreasList li {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  font-size: var(--fs-body);
-  line-height: 1.55;
-  color: var(--ds-text);
+.patternStatNumber {
+  font-size: 1.4rem;
+  font-weight: 900;
+  color: #352264;
+  line-height: 1.1;
+  margin: 4px 0 2px;
 }
 
-.strengthsList li > span,
-.growthAreasList li > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.patternStatLabel {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #5f6686;
 }
 
-.strengthsList svg,
-.growthAreasList svg {
-  flex-shrink: 0;
-  margin-top: var(--space-1);
-}
-
-.strengthsList svg {
-  color: var(--ds-success);
-}
-
-.growthAreasList svg {
-  color: var(--ds-text-muted);
+.interviewTypePill {
+  background: #f5f2ff;
+  border: 1px solid #ded3ff;
+  color: #9f1239;
+  font-weight: 700;
+  font-size: 0.8rem;
+  padding: 6px 14px;
+  border-radius: 8px;
+  text-align: center;
+  margin-bottom: 14px;
 }
 
 .starSummaryGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  text-align: center;
 }
 
 .starSummaryItem {
+  background: #faf9ff;
+  border: 1px solid #e5e5ef;
+  border-radius: 8px;
+  padding: 8px 4px;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--ds-surface-subtle);
-  font-size: var(--fs-sm);
+  gap: 3px;
 }
 
 .starCategoryName {
-  /* Needs ~8rem before the stars move to their own line, so names never split mid-word. */
-  flex: 1 1 8rem;
-  min-width: 0;
-  color: var(--ds-text);
-  overflow-wrap: break-word;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #242849;
+  line-height: 1.15;
+  min-height: 24px;
 }
 
 .starString {
-  color: var(--ds-warning);
-  letter-spacing: 1px;
-  white-space: nowrap;
+  color: #f59e0b;
+  font-size: 0.75rem;
+  letter-spacing: -1px;
 }
 
 .starLevelTag {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--ds-text-muted);
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #5f6686;
+}
+
+/* Row 3: Question Matrix Table */
+.tableCard {
+  margin-bottom: 24px;
+  overflow-x: auto;
+}
+
+.qaTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  text-align: left;
+}
+
+.qaTable thead th {
+  background: #faf9ff;
+  padding: 8px 10px;
+  border: 1px solid #e5e5ef;
+  font-weight: 800;
+  color: #242849;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  vertical-align: middle;
+}
+
+.scoreBreakdownHeader {
+  background: #f5f2ff !important;
+  color: #6036eb !important;
+  text-align: center !important;
+}
+
+.qaTable tbody td {
+  padding: 10px;
+  border: 1px solid #e5e5ef;
+  vertical-align: top;
+}
+
+.rowCircle {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #352264;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.75rem;
+}
+
+.topicTag {
+  background: #f5f3fb;
+  border: 1px solid #d6d7e5;
+  color: #242849;
+  font-weight: 700;
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 4px;
   white-space: nowrap;
 }
 
-/* ─── Priorities & coach ─── */
-.priorityList {
+.questionCell {
+  font-weight: 600;
+  color: #141638;
+  line-height: 1.4;
+  min-width: 220px;
+}
+
+.scoreNumCell {
+  text-align: center;
+  font-weight: 800;
+  color: #141638;
+}
+
+.totalScoreCell {
+  text-align: center;
+  font-weight: 800;
+  color: #352264;
+}
+
+.feedbackCell {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: #5f6686;
+  min-width: 200px;
+}
+
+/* Row 4: Radar + Growth Potential + Priorities */
+.rowGridFour {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.radarCard {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  align-items: center;
+  text-align: center;
 }
 
-.priorityItem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.priorityItem > div {
-  min-width: 0;
-}
-
-.priorityNum {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-full);
-  background: var(--ds-brand-soft);
-  color: var(--ds-brand-hover);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.priorityTitle {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ds-text);
-  overflow-wrap: anywhere;
-}
-
-.priorityText {
-  margin-top: var(--space-0-5);
-  font-size: var(--fs-sm);
-  line-height: 1.55;
-  color: var(--ds-text-muted);
-  overflow-wrap: anywhere;
-}
-
-.coachBubble {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.coachBubble > div:last-child {
-  min-width: 0;
-}
-
-.coachAvatar {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  background: var(--ds-brand-soft);
-  color: var(--ds-brand-hover);
-}
-
-.coachQuote {
-  margin: 0;
-  font-size: var(--fs-body);
-  line-height: 1.6;
-  color: var(--ds-text);
-}
-
-.coachSignature {
-  margin-top: var(--space-2);
-  font-size: var(--fs-xs);
-  color: var(--ds-text-muted);
-}
-
-/* ─── Career fit ─── */
 .radarSvg {
-  display: block;
-  width: 100%;
-  max-width: 260px;
-  height: auto;
-  margin: 0 auto;
-  overflow: visible;
+  width: 220px;
+  height: 220px;
 }
 
 .growthList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 10px;
 }
 
 .growthItemHeader {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-1-5);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ds-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #242849;
+  margin-bottom: 4px;
 }
 
-.growthItemHeader span:first-child {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.growthItemHeader span:last-child {
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.alignRow {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-
-.alignValue {
-  font-size: var(--fs-stat);
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: var(--ds-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.alignCaption {
-  min-width: 0;
-  margin: 0;
-  font-size: var(--fs-sm);
-  line-height: 1.5;
-  color: var(--ds-text-muted);
-}
-
-.privateNote {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-1-5);
-  margin: var(--space-4) 0 0;
-  font-size: var(--fs-xs);
-  line-height: 1.45;
-  color: var(--ds-text-muted);
-}
-
-.privateNote svg {
-  flex-shrink: 0;
-  margin-top: var(--space-0-5);
-}
-
-/* ─── Resume suggestions ─── */
-.positioningIcons {
+.priorityList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 12px;
+}
+
+.priorityItem {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.priorityNum {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #10b981;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}
+
+.priorityTitle {
+  font-weight: 800;
+  font-size: 0.8rem;
+  color: #141638;
+  margin-bottom: 2px;
+}
+
+.priorityText {
+  font-size: 0.74rem;
+  color: #5f6686;
+  line-height: 1.35;
+}
+
+/* Row 5: Positioning + Industry Alignment + AI Coach Notes */
+.positioningGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.positioningIcons {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin: 12px 0 10px;
 }
 
 .posIconBox {
-  position: relative;
-  padding-left: var(--space-4);
-  font-size: var(--fs-body);
-  line-height: 1.55;
-  color: var(--ds-text);
-  overflow-wrap: anywhere;
+  background: #faf9ff;
+  border: 1px solid #e5e5ef;
+  border-radius: 8px;
+  padding: 8px 4px;
+  text-align: center;
 }
 
-.posIconBox::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 0.62em;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--ds-text-muted);
-}
-
-.positioningFooter {
-  margin: var(--space-4) 0 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--ds-surface-subtle);
-  font-size: var(--fs-sm);
-  color: var(--ds-text);
-}
-
-.skillsRibbon {
-  display: flex;
-  flex-wrap: wrap;
+.posIconSymbol {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--ds-border);
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto 4px;
+  border-radius: 10px;
+  background: #7047ff;
+  color: #ffffff;
 }
 
-.skillsRibbonLabel {
-  margin-right: var(--space-1);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ds-text);
+.posIconText {
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #363b5c;
+  line-height: 1.2;
 }
 
-/* Tag (§2.7) */
-.skillPill {
-  padding: var(--space-0-5) var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--ds-neutral-soft);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--ds-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.skillsEmpty {
-  font-size: var(--fs-sm);
-  color: var(--ds-text-muted);
-}
-
-/* ─── Footer ─── */
-.footerTopRow {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-  gap: var(--space-4) var(--space-10);
-}
-
-.finalStatusGroup,
-.recommendedRoles {
+.strengthsList,
+.growthAreasList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 0.75rem;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
+  gap: 4px;
 }
 
-.footerLabel {
-  font-size: var(--fs-xs);
+.strengthsList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: #166534;
   font-weight: 600;
-  color: var(--ds-text-muted);
+}
+
+.growthAreasList li {
+  color: #991b1b;
+  font-weight: 600;
+}
+
+/* Coach Note Card */
+.coachNoteCard {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.coachBubble {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.coachAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #7047ff;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.coachQuote {
+  margin: 0 0 10px;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: #352264;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.coachSignature {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #15803d;
+}
+
+.reportVideoBlock {
+  margin-top: 36px;
+  padding-top: 8px;
+  width: 100%;
+}
+
+.reportVideoBlock .section {
+  margin-top: 0;
+  margin-bottom: 0;
+  box-shadow: 0 8px 28px rgb(15 23 42 / 6%);
+}
+
+/* Footer Ribbon */
+.footerRibbon {
+  background: #faf9ff;
+  border: 1px solid #e5e5ef;
+  border-radius: 16px;
+  padding: 18px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.footerTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.finalStatusGroup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.finalStatusGroup span {
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #5f6686;
 }
 
 .finalStatusPill {
-  align-self: flex-start;
-  white-space: normal;
+  background: #dcfce7;
+  color: #15803d;
+  font-weight: 800;
+  font-size: 0.95rem;
+  padding: 6px 16px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.rolePills {
+.recommendedRoles {
   display: flex;
+  gap: 8px;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+}
+
+.recommendedRoles span {
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #5f6686;
 }
 
 .rolePill {
-  padding: var(--space-0-5) var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--ds-neutral-soft);
-  font-size: var(--fs-xs);
+  background: #ffffff;
+  border: 1px solid #d6d7e5;
+  color: #242849;
+  font-size: 0.75rem;
   font-weight: 600;
-  color: var(--ds-text-secondary);
-  overflow-wrap: anywhere;
+  padding: 4px 10px;
+  border-radius: 6px;
 }
 
-/* The single "next step" panel (§2.4) */
 .nextStepBox {
+  background: #ffffff;
+  border: 1px solid #e5e5ef;
+  border-radius: 8px;
+  padding: 12px 16px;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  margin-top: var(--space-5);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--ds-brand-border);
-  background: var(--ds-brand-soft);
-  font-size: var(--fs-body);
-  line-height: 1.55;
-  color: var(--ds-text);
+  align-items: center;
+  gap: 12px;
+  font-size: 0.8rem;
+  color: #363b5c;
 }
 
 .nextStepBox strong {
-  font-weight: 700;
-}
-
-.nextStepBox span {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  color: #7047ff;
+  white-space: nowrap;
 }
 
 .actionButtonRow {
   display: flex;
-  flex-wrap: wrap;
+  gap: 12px;
   justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
+  margin-top: 6px;
 }
 
-/* ─── Narrow containers (employer modal, tablets, phones) ─── */
-@container (max-width: 900px) {
-  .rowGridThree {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .summaryCard {
-    grid-template-columns: 1fr;
-    gap: var(--space-5);
-  }
-
-  .summaryScore {
-    padding-right: 0;
-    padding-bottom: var(--space-5);
-    border-right: none;
-    border-bottom: 1px solid var(--ds-border);
-  }
-
-  .candidateProfileRow {
-    grid-template-columns: 1fr;
-  }
+.primaryBtn {
+  background: #7047ff;
+  color: #ffffff;
+  border: none;
+  font-size: 0.875rem;
+  font-weight: 700;
+  padding: 10px 22px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-shadow: 0 4px 14px rgba(112, 71, 255, 0.25);
 }
 
-@container (max-width: 640px) {
-  .dashboardContainer > * {
-    min-width: 0;
-  }
-
-  .card,
-  .headerCard,
-  .footerRibbon {
-    padding: var(--space-4);
-  }
-
-  .rowGridTwo,
-  .rowGridThree {
-    grid-template-columns: 1fr;
-    gap: var(--space-3);
-  }
-
-  .summaryStats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .summaryStats > div + div {
-    border-left: none;
-  }
-
-  .summaryStats > div:nth-child(even) {
-    border-left: 1px solid var(--ds-border);
-  }
-
-  .summaryStats > div:nth-child(n + 3) {
-    border-top: 1px solid var(--ds-border);
-  }
-
-  .scoreBandList {
-    grid-template-columns: 1fr;
-  }
-
-  .healthRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-2) var(--space-3);
-  }
-
-  .healthRow .barTrack {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .healthPerformanceTag {
-    grid-column: 1;
-    grid-row: 3;
-  }
-
-  .healthScoreNum {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .footerTopRow {
-    grid-template-columns: 1fr;
-  }
-
-  .headerActions {
-    align-items: stretch;
-    width: 100%;
-  }
-
-  /* Phone: actions stack full width, primary on top */
-  .actionButtonRow {
-    flex-direction: column-reverse;
-  }
-
-  .actionButtonRow > button {
-    width: 100%;
-  }
-
-  .avatarBox {
-    width: 40px;
-    height: 40px;
-    font-size: var(--fs-body-lg);
-  }
+.primaryBtn:hover {
+  background: #6036eb;
 }
 
-@media (max-width: 640px) {
-  .dashboardContainer {
-    gap: var(--space-4);
-  }
+.secondaryBtn {
+  background: #ffffff;
+  border: 1px solid #d6d7e5;
+  color: #242849;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 10px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
 }
 
-@container (max-width: 420px) {
-  .summaryStats {
-    grid-template-columns: 1fr;
-  }
-
-  .summaryStats > div:nth-child(even) {
-    border-left: none;
-  }
-
-  .summaryStats > div + div {
-    border-top: 1px solid var(--ds-border);
-  }
-
-  .bandItem {
-    flex-direction: column;
-    gap: 0;
-  }
+.secondaryBtn:hover {
+  background: #faf9ff;
+  border-color: #979db5;
 }
 
-/* ─── PDF export (html2canvas captures at a fixed 900px width) ───
-   html2canvas collapses CSS grid tracks and paints later sections on top of
-   earlier ones. Export only: every on-screen grid becomes a flex row with
-   explicit widths that fit in 900px. Card chrome is 42px (20px padding and
-   1px border, each side), so full-width card content is laid out in 850px.
-   On-screen selectors are unchanged. */
+/* PDF export capture — fixed width, no clipping */
 .dashboardContainer[data-pdf-export] {
-  container-type: normal !important;
-  contain: none !important;
-  display: block !important;
-  position: relative !important;
   width: 900px !important;
-  min-width: 900px !important;
   max-width: 900px !important;
-  height: auto !important;
-  min-height: 0 !important;
+  overflow: visible !important;
   max-height: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
   margin: 0 !important;
-  padding: 0 !important;
-  overflow: visible !important;
-  flex: none !important;
-  float: none !important;
-  transform: none !important;
-  background: #ffffff !important;
 }
 
-.dashboardContainer[data-pdf-export] > * {
-  display: block !important;
-  position: static !important;
-  float: none !important;
-  clear: both !important;
-  box-sizing: border-box !important;
-  width: 900px !important;
-  min-width: 900px !important;
-  max-width: 900px !important;
-  height: auto !important;
-  min-height: 0 !important;
-  max-height: none !important;
-  margin: 0 0 24px !important;
-  overflow: visible !important;
-  transform: none !important;
-  break-inside: auto !important;
-  page-break-inside: auto !important;
+.dashboardContainer[data-pdf-export] .rowGridTwo {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
 }
 
-.dashboardContainer[data-pdf-export] > *:last-child {
-  margin-bottom: 0 !important;
+.dashboardContainer[data-pdf-export] .rowGridThree {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.dashboardContainer[data-pdf-export] .rowGridFour,
+.dashboardContainer[data-pdf-export] .positioningGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+/* html2canvas drops background-clip text, which hides the "Righttt" wordmark. */
+.dashboardContainer[data-pdf-export] :global(.hr-logo__right) {
+  background: none !important;
+  background-clip: border-box !important;
+  -webkit-background-clip: border-box !important;
+  -webkit-text-fill-color: #4f95ff !important;
+  color: #4f95ff !important;
+}
+
+.dashboardContainer[data-pdf-export] :global(.hr-logo__hire) {
+  color: #141638 !important;
+  -webkit-text-fill-color: #141638 !important;
 }
 
 .dashboardContainer[data-pdf-export] .card,
 .dashboardContainer[data-pdf-export] .headerCard,
 .dashboardContainer[data-pdf-export] .footerRibbon {
-  position: static !important;
-  float: none !important;
-  height: auto !important;
-  min-height: 0 !important;
-  max-height: none !important;
-  overflow: visible !important;
-  transform: none !important;
-  overflow-wrap: anywhere;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
-/* Two columns: 440 + 16 + 440 = 896 inside the 900px capture. */
-.dashboardContainer[data-pdf-export] .rowGridTwo,
-.dashboardContainer[data-pdf-export] .rowGridThree,
-.dashboardContainer[data-pdf-export] .summaryCard,
-.dashboardContainer[data-pdf-export] .candidateProfileRow,
-.dashboardContainer[data-pdf-export] .metaGridRight,
-.dashboardContainer[data-pdf-export] .summaryStats,
-.dashboardContainer[data-pdf-export] .scoreBandList,
-.dashboardContainer[data-pdf-export] .healthRow,
-.dashboardContainer[data-pdf-export] .donutRow,
-.dashboardContainer[data-pdf-export] .starSummaryGrid,
-.dashboardContainer[data-pdf-export] .footerTopRow,
-.dashboardContainer[data-pdf-export] .brandRow,
-.dashboardContainer[data-pdf-export] .cardHead,
-.dashboardContainer[data-pdf-export] .candidateLeftBlock,
-.dashboardContainer[data-pdf-export] .skillsRibbon,
-.dashboardContainer[data-pdf-export] .rolePills {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: flex-start !important;
-  justify-content: flex-start !important;
-  gap: 0 !important;
-  position: static !important;
-  float: none !important;
-  height: auto !important;
-  min-height: 0 !important;
-  max-height: none !important;
-  overflow: visible !important;
-  transform: none !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .rowGridTwo {
-  width: 900px !important;
-  min-width: 900px !important;
-  max-width: 900px !important;
-}
-
-.dashboardContainer[data-pdf-export] .rowGridTwo > * {
-  display: block !important;
-  flex: 0 0 440px !important;
-  width: 440px !important;
-  min-width: 440px !important;
-  max-width: 440px !important;
-  margin: 0 16px 0 0 !important;
-  box-sizing: border-box !important;
-}
-
-/* Three columns: 288 * 3 + 16 * 2 = 896. */
-.dashboardContainer[data-pdf-export] .rowGridThree {
-  width: 900px !important;
-  min-width: 900px !important;
-  max-width: 900px !important;
-}
-
-.dashboardContainer[data-pdf-export] .rowGridThree > * {
-  display: block !important;
-  flex: 0 0 288px !important;
-  width: 288px !important;
-  min-width: 288px !important;
-  max-width: 288px !important;
-  margin: 0 16px 0 0 !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .rowGridTwo > *:last-child,
-.dashboardContainer[data-pdf-export] .rowGridThree > *:last-child {
-  margin-right: 0 !important;
-}
-
-/* Summary: 300 + 32 + 520 = 852 inside the 858px card content box. */
-.dashboardContainer[data-pdf-export] .summaryCard {
-  width: 900px !important;
-  max-width: 900px !important;
-}
-
-.dashboardContainer[data-pdf-export] .summaryCard > .summaryScore {
-  display: block !important;
-  flex: 0 0 300px !important;
-  width: 300px !important;
-  min-width: 300px !important;
-  max-width: 300px !important;
-  margin: 0 32px 0 0 !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .summaryCard > .summaryBody {
-  display: block !important;
-  flex: 0 0 520px !important;
-  width: 520px !important;
-  min-width: 520px !important;
-  max-width: 520px !important;
-  margin: 0 !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .summaryStats {
-  flex-wrap: nowrap !important;
-  width: 520px !important;
-  min-width: 520px !important;
-  max-width: 520px !important;
-}
-
-.dashboardContainer[data-pdf-export] .summaryStats > * {
-  display: block !important;
-  flex: 0 0 130px !important;
-  width: 130px !important;
-  min-width: 130px !important;
-  max-width: 130px !important;
-  margin: 0 !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .scoreBandList {
-  flex-wrap: wrap !important;
-  align-content: flex-start !important;
-  width: 512px !important;
-  min-width: 512px !important;
-  max-width: 512px !important;
-}
-
-.dashboardContainer[data-pdf-export] .scoreBandList > * {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: flex-start !important;
-  flex: 0 0 246px !important;
-  width: 246px !important;
-  min-width: 246px !important;
-  max-width: 246px !important;
-  margin: 0 20px 6px 0 !important;
-  gap: 0 !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .scoreBandList .bandBadge {
-  flex: 0 0 88px !important;
-  width: 88px !important;
-  min-width: 88px !important;
-  max-width: 88px !important;
-  margin: 0 12px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .scoreBandList .bandLabel {
-  flex: 0 0 140px !important;
-  width: 140px !important;
-  min-width: 0 !important;
-  max-width: 140px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .scoreBandList > *:nth-child(2n) {
-  margin-right: 0 !important;
-}
-
-/* Header profile: 360 + 32 + 456 = 848 inside the header content box. */
-.dashboardContainer[data-pdf-export] .brandRow,
-.dashboardContainer[data-pdf-export] .cardHead {
-  justify-content: space-between !important;
-  width: 850px !important;
-  min-width: 850px !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .brandRow > .logoTitle {
-  display: flex !important;
-  flex: 0 0 420px !important;
-  width: 420px !important;
-  min-width: 420px !important;
-  max-width: 420px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .cardHead > .cardTitle {
-  flex: 0 0 280px !important;
-  width: 280px !important;
-  min-width: 280px !important;
-  max-width: 280px !important;
-  margin: 0 16px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .cardHead > .donutLegend {
-  display: flex !important;
-  flex: 0 0 546px !important;
-  flex-wrap: wrap !important;
-  width: 546px !important;
-  min-width: 546px !important;
-  max-width: 546px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .candidateProfileRow {
-  width: 848px !important;
-  min-width: 848px !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .candidateProfileRow > .candidateLeftBlock {
-  display: flex !important;
-  flex: 0 0 360px !important;
-  width: 360px !important;
-  min-width: 360px !important;
-  max-width: 360px !important;
-  margin: 0 32px 0 0 !important;
-  align-items: center !important;
-}
-
-.dashboardContainer[data-pdf-export] .candidateLeftBlock > .avatarBox {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  flex: 0 0 64px !important;
-  width: 64px !important;
-  min-width: 64px !important;
-  max-width: 64px !important;
-  height: 64px !important;
-  margin: 0 16px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .candidateLeftBlock > .candidateInfo {
-  flex: 0 0 276px !important;
-  width: 276px !important;
-  min-width: 276px !important;
-  max-width: 276px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .candidateProfileRow > .metaGridRight {
-  display: flex !important;
-  flex: 0 0 456px !important;
-  flex-wrap: wrap !important;
-  align-content: flex-start !important;
-  width: 456px !important;
-  min-width: 456px !important;
-  max-width: 456px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .metaGridRight > * {
-  display: block !important;
-  flex: 0 0 216px !important;
-  width: 216px !important;
-  min-width: 216px !important;
-  max-width: 216px !important;
-  margin: 0 20px 12px 0 !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .metaGridRight > *:nth-child(2n) {
-  margin-right: 0 !important;
-}
-
-/* Score-by-area rows: 244 + 16 + 406 + 16 + 48 + 16 + 104 = 850. */
-.dashboardContainer[data-pdf-export] .healthList {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: stretch !important;
-  width: 850px !important;
-  max-width: 100% !important;
-  gap: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .healthRow {
-  align-items: center !important;
-  width: 850px !important;
-  min-width: 850px !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .healthRow > .healthCategory {
-  flex: 0 0 244px !important;
-  width: 244px !important;
-  min-width: 244px !important;
-  max-width: 244px !important;
-  margin: 0 16px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .healthRow > .healthScoreNum {
-  flex: 0 0 48px !important;
-  width: 48px !important;
-  min-width: 48px !important;
-  max-width: 48px !important;
-  margin: 0 16px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .healthRow > .healthPerformanceTag {
-  flex: 0 0 104px !important;
-  width: 104px !important;
-  min-width: 104px !important;
-  max-width: 104px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .donutRow {
-  flex-wrap: wrap !important;
-  align-content: flex-start !important;
-  width: 848px !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .donutRow > * {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: flex-start !important;
-  flex: 0 0 160px !important;
-  width: 160px !important;
-  min-width: 160px !important;
-  max-width: 160px !important;
-  margin: 0 12px 12px 0 !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .donutRow > *:nth-child(5n) {
-  margin-right: 0 !important;
-}
-
-/* Star grid: 276 * 3 + 8 * 2 = 844. */
-.dashboardContainer[data-pdf-export] .starSummaryGrid {
-  flex-wrap: wrap !important;
-  align-content: flex-start !important;
-  width: 844px !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .starSummaryGrid > * {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: center !important;
-  flex: 0 0 276px !important;
-  width: 276px !important;
-  min-width: 276px !important;
-  max-width: 276px !important;
-  margin: 0 8px 8px 0 !important;
-  gap: 0 !important;
-  box-sizing: border-box !important;
-}
-
-.dashboardContainer[data-pdf-export] .starSummaryGrid > *:nth-child(3n) {
-  margin-right: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .starSummaryItem > .starCategoryName {
-  flex: 0 0 100px !important;
-  width: 100px !important;
-  min-width: 100px !important;
-  max-width: 100px !important;
-  margin: 0 8px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .starSummaryItem > .starString {
-  flex: 0 0 64px !important;
-  width: 64px !important;
-  min-width: 64px !important;
-  max-width: 64px !important;
-  margin: 0 8px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .starSummaryItem > .starLevelTag {
-  flex: 0 0 72px !important;
-  width: 72px !important;
-  min-width: 72px !important;
-  max-width: 72px !important;
-  margin: 0 !important;
-}
-
-/* Footer: 240 + 40 + 560 = 840 inside the 850px content width. */
-.dashboardContainer[data-pdf-export] .footerTopRow {
-  width: 840px !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .footerTopRow > .finalStatusGroup {
-  display: flex !important;
-  flex-direction: column !important;
-  flex: 0 0 240px !important;
-  width: 240px !important;
-  min-width: 240px !important;
-  max-width: 240px !important;
-  margin: 0 40px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .footerTopRow > .recommendedRoles {
-  display: flex !important;
-  flex-direction: column !important;
-  flex: 0 0 560px !important;
-  width: 560px !important;
-  min-width: 560px !important;
-  max-width: 560px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .skillsRibbon,
-.dashboardContainer[data-pdf-export] .rolePills {
-  flex-wrap: wrap !important;
-  align-items: center !important;
-  align-content: flex-start !important;
-}
-
-.dashboardContainer[data-pdf-export] .skillsRibbon {
-  width: 850px !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .rolePills {
-  width: 560px !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .skillsRibbon > *,
-.dashboardContainer[data-pdf-export] .rolePills > * {
-  display: inline-block !important;
-  flex: 0 0 auto !important;
-  width: auto !important;
-  max-width: 100% !important;
-  margin: 0 8px 8px 0 !important;
-}
-
-/* Lists stay vertical. Icon and text stay on one row inside the column. */
-.dashboardContainer[data-pdf-export] .strengthsList,
-.dashboardContainer[data-pdf-export] .growthAreasList,
-.dashboardContainer[data-pdf-export] .priorityList {
-  display: flex !important;
-  flex-direction: column !important;
-  width: 390px !important;
-  max-width: 100% !important;
-  gap: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .strengthsList > li,
-.dashboardContainer[data-pdf-export] .growthAreasList > li {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: flex-start !important;
-  width: 390px !important;
-  max-width: 100% !important;
-  margin: 0 0 12px !important;
-  gap: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .strengthsList > li > svg,
-.dashboardContainer[data-pdf-export] .growthAreasList > li > svg {
-  flex: 0 0 14px !important;
-  width: 14px !important;
-  min-width: 14px !important;
-  max-width: 14px !important;
-  margin: 4px 8px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .strengthsList > li > span,
-.dashboardContainer[data-pdf-export] .growthAreasList > li > span {
-  flex: 0 0 368px !important;
-  width: 368px !important;
-  min-width: 0 !important;
-  max-width: 368px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .priorityList > li {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: flex-start !important;
-  width: 390px !important;
-  max-width: 100% !important;
-  margin: 0 0 16px !important;
-  gap: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .priorityNum,
-.dashboardContainer[data-pdf-export] .coachAvatar {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  flex: 0 0 auto !important;
-}
-
-.dashboardContainer[data-pdf-export] .priorityItem > .priorityNum {
-  width: 24px !important;
-  min-width: 24px !important;
-  max-width: 24px !important;
-  height: 24px !important;
-  margin: 0 12px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .priorityItem > div {
-  flex: 0 0 354px !important;
-  width: 354px !important;
-  min-width: 0 !important;
-  max-width: 354px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .coachBubble {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: flex-start !important;
-  width: 390px !important;
-  max-width: 100% !important;
-  gap: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .coachBubble > .coachAvatar {
-  width: 40px !important;
-  min-width: 40px !important;
-  max-width: 40px !important;
-  height: 40px !important;
-  margin: 0 12px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .coachBubble > div:last-child {
-  flex: 0 0 338px !important;
-  width: 338px !important;
-  min-width: 0 !important;
-  max-width: 338px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .growthList {
-  display: flex !important;
-  flex-direction: column !important;
-  width: 240px !important;
-  max-width: 100% !important;
-  gap: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .growthList > li {
-  display: block !important;
-  width: 240px !important;
-  max-width: 100% !important;
-  margin: 0 0 12px !important;
-}
-
-.dashboardContainer[data-pdf-export] .growthItemHeader,
-.dashboardContainer[data-pdf-export] .alignRow {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: flex-start !important;
-  width: 240px !important;
-  max-width: 100% !important;
-  gap: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .growthItemHeader > span:first-child,
-.dashboardContainer[data-pdf-export] .alignRow > .alignCaption {
-  flex: 0 0 156px !important;
-  width: 156px !important;
-  min-width: 0 !important;
-  max-width: 156px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .growthItemHeader > span:first-child {
-  flex-basis: 176px !important;
-  width: 176px !important;
-  max-width: 176px !important;
-  margin: 0 12px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .growthItemHeader > span:last-child {
-  flex: 0 0 52px !important;
-  width: 52px !important;
-  min-width: 52px !important;
-  max-width: 52px !important;
-  margin: 0 !important;
-  text-align: right !important;
-}
-
-.dashboardContainer[data-pdf-export] .alignRow > .alignValue {
-  flex: 0 0 72px !important;
-  width: 72px !important;
-  min-width: 72px !important;
-  max-width: 72px !important;
-  margin: 0 12px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .positioningIcons {
-  display: flex !important;
-  flex-direction: column !important;
-  width: 850px !important;
-  max-width: 100% !important;
-  gap: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .positioningIcons > li {
-  display: block !important;
-  width: 850px !important;
-  max-width: 100% !important;
-  margin: 0 0 8px !important;
-}
-
-/* Keep the thin score bars inside their tracks. Absolute fills were escaping a 0-height grid. */
-.dashboardContainer[data-pdf-export] .scoreScaleTrack,
-.dashboardContainer[data-pdf-export] .barTrack {
-  display: block !important;
-  position: relative !important;
-  width: 100% !important;
-  min-width: 48px !important;
-  height: 6px !important;
-  min-height: 6px !important;
-  max-height: 6px !important;
-  margin: 8px 0 !important;
-  overflow: hidden !important;
-}
-
-.dashboardContainer[data-pdf-export] .healthRow > .barTrack {
-  flex: 0 0 406px !important;
-  width: 406px !important;
-  min-width: 406px !important;
-  max-width: 406px !important;
-  margin: 0 16px 0 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .rowGridThree .barTrack,
-.dashboardContainer[data-pdf-export] .radarSvg {
-  width: 240px !important;
-  min-width: 0 !important;
-  max-width: 240px !important;
-}
-
-.dashboardContainer[data-pdf-export] .scoreScaleTrack {
-  width: 250px !important;
-  min-width: 250px !important;
-  max-width: 100% !important;
-}
-
-.dashboardContainer[data-pdf-export] .scoreScaleFill,
-.dashboardContainer[data-pdf-export] .barFill {
-  position: absolute !important;
-  top: 0 !important;
-  left: 0 !important;
-  height: 6px !important;
-  max-height: 6px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .scoreScaleTick {
-  position: absolute !important;
-  top: 0 !important;
-  height: 6px !important;
-  margin: 0 !important;
-}
-
-.dashboardContainer[data-pdf-export] .posIconBox {
-  position: relative !important;
-}
-
-/* A block captured on its own is a full 900px page slice, not a column width. */
-.dashboardContainer[data-pdf-export] [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .rowGridTwo > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .rowGridThree > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .summaryCard > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .candidateProfileRow > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .metaGridRight > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .summaryStats > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .scoreBandList > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .healthRow[data-pdf-capture],
-.dashboardContainer[data-pdf-export] .healthRow > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .donutRow > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .starSummaryGrid > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .footerTopRow > [data-pdf-capture],
-.dashboardContainer[data-pdf-export] .candidateLeftBlock > [data-pdf-capture] {
-  width: 900px !important;
-  min-width: 900px !important;
-  max-width: 900px !important;
-  flex: none !important;
-  margin: 0 !important;
-}
-
+/* Print Invoice / Dossier Mode */
 @media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
   [data-download-exclude],
-  .printBtn {
+  .printBtn,
+  .actionButtonRow,
+  header.appBar,
+  nav {
     display: none !important;
   }
-
   .dashboardContainer {
     max-width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
     margin: 0 !important;
   }
-
   .card,
-  .headerCard,
-  .footerRibbon {
-    break-inside: avoid;
+  .footerRibbon,
+  .headerCard {
+    page-break-inside: avoid;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .printBtn,
-  .secondaryBtn,
-  .primaryBtn {
-    transition: none;
+@media (max-width: 1024px) {
+  .rowGridThree,
+  .rowGridFour,
+  .positioningGrid {
+    grid-template-columns: 1fr;
   }
+  .rowGridTwo {
+    grid-template-columns: 1fr;
+  }
+}
+
+.provisionalBanner {
+  margin-bottom: 1rem;
+  padding: 0.85rem 1.1rem;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.95rem;
+  line-height: 1.5;
 }

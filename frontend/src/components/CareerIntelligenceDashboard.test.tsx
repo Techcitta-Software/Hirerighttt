@@ -42,53 +42,44 @@ const renderReport = (r: InterviewResult) =>
   )
 
 describe('interview report', () => {
-  it('shows one 0-100 score, status, summary sections, and download', () => {
+  it('matches the career intelligence report sections', () => {
     const html = renderReport(result)
-    expect(html).toContain('72')
-    expect(html).toContain('/100')
-    expect(html).not.toContain('/1000')
-    expect(html).not.toContain('720')
+    expect(html).toContain('AI-Powered Career Intelligence Dashboard')
+    expect(html).toContain('HIRERIGHT CAREER SCORE')
+    expect(html).toContain('720')
+    expect(html).toContain('/ 1000')
     expect(html).toContain('Industry Ready')
-    expect(html).toContain('Score bands')
-    expect(html).toContain('Score by area')
-    expect(html).toContain('Top strengths')
-    expect(html).toContain('Top growth areas')
-    expect(html).toContain('What to work on')
-    expect(html).toContain('Coach notes')
-    expect(html).toContain('Resume suggestions')
-    expect(html).toContain('Final career status')
-    expect(html).toContain('Download report')
-    // The question count stat in the summary is still shown.
-    expect(html).toMatch(/<dt>Questions<\/dt><dd>1<\/dd>/)
+    expect(html).toContain('SCORE BAND EXPLANATION')
+    expect(html).toContain('CAREER HEALTH DISTRIBUTION')
+    expect(html).toContain('DETAILED CAREER HEALTH METRICS')
+    expect(html).toContain('SPECIALIZED INTERVIEW PATTERN ASSESSMENT')
+    expect(html).toContain('SKILL STRENGTH RADAR')
+    expect(html).toContain('CAREER GROWTH POTENTIAL')
+    expect(html).toContain('MARKET-BASED IMPROVEMENT PRIORITIES')
+    expect(html).toContain('RESUME POSITIONING INTELLIGENCE')
+    expect(html).toContain('INDUSTRY ALIGNMENT')
+    expect(html).toContain('Top Strengths')
+    expect(html).toContain('Top Growth Areas')
+    expect(html).toContain('AI CAREER COACH NOTES')
+    expect(html).toContain('FINAL CAREER STATUS')
+    expect(html).toContain('Download Report')
+    expect(html).toContain('Questions Asked')
+    expect(html).toContain('>1<')
   })
 
   it('never renders the questions table or the question / feedback text', () => {
     const html = renderReport(result)
-    expect(html).not.toContain('Questions and scores')
+    expect(html).not.toContain('ACTUAL INTERVIEW QUESTIONS')
+    expect(html).not.toContain('QUESTION ASKED')
     expect(html).not.toContain('<table')
     expect(html).not.toContain(QUESTION)
     expect(html).not.toContain('Good answer.')
   })
 
-  it('still renders the interview performance summary (rating by topic) as the card heading', () => {
+  it('still shows the topic rating from the scored answers', () => {
     const html = renderReport(result)
-    expect(html).toMatch(/<h2 id="report-performance-heading"[^>]*>Interview performance summary<\/h2>/)
-    expect(html).toContain('aria-labelledby="report-performance-heading"')
+    expect(html).toContain('INTERVIEW PERFORMANCE SUMMARY')
     expect(html).toContain('Node.js')
     expect(html).toContain('★★★★☆')
-    expect(html).toContain('4 of 5 stars')
-    expect(html).toContain('Strong')
-  })
-
-  it('renders no empty performance card when there is nothing to rate', () => {
-    const empty = {
-      ...result,
-      answers: [],
-      scorecard: { ...result.scorecard, qaRows: [], starPatterns: [] },
-    } as unknown as InterviewResult
-    const html = renderReport(empty)
-    expect(html).not.toContain('Interview performance summary')
-    expect(html).not.toContain('report-performance-heading')
-    expect(html).toContain('Top strengths')
   })
 })

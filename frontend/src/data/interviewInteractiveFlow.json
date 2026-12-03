@@ -1,6 +1,6 @@
 {
   "version": 4,
-  "agent": "Ava",
+  "agent": "AI interviewer",
   "voice": {
     "preferredName": "Neerja",
     "language": "en-IN",
@@ -13,7 +13,7 @@
       "id": "day_check",
       "label": "Hello",
       "action": "speak_and_listen",
-      "spokenTemplate": "Hello {firstName}. I am Ava. How is your day going so far?",
+      "spokenTemplate": "Hello {firstName}. I am {interviewerName}. How is your day going so far?",
       "hint": "Reply briefly — good, fine, busy — or say \"next question\".",
       "minResponseChars": 1,
       "advanceMode": "response_or_next",

@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { Link } from 'react-router-dom'
 import {
   CANDIDATE_EXPERIENCE_PRESETS,
@@ -7,14 +17,11 @@ import {
   activeFilterChips,
   experiencePresetId,
   filtersForApplicantSearch,
-  filtersForInterviewRadio,
-  interviewRadioOf,
   resultRangeLabel,
   searchApplicants,
   type ApplicantSort,
   type FacetCount,
   type IndexedApplicant,
-  type InterviewRadio,
 } from '../../lib/applicantSearch'
 import type { ApplicantsSearchMode } from './useApplicantsUrl'
 import type { EmployerApplicant } from '../../lib/store'
@@ -130,6 +137,203 @@ function toggleIn<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value]
 }
 
+const SCORE_FLOOR = 0
+const SCORE_CEILING = 100
+
+/**
+ * Inclusive interview-score window. Drag either end, or the highlighted band, then release: the list
+ * shows people whose score sits inside it. 0–100 keeps everyone, including people with no score yet.
+ */
+function ScoreRange({
+  min,
+  max,
+  onChange,
+}: {
+  min: number
+  max: number
+  onChange: (min: number, max: number) => void
+}) {
+  const trackRef = useRef<HTMLDivElement>(null)
+  const [live, setLive] = useState<{ min: number; max: number } | null>(null)
+  const liveRef = useRef<{ min: number; max: number } | null>(null)
+  const drag = useRef<null | { edge: 'min' | 'max' | 'band'; x: number; min: number; max: number }>(null)
+  const shown = live ?? { min, max }
+  const any = shown.min <= SCORE_FLOOR && shown.max >= SCORE_CEILING
+
+  function remember(next: { min: number; max: number } | null) {
+    liveRef.current = next
+    setLive(next)
+  }
+
+  function scoreAt(clientX: number) {
+    const rect = trackRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0) return shown.min
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+    return Math.round(SCORE_FLOOR + ratio * (SCORE_CEILING - SCORE_FLOOR))
+  }
+
+  function begin(edge: 'min' | 'max' | 'band', e: PointerEvent, origin = { min: shown.min, max: shown.max }) {
+    e.preventDefault()
+    e.stopPropagation()
+    trackRef.current?.setPointerCapture(e.pointerId)
+    drag.current = { edge, x: e.clientX, min: origin.min, max: origin.max }
+  }
+
+  function onTrackPointerDown(e: PointerEvent<HTMLDivElement>) {
+    const target = e.target as HTMLElement
+    if (target.closest('[data-score-edge]')) return
+    const value = scoreAt(e.clientX)
+    const edge = Math.abs(value - shown.min) <= Math.abs(value - shown.max) ? 'min' : 'max'
+    const next =
+      edge === 'min'
+        ? { min: Math.min(value, shown.max), max: shown.max }
+        : { min: shown.min, max: Math.max(value, shown.min) }
+    remember(next)
+    begin(edge, e, next)
+  }
+
+  useEffect(() => {
+    const el = trackRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const step = e.deltaY > 0 ? 5 : -5
+      const span = max - min
+      if (span >= SCORE_CEILING - SCORE_FLOOR) {
+        if (step > 0) onChange(Math.min(SCORE_CEILING, min + step), max)
+        else onChange(min, Math.max(SCORE_FLOOR, max + step))
+        return
+      }
+      let nextMin = min + step
+      let nextMax = max + step
+      if (nextMin < SCORE_FLOOR) {
+        nextMax -= nextMin
+        nextMin = SCORE_FLOOR
+      }
+      if (nextMax > SCORE_CEILING) {
+        nextMin -= nextMax - SCORE_CEILING
+        nextMax = SCORE_CEILING
+      }
+      if (nextMin !== min || nextMax !== max) onChange(nextMin, nextMax)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [min, max, onChange])
+
+  function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current
+    if (!d) return
+    if (d.edge === 'band') {
+      const rect = trackRef.current?.getBoundingClientRect()
+      if (!rect || rect.width <= 0) return
+      const delta = Math.round(((e.clientX - d.x) / rect.width) * (SCORE_CEILING - SCORE_FLOOR))
+      let nextMin = d.min + delta
+      let nextMax = d.max + delta
+      if (nextMin < SCORE_FLOOR) {
+        nextMax -= nextMin
+        nextMin = SCORE_FLOOR
+      }
+      if (nextMax > SCORE_CEILING) {
+        nextMin -= nextMax - SCORE_CEILING
+        nextMax = SCORE_CEILING
+      }
+      remember({ min: nextMin, max: nextMax })
+      return
+    }
+    const value = scoreAt(e.clientX)
+    remember(
+      d.edge === 'min'
+        ? { min: Math.min(value, d.max), max: d.max }
+        : { min: d.min, max: Math.max(value, d.min) },
+    )
+  }
+
+  function finish() {
+    const d = drag.current
+    drag.current = null
+    if (!d) return
+    const next = liveRef.current
+    remember(null)
+    if (next && (next.min !== min || next.max !== max)) onChange(next.min, next.max)
+  }
+
+  function nudge(edge: 'min' | 'max', delta: number) {
+    if (edge === 'min') onChange(Math.min(Math.max(SCORE_FLOOR, shown.min + delta), shown.max), shown.max)
+    else onChange(shown.min, Math.max(shown.min, Math.min(SCORE_CEILING, shown.max + delta)))
+  }
+
+  function onThumbKey(edge: 'min' | 'max', e: KeyboardEvent) {
+    const step = e.shiftKey ? 10 : 1
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      nudge(edge, step)
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      nudge(edge, -step)
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      onChange(edge === 'min' ? SCORE_FLOOR : shown.min, edge === 'min' ? shown.max : shown.min)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      onChange(edge === 'min' ? shown.max : shown.min, edge === 'max' ? SCORE_CEILING : shown.max)
+    }
+  }
+
+  return (
+    <div className={styles.scoreRange}>
+      <p className={styles.scoreReadout}>{any ? 'Any score' : `${shown.min} – ${shown.max}`}</p>
+      <div
+        ref={trackRef}
+        className={styles.scoreTrack}
+        onPointerDown={onTrackPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={finish}
+        onPointerCancel={finish}
+      >
+        <span className={styles.scoreRail} />
+        <span
+          className={styles.scoreFill}
+          data-score-edge="band"
+          style={{ left: `${shown.min}%`, width: `${Math.max(0, shown.max - shown.min)}%` }}
+          onPointerDown={(e) => begin('band', e)}
+        />
+        <button
+          type="button"
+          className={styles.scoreThumb}
+          data-score-edge="min"
+          role="slider"
+          aria-label="Minimum score"
+          aria-valuemin={SCORE_FLOOR}
+          aria-valuemax={shown.max}
+          aria-valuenow={shown.min}
+          aria-valuetext={any ? 'Any score' : String(shown.min)}
+          style={{ left: `${shown.min}%` }}
+          onPointerDown={(e) => begin('min', e)}
+          onKeyDown={(e) => onThumbKey('min', e)}
+        />
+        <button
+          type="button"
+          className={`${styles.scoreThumb} ${styles.scoreThumbMax}`}
+          data-score-edge="max"
+          role="slider"
+          aria-label="Maximum score"
+          aria-valuemin={shown.min}
+          aria-valuemax={SCORE_CEILING}
+          aria-valuenow={shown.max}
+          aria-valuetext={any ? 'Any score' : String(shown.max)}
+          style={{ left: `${shown.max}%` }}
+          onPointerDown={(e) => begin('max', e)}
+          onKeyDown={(e) => onThumbKey('max', e)}
+        />
+      </div>
+      <div className={styles.scoreScale} aria-hidden="true">
+        <span>0</span>
+        <span>100</span>
+      </div>
+    </div>
+  )
+}
+
 function RadioList({
   name,
   options,
@@ -231,7 +435,7 @@ export function ApplicantsSearch({
   const [reportFor, setReportFor] = useState<EmployerApplicant | null>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [openGroups, setOpenGroups] = useState<Set<string>>(
-    () => new Set(['role', 'skills', 'experience', 'interview']),
+    () => new Set(['role', 'skills', 'experience', 'score']),
   )
   const [skillQuery, setSkillQuery] = useState('')
   const [showAllSkills, setShowAllSkills] = useState(false)
@@ -397,7 +601,7 @@ export function ApplicantsSearch({
 
   /* Keyboard: "/" focuses the search; with the drawer open j / k move, s shortlists, Esc closes. Never while typing. */
   useEffect(() => {
-    function onKey(e: KeyboardEvent) {
+    function onKey(e: globalThis.KeyboardEvent) {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
       if (e.key === '/' && !activeRow) {
         e.preventDefault()
@@ -484,7 +688,6 @@ export function ApplicantsSearch({
   const refreshing = loading && applicants.length > 0
   const removable = chips.filter((c) => c.key !== 'kw').slice(0, 2)
   const experienceValue = experiencePresetId(effectiveFilters.expMin, effectiveFilters.expMax) ?? ''
-  const interviewValue = interviewRadioOf(effectiveFilters) ?? ''
 
   return (
     <div
@@ -726,18 +929,11 @@ export function ApplicantsSearch({
               />
             </FilterGroup>
 
-            <FilterGroup id="interview" title="Interview" open={openGroups.has('interview')} onToggle={toggleGroup}>
-              <RadioList
-                name="interview-choice"
-                value={interviewValue}
-                onChange={(v) => patchFilters(filtersForInterviewRadio(v as InterviewRadio))}
-                options={[
-                  { value: 'any', label: 'Any' },
-                  { value: 'interviewed', label: 'Interviewed', count: result.facets.interviewChoices.interviewed },
-                  { value: '80', label: 'Score 80 and above', count: result.facets.interviewChoices.score80 },
-                  { value: '60', label: 'Score 60 and above', count: result.facets.interviewChoices.score60 },
-                  { value: 'not', label: 'Not interviewed yet', count: result.facets.interviewChoices.notInterviewed },
-                ]}
+            <FilterGroup id="score" title="Score" open={openGroups.has('score')} onToggle={toggleGroup}>
+              <ScoreRange
+                min={effectiveFilters.scoreMin}
+                max={effectiveFilters.scoreMax}
+                onChange={(scoreMin, scoreMax) => patchFilters({ scoreMin, scoreMax, interview: [], score: [] })}
               />
             </FilterGroup>
 

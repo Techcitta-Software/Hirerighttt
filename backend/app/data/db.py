@@ -18,6 +18,7 @@ import time
 import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -46,6 +47,20 @@ def _pg_ssl(database_url: str) -> str | None:
     return None
 
 
+_RDS_CA_BUNDLE = Path(__file__).with_name("rds-global-bundle.pem")
+
+
+def _ssl_root_cert(hostname: str) -> str:
+    """CA bundle for verify-full. RDS is signed by Amazon's CA, which is not in the public certifi bundle."""
+    override = (os.environ.get("PG_SSL_ROOT_CERT") or "").strip()
+    if override:
+        return override
+    host = (hostname or "").lower().rstrip(".")
+    if host.endswith(".rds.amazonaws.com") or host.endswith(".rds.amazonaws.com.cn"):
+        return str(_RDS_CA_BUNDLE)
+    return certifi.where()
+
+
 def _pool_conninfo(database_url: str) -> str:
     url = _require_database_url(database_url)
     parsed = urlparse(url)
@@ -60,7 +75,7 @@ def _pool_conninfo(database_url: str) -> str:
             "port": parsed.port or 5432,
             "dbname": unquote(parsed.path.lstrip("/")),
             "sslmode": "verify-full",
-            "sslrootcert": os.environ.get("PG_SSL_ROOT_CERT") or certifi.where(),
+            "sslrootcert": _ssl_root_cert(hostname),
         }
         if parsed.username:
             kwargs_direct["user"] = unquote(parsed.username)
@@ -89,7 +104,7 @@ def _pool_conninfo(database_url: str) -> str:
         kwargs["host"] = servername
         kwargs["hostaddr"] = host
         kwargs["sslmode"] = "verify-full"
-        kwargs["sslrootcert"] = certifi.where()
+        kwargs["sslrootcert"] = _ssl_root_cert(servername)
     else:
         kwargs["host"] = host
         sslmode = _pg_ssl(url) or (query.get("sslmode") or [None])[0]

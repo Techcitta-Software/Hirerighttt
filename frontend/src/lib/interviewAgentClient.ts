@@ -8,6 +8,7 @@ import type { Question } from './interviewEngine'
 import type { InterviewConsent } from './interviewConsent'
 import type { AnswerAnalysis, IntegrityLogEvent, InterviewResult, SavedProfile } from './store'
 import { apiFetch } from './api'
+import { defaultInterviewer, interviewerFromServer, type InterviewerPersona } from './interviewerPersona'
 import { ensureApiSession } from './apiSession'
 import { clientLlmAllowed } from './clientLlm'
 import { candidateFullName, getUser, resolveCandidateName } from './store'
@@ -58,6 +59,8 @@ export const RETAKE_PAYMENT_REQUIRED_ERROR = 'RetakePaymentRequiredError'
 export type InterviewStartResponse = {
   sessionId: string | null
   agent: string
+  /** The interviewer for this session (name, gender, voice): fixed for the whole session, reloads included. */
+  persona?: InterviewerPersona
   llm: boolean
   total: number
   questions: Question[]
@@ -242,7 +245,7 @@ export async function checkLlmStatus(): Promise<{
 }
 
 /**
- * Start an interview session with Ava.
+ * Start an interview session with the AI interviewer (the server picks the session's persona).
  * Tries Google Gemini AI, falling back smoothly to local resume questions.
  */
 export type InterviewStartOptions = {
@@ -392,8 +395,9 @@ export async function startInterviewSession(
         return {
           sessionId: (data.sessionId as string) || `session-${Date.now().toString(36)}`,
           agent: llmAgent
-            ? 'Ava · Google Gemini · adaptive'
-            : (data.agent as string) || 'Ava · adaptive agent',
+            ? 'AI interviewer · Google Gemini · adaptive'
+            : (data.agent as string) || 'AI interviewer · adaptive agent',
+          persona: interviewerFromServer(data.persona),
           llm: Boolean(llmAgent),
           total: totalTurns,
           questions: firstQuestions,
@@ -453,7 +457,9 @@ export async function startInterviewSession(
     if (firstLlm) {
       return {
         sessionId: `gemini-${Date.now().toString(36)}`,
-        agent: 'Ava · adaptive LLM (client)',
+        agent: 'AI interviewer · adaptive LLM (client)',
+        // No server session: the default persona, whose voice is the server's default voice.
+        persona: defaultInterviewer(),
         llm: true,
         total: offlineTotalTurns,
         questions: [firstLlm],
@@ -494,7 +500,7 @@ export type InterviewTurnResponse = {
 }
 
 /**
- * Ava acknowledges the answer and bridges to the next question.
+ * The interviewer acknowledges the answer and bridges to the next question.
  *
  * Built on the device, instantly. It used to POST /api/interview/turn first, but the server only ever returned a
  * fixed phrase that this function discarded, so every answer paid a network round trip for nothing.
@@ -545,7 +551,7 @@ async function scoreWithGeminiDirect(options: {
     resumeAnchor: q.resumeAnchor || 'General experience',
   }))
 
-  const system = `You are Ava, HireRight's chief AI assessment evaluator powered by Google Gemini.
+  const system = `You are HireRight's chief AI assessment evaluator powered by Google Gemini.
 Evaluate the candidate for role ${options.role} (${options.level}) using three internal rubrics (0–100 each):
 - Correctness vs question + resume (penalize invented facts)
 - Depth: tools, trade-offs, metrics, ownership
@@ -642,7 +648,7 @@ Return ONLY valid JSON. Use candidate-facing category labels (NOT internal rubri
       improvements: improvements.slice(0, 5),
       answers,
       resumeFitScore: typeof parsed.resumeFitScore === 'number' ? parsed.resumeFitScore : overall,
-      agent: 'Ava · Google Gemini 2.5 Flash',
+      agent: 'AI interviewer · Google Gemini 2.5 Flash',
       integrity: {
         faceViolations: options.integrity.faceViolations || 0,
         singlePersonOk: options.integrity.singlePersonOk !== false,

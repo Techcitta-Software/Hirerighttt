@@ -70,6 +70,7 @@ from app.services.interview_integrity import (
 )
 from app.services.interview_review import vendor_may_view_interview_session
 from app.services import interview_session_lifecycle as ivlife
+from app.services import interviewer_persona as persona_mod
 from app.services.interview_jd_plan import JD_INTERVIEW_DURATION_MINUTES, JD_INTERVIEW_TURN_COUNT, is_jd_first_interview
 from app.services.mail_service import send_mail, smtp_configured
 from app.services.proctoring.persist_flags import persist_proctoring_flags, review_logs_to_flag_sections
@@ -371,6 +372,8 @@ def _session_start_payload(session_id: str, session: dict, *, resumed: bool = Fa
     payload: dict = {
         "sessionId": session_id,
         "agent": session.get("agent"),
+        # The interviewer (name / gender / voice) for this session; it never changes, reloads included.
+        "persona": persona_mod.public_persona(persona_mod.session_persona(session)),
         "adaptive": True,
         "llm": llm_questions,
         "fallbackCount": sum(1 for q in questions if _is_fallback_question(q)),
@@ -1472,6 +1475,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 reusable = None
             if reusable:
                 reuse_id, reuse_session = reusable
+                reuse_persona = persona_mod.ensure_session_persona(reuse_session)
+                persona_mod.remember_session_persona(reuse_id, email, reuse_persona["id"])
                 resumed = reuse_session.get("status") == ivlife.STATUS_ACTIVE
                 if resumed:
                     idx = ivlife.resume_state(reuse_session)["questionIndex"]
@@ -1490,6 +1495,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                                     "varietySeed": str(reuse_session.get("varietySeed") or ""),
                                     "totalTurns": reuse_session.get("totalTurns") or ia.INTERVIEW_TURN_COUNT,
                                     "questionModel": reuse_session.get("questionModel"),
+                                    "interviewerName": reuse_persona["name"],
                                 }
                             )
                         except Exception as err:
@@ -1598,6 +1604,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     job_description=effective_jd, required_skills=required_skills, profile=profile, ctx=digest
                 )
             variety_seed = secrets.token_hex(8)
+            # The interviewer for this session (INTERVIEWER_PERSONA=random|male|female): chosen once, stored on it.
+            interviewer = persona_mod.get_persona(persona_mod.choose_persona_id())
             fresher = ia._is_fresher(profile, level, digest)
             interview_total_turns = ia.resolve_interview_total_turns(profile, level, digest)
             preloaded_question_batch = False
@@ -1633,6 +1641,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         "jdFirst": jd_first,
                         "jdSkills": (skill_analysis or {}).get("jdSkills") or required_skills,
                         "questionModel": qmodel["questionModel"],
+                        "interviewerName": interviewer["name"],
                     }
                 )
                 questions = batch["questions"]
@@ -1705,8 +1714,10 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 "questionModel": qmodel["questionModel"],
                 "questionModelConfidence": qmodel["questionModelConfidence"],
                 "questionModelReason": qmodel["questionModelReason"],
+                "interviewerPersona": interviewer["id"],
             }
             db.setdefault("interviewSessions", {})[session_id] = session
+            persona_mod.remember_session_persona(session_id, email, interviewer["id"])
             await ctx.save_db(db)
             return _json(200, _session_start_payload(session_id, session, previous=previous_attempt))
 
@@ -1728,7 +1739,15 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             await ctx.save_db(db)
             if refused:
                 return refused
-            return _json(200, {"ok": True, "sessionId": session_id, "status": session.get("status")})
+            return _json(
+                200,
+                {
+                    "ok": True,
+                    "sessionId": session_id,
+                    "status": session.get("status"),
+                    "persona": persona_mod.public_persona(persona_mod.session_persona(session)),
+                },
+            )
 
         if method == "GET" and path == "/api/interview/booking":
             # The candidate's booked slot (lobby countdown / lock in any tab, dashboard "Your interview" card).
@@ -2222,6 +2241,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         "varietySeed": str(body.get("varietySeed") or session.get("varietySeed") or ""),
                         "totalTurns": total_turns,
                         "questionModel": session.get("questionModel"),
+                        "interviewerName": persona_mod.session_persona(session)["name"],
                     }
                 )
             except Exception as err:

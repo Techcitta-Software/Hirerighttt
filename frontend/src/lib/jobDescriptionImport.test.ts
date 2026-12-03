@@ -16,6 +16,7 @@ describe('parseJobDescription', () => {
     const parsed = parseJobDescription(SAMPLE)
     expect(parsed.title).toBe('Senior Backend Engineer')
     expect(parsed.location).toBe('Hyderabad / Remote')
+    expect(parsed.experienceText).toBe('5+ years')
     expect(parsed.experienceLevel).toBe('6+ years')
     expect(parsed.skills).toEqual(['Node.js', 'PostgreSQL', 'AWS', 'TypeScript'])
     expect(parsed.description).toContain('Build the hiring API')
@@ -57,6 +58,7 @@ describe('inline labels and experience ranges (T2)', () => {
     const parsed = parseJobDescription(INLINE_JD)
     expect(parsed.title).toBe('Senior Backend Engineer (Python/FastAPI)')
     expect(parsed.location).toBe('Bengaluru, Karnataka, India (Hybrid)')
+    expect(parsed.experienceText).toBe('4-6 years')
     expect(parsed.experienceLevel).toBe('6+ years') // 4-6 spans 3-5 and 6+; a Senior title takes the upper choice
     expect(parsed.skills).toEqual(['Python', 'FastAPI', 'PostgreSQL', 'Redis'])
     // The JD's own figure stays visible to candidates in the description.

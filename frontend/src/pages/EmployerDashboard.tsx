@@ -51,11 +51,6 @@ import { formatPhoneForDisplay } from '../lib/phone'
 import { jobApplicantStats } from '../lib/jobApplicantStats'
 import styles from './EmployerDashboard.module.css'
 
-/** Marks a create-job field that was filled from the uploaded job description (it stays editable). */
-function FilledFromDocTag({ show }: { show: boolean }) {
-  return show ? <span className={styles.filledTag}>From document · editable</span> : null
-}
-
 function slugifyCompanyName(name: string) {
   const base = name
     .toLowerCase()
@@ -88,48 +83,6 @@ function formatShortDate(iso: string | undefined): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
-const EXPERIENCE_BUCKETS = ['0-2 years', '3-5 years', '6+ years'] as const
-
-function yearsInsideBucket(lo: number, hi: number, bucket: (typeof EXPERIENCE_BUCKETS)[number]): number {
-  const start = bucket === '0-2 years' ? 0 : bucket === '3-5 years' ? 3 : 6
-  const end = bucket === '0-2 years' ? 2 : bucket === '3-5 years' ? 5 : hi
-  return Math.max(0, Math.min(hi, end) - Math.max(lo, start) + 1)
-}
-
-/** "4-6 years" onto 0-2 / 3-5 / 6+, whichever of those choices covers more of the range. */
-function bucketWithLargestOverlap(raw: string): (typeof EXPERIENCE_BUCKETS)[number] | '' {
-  const range = raw.match(/(\d+)\s*(?:-|–|to)\s*(\d+)/i)
-  if (!range) return ''
-  const lo = Math.min(Number(range[1]), Number(range[2]))
-  const hi = Math.max(Number(range[1]), Number(range[2]))
-  let bestN = 0
-  const winners: (typeof EXPERIENCE_BUCKETS)[number][] = []
-  for (const bucket of EXPERIENCE_BUCKETS) {
-    const n = yearsInsideBucket(lo, hi, bucket)
-    if (n > bestN) {
-      bestN = n
-      winners.length = 0
-      winners.push(bucket)
-    } else if (n === bestN && n > 0) {
-      winners.push(bucket)
-    }
-  }
-  if (winners.length === 0) return ''
-  if (winners.length === 1) return winners[0]
-  const mid = (lo + hi) / 2
-  const midBucket: (typeof EXPERIENCE_BUCKETS)[number] = mid < 3 ? '0-2 years' : mid <= 5 ? '3-5 years' : '6+ years'
-  return winners.includes(midBucket) ? midBucket : winners[0]
-}
-
-/** A labeled "Experience: 4-6 years", or an unlabeled "4-6 years" near the top of the JD. */
-function importedExperienceLevel(description: string, parsed: string): string {
-  const labeled = description.match(/(?:experience|years of experience|exp\.?)\s*[:\-–]\s*([^\n]{0,160})/i)
-  if (labeled) return bucketWithLargestOverlap(labeled[1]) || parsed
-  const loose = description.slice(0, 1500).match(/(\d+)\s*(?:-|–|to)\s*(\d+)\s*(?:years|yrs)\b/i)
-  if (loose) return bucketWithLargestOverlap(loose[0]) || parsed
-  return parsed
 }
 
 /** One error panel for a failed load, with a way to try again. Replaces the empty state. */
@@ -199,13 +152,12 @@ export function EmployerDashboard() {
   // New Job Form State
   const [newJobTitle, setNewJobTitle] = useState('')
   const [newJobRoleTrack, setNewJobRoleTrack] = useState(DEFAULT_JOB_ROLE)
-  const [newJobExp, setNewJobExp] = useState('3-5 years')
+  const [newJobExp, setNewJobExp] = useState('')
   const [newJobLocation, setNewJobLocation] = useState('')
   const [newJobDescription, setNewJobDescription] = useState('')
   const [newJobSkills, setNewJobSkills] = useState('')
   const [jobDocName, setJobDocName] = useState('')
   /** Presentation only: which create-job fields the last imported document filled (shown as tags). */
-  const [jobDocFilled, setJobDocFilled] = useState<string[]>([])
   const [jobDocError, setJobDocError] = useState('')
   const [jobDocReading, setJobDocReading] = useState(false)
   const [jobDocDragging, setJobDocDragging] = useState(false)
@@ -432,7 +384,7 @@ export function EmployerDashboard() {
     setNewJobDescription('')
     setNewJobSkills('')
     setNewJobRoleTrack(DEFAULT_JOB_ROLE)
-    setNewJobExp('3-5 years')
+    setNewJobExp('')
     setNewJobLocation('')
     setJobDocName('')
     setJobDocError('')
@@ -504,16 +456,7 @@ export function EmployerDashboard() {
   }
 
   function applyImportedJob(fileName: string, draft: Awaited<ReturnType<typeof readJobDescriptionFile>>) {
-    const experience = importedExperienceLevel(draft.description, draft.experienceLevel)
-    setJobDocFilled(
-      [
-        draft.title ? 'title' : '',
-        draft.location ? 'location' : '',
-        experience ? 'experience' : '',
-        draft.skills.length ? 'skills' : '',
-        draft.description ? 'description' : '',
-      ].filter(Boolean),
-    )
+    const experience = draft.experienceText.trim()
     if (draft.title) setNewJobTitle(draft.title)
     if (draft.location) setNewJobLocation(draft.location)
     if (experience) setNewJobExp(experience)
@@ -606,7 +549,7 @@ export function EmployerDashboard() {
       setNewJobDescription('')
       setNewJobSkills('')
       setNewJobRoleTrack(DEFAULT_JOB_ROLE)
-      setNewJobExp('3-5 years')
+      setNewJobExp('')
       setNewJobLocation('')
       setJobDocName('')
       setJobDocError('')
@@ -1183,7 +1126,7 @@ export function EmployerDashboard() {
                   <h3 id="create-job-role" className={styles.formSectionTitle}>Role</h3>
                 <div className={styles.formGroup}>
                   <label htmlFor="employer-job-title">
-                    Job title <FilledFromDocTag show={Boolean(jobDocName) && !jobDocError && !jobDocReading && jobDocFilled.includes('title')} />
+                    Job title
                   </label>
                   <input
                     id="employer-job-title"
@@ -1225,27 +1168,23 @@ export function EmployerDashboard() {
 
                   <div className={styles.formGroup}>
                     <label htmlFor="employer-job-experience">
-                      Years of experience <FilledFromDocTag show={Boolean(jobDocName) && !jobDocError && !jobDocReading && jobDocFilled.includes('experience')} />
+                      Years of experience
                     </label>
-                    <select
+                    <input
                       id="employer-job-experience"
+                      type="text"
                       required
+                      maxLength={80}
+                      placeholder="e.g. 4-6 years"
                       value={newJobExp}
                       onChange={(e) => setNewJobExp(e.target.value)}
-                    >
-                      {editingJob && !['0-2 years', '3-5 years', '6+ years'].includes(newJobExp) ? (
-                        <option value={newJobExp}>{newJobExp || 'Choose…'}</option>
-                      ) : null}
-                      <option value="0-2 years">0-2 years (Junior)</option>
-                      <option value="3-5 years">3-5 years (Mid-Level)</option>
-                      <option value="6+ years">6+ years (Senior / Lead)</option>
-                    </select>
+                    />
                   </div>
                 </div>
 
                 <div className={`${styles.formGroup} ${styles.formGroupLast}`}>
                   <label htmlFor="employer-job-location">
-                    Location <FilledFromDocTag show={Boolean(jobDocName) && !jobDocError && !jobDocReading && jobDocFilled.includes('location')} />
+                    Location
                   </label>
                   <input
                     id="employer-job-location"
@@ -1262,7 +1201,7 @@ export function EmployerDashboard() {
                   <h3 id="create-job-description-heading" className={styles.formSectionTitle}>Description</h3>
                 <div className={`${styles.formGroup} ${styles.formGroupLast}`}>
                   <label htmlFor="employer-job-description">
-                    Job description <FilledFromDocTag show={Boolean(jobDocName) && !jobDocError && !jobDocReading && jobDocFilled.includes('description')} />
+                    Job description
                   </label>
                   <textarea
                     id="employer-job-description"
@@ -1288,10 +1227,7 @@ export function EmployerDashboard() {
                   <h3 id="create-job-skills-heading" className={styles.formSectionTitle}>Skills</h3>
                 <div className={`${styles.formGroup} ${styles.formGroupLast}`}>
                   <label htmlFor="employer-job-skills">
-                    Required skills <span className={styles.optionalText}>(optional)</span>{' '}
-                    <FilledFromDocTag
-                      show={Boolean(jobDocName) && !jobDocError && !jobDocReading && jobDocFilled.includes('skills')}
-                    />
+                    Required skills <span className={styles.optionalText}>(optional)</span>
                   </label>
                   <input
                     id="employer-job-skills"

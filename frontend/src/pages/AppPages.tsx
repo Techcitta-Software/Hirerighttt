@@ -2173,8 +2173,7 @@ export function ProfilePage() {
                     Your interview report
                   </h2>
                   <p className={styles.sectionSub}>
-                    Your latest AI interview results, with the full question-by-question breakdown. Employers
-                    see this report when you apply.
+                    Your latest AI interview results. Employers see this report when you apply.
                   </p>
                 </div>
               </header>

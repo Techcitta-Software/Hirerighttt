@@ -92,6 +92,30 @@ export function planPdfPages(blockHeightsPx: number[], pageContentPx: number): n
   return pages
 }
 
+/** html2canvas cannot paint gradient-clipped text or currentColor strokes, so the logo and icons vanish. */
+function paintCloneForPdf(doc: Document): void {
+  doc.querySelectorAll('.hr-logo__right').forEach((node) => {
+    if (!(node instanceof HTMLElement)) return
+    node.style.background = 'none'
+    node.style.backgroundClip = 'border-box'
+    node.style.setProperty('-webkit-text-fill-color', '#4f95ff')
+    node.style.color = '#4f95ff'
+  })
+  doc.querySelectorAll('.hr-logo__hire').forEach((node) => {
+    if (!(node instanceof HTMLElement)) return
+    node.style.setProperty('-webkit-text-fill-color', '#141638')
+    node.style.color = '#141638'
+  })
+  doc.querySelectorAll('svg').forEach((svg) => {
+    const color = doc.defaultView?.getComputedStyle(svg).color
+    const stroke = color && color !== 'transparent' ? color : '#141638'
+    if (svg.getAttribute('stroke') === 'currentColor') svg.setAttribute('stroke', stroke)
+    svg.querySelectorAll('[stroke="currentColor"]').forEach((node) => {
+      node.setAttribute('stroke', stroke)
+    })
+  })
+}
+
 function applyCaptureStyles(cloned: HTMLElement, captureWidth: number): void {
   cloned.setAttribute('data-pdf-export', 'true')
   cloned.style.overflow = 'visible'
@@ -219,6 +243,7 @@ async function captureElementCanvas(root: HTMLElement): Promise<HTMLCanvasElemen
         doc.querySelectorAll('[data-download-exclude]').forEach((node) => {
           ;(node as HTMLElement).style.display = 'none'
         })
+        paintCloneForPdf(doc)
         doc.body.style.overflow = 'visible'
         doc.body.style.height = 'auto'
         doc.documentElement.style.overflow = 'visible'
@@ -300,7 +325,7 @@ async function captureChildBlocks(
 }
 
 /** Each top-level section of the career report, skipping empty nodes. */
-async function captureReportBlocks(root: HTMLElement): Promise<HTMLCanvasElement[]> {
+export async function captureReportBlocks(root: HTMLElement): Promise<HTMLCanvasElement[]> {
   root.setAttribute('data-pdf-export', 'true')
   const restoreExcluded = hideExcluded(root)
   root.scrollTop = 0
@@ -396,9 +421,44 @@ function triggerPdfDownload(pdfBytes: Uint8Array, downloadName: string): void {
   URL.revokeObjectURL(url)
 }
 
+/** One page, A4 width, tall enough for the whole report. Nothing is sliced onto a second page. */
+export function singlePageBox(imageWidth: number, imageHeight: number): {
+  pageWidth: number
+  pageHeight: number
+  drawWidth: number
+  drawHeight: number
+} {
+  const drawWidth = CONTENT_WIDTH
+  const drawHeight = imageWidth > 0 ? (imageHeight * drawWidth) / imageWidth : CONTENT_HEIGHT
+  return {
+    pageWidth: A4_WIDTH,
+    pageHeight: PAGE_MARGIN * 2 + drawHeight,
+    drawWidth,
+    drawHeight,
+  }
+}
+
+async function buildSinglePagePdf(canvas: HTMLCanvasElement, title: string): Promise<Uint8Array> {
+  if (!(canvas.width > 0 && canvas.height > 0)) throw new Error('Could not capture the report.')
+  const { PDFDocument } = await import('pdf-lib')
+  const pdf = await PDFDocument.create()
+  pdf.setTitle(title)
+  pdf.setAuthor('HireRight')
+  const box = singlePageBox(canvas.width, canvas.height)
+  const page = pdf.addPage([box.pageWidth, box.pageHeight])
+  const pngBytes = new Uint8Array(await (await canvasToBlob(canvas)).arrayBuffer())
+  const image = await pdf.embedPng(pngBytes)
+  page.drawImage(image, {
+    x: PAGE_MARGIN,
+    y: PAGE_MARGIN,
+    width: box.drawWidth,
+    height: box.drawHeight,
+  })
+  return pdf.save()
+}
+
 /**
- * Download report as a multi-page A4 PDF (full content, readable layout).
- * The career report is captured one section at a time so page breaks fall between blocks.
+ * Download the career report as one PDF page: the full dashboard, in its on-screen columns.
  */
 export async function downloadElementAsPdf(
   elementId: string,
@@ -410,9 +470,10 @@ export async function downloadElementAsPdf(
 
   const restoreScroll = unlockScrollAncestors(root)
   try {
-    const canvases =
-      elementId === REPORT_ID ? await captureReportBlocks(root) : [await captureElementCanvas(root)]
-    const pdfBytes = await buildPdfFromBlockCanvases(canvases, title)
+    const pdfBytes =
+      elementId === REPORT_ID
+        ? await buildSinglePagePdf(await captureElementCanvas(root), title)
+        : await buildPdfFromBlockCanvases([await captureElementCanvas(root)], title)
     triggerPdfDownload(pdfBytes, downloadName)
   } finally {
     restoreScroll()
@@ -432,8 +493,8 @@ export async function buildScorecardPdfBase64(): Promise<string> {
   if (!root) throw new Error('Report is not on the page.')
   const restoreScroll = unlockScrollAncestors(root)
   try {
-    const pdfBytes = await buildPdfFromBlockCanvases(
-      await captureReportBlocks(root),
+    const pdfBytes = await buildSinglePagePdf(
+      await captureElementCanvas(root),
       'HireRight career report',
     )
     let binary = ''

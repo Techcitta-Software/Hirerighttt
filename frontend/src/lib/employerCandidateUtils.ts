@@ -73,6 +73,7 @@ export function mapVendorApplicant(a: VendorApplicant): EmployerApplicant {
       a.data.jobTitle ||
       '',
     experienceYears: a.data.experienceYears || '',
+    noticePeriod: a.data.noticePeriod || '',
     resumeName: a.data.resumeName || null,
     resumeText: a.data.resumeText,
     ...(a.data.resumeStoragePath ? { resumeStoragePath: a.data.resumeStoragePath } : {}),
@@ -137,6 +138,7 @@ export function mapOrgCandidate(c: OrgCandidateRecord): EmployerApplicant {
     ...(c.workExperiences?.length ? { workExperiences: c.workExperiences } : {}),
     ...(c.interviewSessionStatus ? { interviewSessionStatus: c.interviewSessionStatus } : {}),
     experienceYears: c.experienceYears || '',
+    noticePeriod: c.noticePeriod || '',
     resumeName: c.resumeName || null,
     resumeText: (c.resumeText || c.resumePublicText || '').trim(),
     candidateUserId: c.candidateUserId || null,

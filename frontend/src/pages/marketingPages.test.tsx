@@ -84,8 +84,19 @@ describe('HomePage hero', () => {
     const out = html(createElement(HomePage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     expect(main.match(/<section/g)).toHaveLength(4)
+    expect(main.indexOf('id="hero-title"')).toBeLessThan(main.indexOf('id="how"'))
     expect(main.indexOf('id="how"')).toBeLessThan(main.indexOf('id="report"'))
+    expect(main.indexOf('id="report"')).toBeLessThan(main.indexOf('id="closing-title"'))
+  })
+
+  it('labels the static interview and report previews as illustrations, not real results', () => {
+    const out = html(createElement(HomePage))
+    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
+    expect(main).toContain('illustration of an interview')
     expect(main).toContain('illustrative sample')
+    // decorative mock-ups must not add focusable controls
+    const chat = main.slice(main.indexOf('id="how"'), main.indexOf('id="report"'))
+    expect(chat.match(/<button/g)).toBeNull()
   })
 
   it('stays candidate-facing: no organisation or hiring-side pitch in the page body', () => {

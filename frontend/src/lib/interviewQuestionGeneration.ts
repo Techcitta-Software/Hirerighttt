@@ -20,10 +20,11 @@ import {
   analyzeOpeningAnswerAlignment,
   fresherSkillForTurn,
   theoryAssignedSkillForTurn,
-  FRESHER_GREETING,
+  fresherGreeting,
   FRESHER_THANK_YOU,
 } from './interviewQuestionPlan'
 import { getSkillsForRole } from './roleSkillStore'
+import { activeInterviewerOrDefault } from './interviewerPersona'
 import {
   interviewLlmGenerationFailedError,
   interviewLlmRequiredError,
@@ -128,12 +129,12 @@ export function buildAdaptiveQuestionSystemPrompt(options: {
       : `You may use the first name "${options.first}" once if natural.`
   const totalTurns = options.totalTurns || options.planSummary?.totalTurns || INTERVIEW_TURN_COUNT
   const planRule = options.planSummary
-    ? `- STRUCTURED INTERVIEW PLAN (mandatory): Exact role "${options.exactRole || options.role}". Recommended skills: ${(options.planSummary.recommendedSkills || []).join(', ') || 'see payload'}. Turn ${options.turnNumber}: ${options.planSummary.turnPlan[options.turnNumber - 1] || 'follow slot'}. Follow each slot exactly. For freshers: Q1 is always about yourself and must start with this exact greeting: "${FRESHER_GREETING}". Q2 is the coding language they know. Q3 is always SQL. Q4 is another skill they have. Q5–Q6 are technical project questions. Q7 must use this exact thank-you: "${FRESHER_THANK_YOU}". Do not require employment from freshers.`
+    ? `- STRUCTURED INTERVIEW PLAN (mandatory): Exact role "${options.exactRole || options.role}". Recommended skills: ${(options.planSummary.recommendedSkills || []).join(', ') || 'see payload'}. Turn ${options.turnNumber}: ${options.planSummary.turnPlan[options.turnNumber - 1] || 'follow slot'}. Follow each slot exactly. For freshers: Q1 is always about yourself and must start with this exact greeting: "${fresherGreeting()}". Q2 is the coding language they know. Q3 is always SQL. Q4 is another skill they have. Q5–Q6 are technical project questions. Q7 must use this exact thank-you: "${FRESHER_THANK_YOU}". Do not require employment from freshers.`
     : ''
   const varietyRule = options.varietySeed
     ? `- Use varietySeed "${options.varietySeed}" to pick a fresh angle within the slot. Candidates with the same role and experience must not receive identical wording across sessions.`
     : ''
-  return `You are Ava, a calm interviewer on a live video call. Generate exactly ONE new interview question (JSON only).
+  return `You are ${activeInterviewerOrDefault().name}, a calm interviewer on a live video call. Generate exactly ONE new interview question (JSON only).
 Sound human: short sentences, everyday words, one idea. Never use filler phrases like "I'd love to hear", "walk me through your journey", "delve", "leverage", "utilize", "robust", "comprehensive", or "in today's landscape".
 
 For fresher theory turns, use selectedConcept as the concept to assess. Rephrase it as a spoken question a person would ask (e.g. "Can you explain…?" / "How would you…?"). Never repeat a concept from priorQuestions.

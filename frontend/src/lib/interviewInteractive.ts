@@ -1,5 +1,6 @@
 import flowJson from '../data/interviewInteractiveFlow.json'
 import { candidateFullName } from './store'
+import { activeInterviewerOrDefault } from './interviewerPersona'
 
 function interviewName(): string {
   const name = candidateFullName().trim().replace(/\s+/g, ' ')
@@ -137,6 +138,7 @@ export function fillTemplate(template: string, role: string, profileFirst?: stri
     .replace(/\{firstName\}/g, fn)
     .replace(/\{role\}/g, role)
     .replace(/\{timeOfDay\}/g, interviewTimeOfDayLabel())
+    .replace(/\{interviewerName\}/g, activeInterviewerOrDefault().name)
 }
 
 export function isAutoAdvanceAfterSpeakStep(stepId: InteractiveFlowStepId): boolean {

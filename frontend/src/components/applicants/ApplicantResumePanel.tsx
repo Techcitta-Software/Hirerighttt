@@ -83,7 +83,6 @@ export function ApplicantResumePanel({
   onClose,
   onPrev,
   onNext,
-  onShortlist,
   onInvite,
   onDownload,
   onOpenFullReport,
@@ -128,8 +127,6 @@ export function ApplicantResumePanel({
     document.getElementById(`applicant-tab-${TABS[next].key}`)?.focus()
   }
 
-  const isApplication = a.recordSource === 'application' || (!a.recordSource && Boolean(a.jobId))
-  const shortlisted = a.status === 'Shortlisted'
   const exp = experienceLabel(row)
   const showRank = typeof a.rank === 'number' && rankTotal >= 1
   // "Frontend Developer at CartWave · 4 yrs · Chennai": the resume headline, else the resolved current role.
@@ -213,49 +210,6 @@ export function ApplicantResumePanel({
               ) : null}
             </p>
           ) : null}
-        </div>
-
-        <div className={styles.panelActions}>
-          {isApplication ? (
-            <button
-              type="button"
-              className={styles.actBtn}
-              onClick={onShortlist}
-              disabled={busy === 'shortlist'}
-              aria-pressed={shortlisted}
-            >
-              <HrIcon name="check" size={14} /> {shortlisted ? 'Shortlisted' : busy === 'shortlist' ? 'Saving…' : 'Shortlist'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className={styles.actBtn}
-            onClick={onDownload}
-            disabled={downloadDisabled}
-            aria-label={`Download ${a.candidateName}'s resume`}
-            title={
-              originalResume && a.hasResumeFile
-                ? 'Download the original resume'
-                : !contactVisible
-                  ? 'No resume on file'
-                  : nothingToDownload
-                    ? 'No resume uploaded'
-                : fileMissing
-                  ? 'No original resume file is stored'
-                  : 'Download the original resume'
-            }
-          >
-            <HrIcon name="download" size={14} /> Download
-          </button>
-          <button
-            type="button"
-            className={`${styles.actBtn} ${styles.actPrimary}`}
-            onClick={onInvite}
-            disabled={!contactVisible || busy === 'invite'}
-            title={contactVisible ? 'Email an interview link' : 'No e-mail address on file'}
-          >
-            <HrIcon name="message" size={14} /> {busy === 'invite' ? 'Sending…' : 'Invite to interview'}
-          </button>
         </div>
 
         <div className={styles.tabs} role="tablist" aria-label={originalResume ? 'Candidate details' : 'Applicant details'}>

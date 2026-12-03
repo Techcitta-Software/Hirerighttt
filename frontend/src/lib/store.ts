@@ -333,6 +333,8 @@ export type EmployerApplicant = {
   /** "active" while an interview session is in progress. */
   interviewSessionStatus?: string
   experienceYears: string
+  /** From the candidate profile: "Immediate", "15 days", "Serving notice", or empty. */
+  noticePeriod?: string
   resumeName: string | null
   resumeText?: string
   interviewResult?: InterviewResult

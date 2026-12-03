@@ -6,6 +6,8 @@ export type JobExperienceLevel = (typeof JOB_EXPERIENCE_LEVELS)[number]
 export type ParsedJobDescription = {
   title: string
   location: string
+  /** The years line as written ("4-6 years", "5+ years"), not a Junior / Mid / Senior bucket. */
+  experienceText: string
   experienceLevel: JobExperienceLevel | ''
   skills: string[]
   description: string
@@ -23,6 +25,14 @@ const SECTION_HEADER =
 
 function cleanLine(line: string): string {
   return line.replace(/^[\s>*•\-–]+/, '').replace(/\s+/g, ' ').trim()
+}
+
+/** The experience phrase from the document, clipped to the field limit. */
+function writtenExperience(raw: string): string {
+  return cleanLine(raw)
+    .replace(/\s+(?:employment type|job type|work mode|salary|ctc|department)\b.*$/i, '')
+    .trim()
+    .slice(0, 80)
 }
 
 function bucketYears(years: number): JobExperienceLevel {
@@ -146,8 +156,8 @@ export function parseJobDescription(raw: string): ParsedJobDescription {
     const first = lines.find((line) => line && !SECTION_HEADER.test(line) && line.length <= 80)
     title = first ? cleanLine(first).replace(/[:\-–]\s*$/, '') : ''
   }
-  // The JD's own years stay in the description; the form gets the nearest of its three choices.
-  if (experienceText) experienceLevel = experienceFromText(experienceText, title)
+  const written = experienceText ? writtenExperience(experienceText) : ''
+  if (written) experienceLevel = experienceFromText(written, title)
   if (!experienceLevel) experienceLevel = experienceFromText(raw.slice(0, 1500), title)
 
   const description = raw.replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
@@ -155,6 +165,7 @@ export function parseJobDescription(raw: string): ParsedJobDescription {
   return {
     title,
     location,
+    experienceText: written,
     experienceLevel,
     skills: Array.from(new Set(skills.map((skill) => skill.trim()))).filter(Boolean).slice(0, 16),
     description: description.length > MAX_DESCRIPTION ? description.slice(0, MAX_DESCRIPTION) : description,

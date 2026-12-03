@@ -1,8 +1,8 @@
 import flowJson from '../data/interviewInteractiveFlow.json'
 
-/** Browser TTS settings for Ava — clear Indian English first, then fallbacks. */
+/** Browser TTS settings for the AI interviewer — clear Indian English first, then fallbacks (speech.ts prefers the persona's gender). */
 export const INTERVIEW_VOICE = {
-  agentName: flowJson.agent || 'Ava',
+  agentName: flowJson.agent || 'AI interviewer',
   language: flowJson.voice?.language || 'en-IN',
   fallbackLanguage: flowJson.voice?.fallbackLanguage || 'en-GB',
   /** Slightly slower than normal speech for clarity on interview questions. */

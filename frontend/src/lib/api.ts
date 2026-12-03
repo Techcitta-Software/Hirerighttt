@@ -157,7 +157,20 @@ export async function apiFetch(path: string, { background = false, ...options }:
     (typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined)
   try {
     try {
-      return await send(signal)
+      const first = await send(signal)
+      // A blip while the API restarts can pin this tab on http://127.0.0.1:8787. That host
+      // never receives the session cookie (it was set on the page origin), so every call 401s
+      // and the resume file looks missing. Drop back to same-origin /api and send once more.
+      if (
+        first.status === 401 &&
+        import.meta.env.DEV &&
+        !ENV_API_BASE &&
+        runtimeApiBase === DEV_API_FALLBACK
+      ) {
+        runtimeApiBase = ''
+        return await send(signal)
+      }
+      return first
     } catch (err) {
       const decision = decideColdStartRetry({
         healthSucceeded: Boolean(healthCache?.ok),

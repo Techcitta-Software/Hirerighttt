@@ -59,8 +59,20 @@ def _with_stored_interview(db: dict, row: dict) -> dict:
     return out
 
 
+def _notice_period(profile: dict | None, data: dict | None = None) -> str:
+    """The candidate's availability as they entered it ("Immediate", "30 days")."""
+    for src in (profile or {}, data or {}):
+        value = str(src.get("noticePeriod") or "").strip()
+        if value:
+            return value[:80]
+    return ""
+
+
 def _record_from_application(app: dict, db: dict | None = None) -> dict:
     data = app.get("data") or {}
+    email = str(app.get("candidateEmail") or "").lower()
+    profile = ((db or {}).get("profiles") or {}).get(email) or {}
+    notice = _notice_period(profile, data)
     return {
         "id": app.get("id"),
         "source": "application",
@@ -74,6 +86,7 @@ def _record_from_application(app: dict, db: dict | None = None) -> dict:
         "candidatePhone": data.get("candidatePhone") or "",
         "candidateRole": data.get("roleTrack") or data.get("jobTitle") or "",
         "experienceYears": data.get("experienceYears") or "",
+        **({"noticePeriod": notice} if notice else {}),
         "jobTitle": data.get("jobTitle") or "",
         "company": data.get("company") or "",
         "resumeName": data.get("resumeName"),
@@ -106,6 +119,7 @@ def _record_from_profile(db: dict, user: dict, profile: dict, interview: dict | 
         "candidatePhone": profile.get("phone") or user.get("phone") or "",
         "candidateRole": str(profile.get("currentRole") or profile.get("whoAreYou") or "").strip(),
         "experienceYears": str(profile.get("totalExperience") or profile.get("experienceYears") or "").strip(),
+        **({"noticePeriod": _notice_period(profile)} if _notice_period(profile) else {}),
         "jobTitle": "",
         "company": "",
         "resumeName": profile.get("resumeName"),
@@ -294,6 +308,7 @@ def _merge_records(a: dict, b: dict) -> dict:
         "id": row_id,
         "source": source,
         "candidateName": pick(a.get("candidateName"), b.get("candidateName")),
+        "noticePeriod": pick(a.get("noticePeriod"), b.get("noticePeriod")),
         "resumeText": pick(a.get("resumeText"), b.get("resumeText")),
         "resumeName": pick(a.get("resumeName"), b.get("resumeName")),
         "interviewResult": a.get("interviewResult") or b.get("interviewResult"),
@@ -684,6 +699,7 @@ async def list_organization_candidates(
                     "candidatePhone": data.get("candidatePhone") or profile.get("phone") or "",
                     "candidateRole": str(data.get("roleTrack") or profile.get("currentRole") or (job or {}).get("roleTrack") or "").strip(),
                     "experienceYears": str(data.get("experienceYears") or profile.get("totalExperience") or "").strip(),
+                    **({"noticePeriod": _notice_period(profile, data)} if _notice_period(profile, data) else {}),
                     "jobTitle": data.get("jobTitle") or (job or {}).get("title") or "",
                     "company": data.get("company") or (job or {}).get("company") or "",
                     "resumeName": data.get("resumeName") or profile.get("resumeName"),

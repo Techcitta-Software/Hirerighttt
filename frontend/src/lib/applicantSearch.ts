@@ -553,6 +553,9 @@ export type ApplicantFilters = {
   jobs: string[]
   interview: InterviewStatus[]
   score: ScoreBucket[]
+  /** Inclusive interview-score window. 0 and 100 together mean any score, including people with none. */
+  scoreMin: number
+  scoreMax: number
   fit: FitBucket[]
   skills: string[]
   /** Current-role checkboxes (any of). Values are trimmed lower-case role text. */
@@ -576,6 +579,8 @@ export const EMPTY_APPLICANT_FILTERS: ApplicantFilters = {
   jobs: [],
   interview: [],
   score: [],
+  scoreMin: 0,
+  scoreMax: 100,
   fit: [],
   skills: [],
   roles: [],
@@ -853,6 +858,9 @@ function passes(
   }
   if (skip !== 'jobs' && f.jobs.length && !jobIdsOf(a).some((id) => f.jobs.includes(id))) return false
   if (skip !== 'interview' && f.interview.length && !f.interview.includes(row.interview)) return false
+  if (skip !== 'score' && (f.scoreMin > 0 || f.scoreMax < 100)) {
+    if (row.score === null || row.score < f.scoreMin || row.score > f.scoreMax) return false
+  }
   if (skip !== 'score' && f.score.length) {
     const b = scoreBucketOf(row.score)
     if (!b || !f.score.includes(b)) return false
@@ -1096,6 +1104,13 @@ export function activeFilterChips(
     chips.push({ key: 'exp', label: `Experience: ${label}`, clear: { expMin: '', expMax: '' } })
   }
   for (const id of f.jobs) chips.push({ key: `job-${id}`, label: labels.jobs?.[id] || 'Job', clear: { jobs: f.jobs.filter((j) => j !== id) } })
+  if (f.scoreMin > 0 || f.scoreMax < 100) {
+    chips.push({
+      key: 'score-range',
+      label: `Score ${f.scoreMin}–${f.scoreMax}`,
+      clear: { scoreMin: 0, scoreMax: 100 },
+    })
+  }
   const interviewChoice = interviewRadioOf(f)
   if (interviewChoice && interviewChoice !== 'any') {
     chips.push({ key: 'iv', label: INTERVIEW_RADIO_LABEL[interviewChoice], clear: { interview: [], score: [] } })
@@ -1140,6 +1155,16 @@ export function resultRangeLabel(
   const from = (page - 1) * pageSize + 1
   const to = Math.min(total, page * pageSize)
   return `Showing ${from}–${to} of ${total} ${total === 1 ? noun : plural}`
+}
+
+/** "Immediate" is an immediate joiner; "15 days" is a notice period. Empty when the candidate has not said. */
+export function availabilityLabel(noticePeriod: string | undefined): string {
+  const value = String(noticePeriod || '').replace(/\s+/g, ' ').trim()
+  if (!value) return ''
+  if (/^immediate(?:\s+joiner)?$/i.test(value)) return 'Immediate joiner'
+  if (/notice/i.test(value)) return value
+  if (/\b(?:day|days|week|weeks|month|months)\b/i.test(value)) return `${value} notice`
+  return value
 }
 
 export function relativeActive(iso: string, now: number): string {
@@ -1220,6 +1245,21 @@ export type ApplicantsUrlState = {
   tab: PanelTabKey
 }
 
+function clampScore(value: string | null, fallback: number): number {
+  if (value === null || value.trim() === '') return fallback
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(100, Math.max(0, n))
+}
+
+/** `smin` / `smax` from the address bar. A reversed pair is swapped so the low end stays on the left. */
+export function readScoreRange(params: URLSearchParams): { scoreMin: number; scoreMax: number } {
+  let scoreMin = clampScore(params.get('smin'), 0)
+  let scoreMax = clampScore(params.get('smax'), 100)
+  if (scoreMin > scoreMax) [scoreMin, scoreMax] = [scoreMax, scoreMin]
+  return { scoreMin, scoreMax }
+}
+
 const SORTS: ApplicantSort[] = ['relevance', 'score', 'fit', 'recent', 'experience']
 const SCORE_BUCKETS: ScoreBucket[] = ['80+', '60-79', '40-59', '<40']
 const FIT_BUCKETS: FitBucket[] = ['80+', '60-79', '40-59', '<40']
@@ -1245,6 +1285,7 @@ export function readApplicantsUrl(params: URLSearchParams): ApplicantsUrlState {
       jobs,
       interview: all('iv').filter((v): v is InterviewStatus => v === 'completed' || v === 'not_interviewed'),
       score: all('score').filter((v): v is ScoreBucket => SCORE_BUCKETS.includes(v as ScoreBucket)),
+      ...readScoreRange(params),
       fit: all('fit').filter((v): v is FitBucket => FIT_BUCKETS.includes(v as FitBucket)),
       skills: all('skill'),
       roles: Array.from(new Set(all('role').map((r) => r.trim().toLowerCase()).filter(Boolean))),
@@ -1274,6 +1315,8 @@ export function writeApplicantsUrl(state: ApplicantsUrlState): URLSearchParams {
   f.jobs.forEach((v) => p.append('job', v))
   f.interview.forEach((v) => p.append('iv', v))
   f.score.forEach((v) => p.append('score', v))
+  if (f.scoreMin > 0) p.set('smin', String(f.scoreMin))
+  if (f.scoreMax < 100) p.set('smax', String(f.scoreMax))
   f.fit.forEach((v) => p.append('fit', v))
   f.skills.forEach((v) => p.append('skill', v))
   f.roles.forEach((v) => p.append('role', v))

@@ -28,12 +28,15 @@ const PREROLL_SECONDS = 0.25
 export const TTS_MAX_CHARS = 700
 /** Clips kept in memory (~48 KB per second of speech; pinned clips are not counted against this). */
 const CACHE_LIMIT = 12
-/** Volume while the candidate talks over Ava (before she stops). */
+/** Volume while the candidate talks over the interviewer (before they stop). */
 export const DUCK_GAIN = 0.2
 
 let restUntil = 0
 let sharedContext: AudioContext | null = null
 let masterGain: GainNode | null = null
+/** Side tap on the master gain (no output): the interviewer avatar reads the voice's loudness from it. */
+let levelAnalyser: AnalyserNode | null = null
+let levelData: Float32Array<ArrayBuffer> | null = null
 
 export type NeuralVoicePath = 'unknown' | 'neural' | 'device'
 let voicePath: NeuralVoicePath = 'unknown'
@@ -47,6 +50,7 @@ export function resetNeuralVoiceState(): void {
   voicePath = 'unknown'
   restUntil = 0
   clearNeuralSpeechCache({ keepPinned: false })
+  voiceSession = null
 }
 
 function neuralSupported(): boolean {
@@ -69,17 +73,47 @@ function audioContext(): AudioContext {
     sharedContext = new Ctor()
   }
   masterGain = null
+  levelAnalyser = null
+  levelData = null
   return sharedContext
 }
 
-/** Everything Ava says goes through one gain node, so barge-in can duck her instantly. */
+/** Everything the interviewer says goes through one gain node, so barge-in can duck the voice instantly. */
 function output(ctx: AudioContext): AudioNode {
   if (masterGain) return masterGain
   if (typeof (ctx as Partial<AudioContext>).createGain !== 'function') return ctx.destination
   masterGain = ctx.createGain()
   masterGain.gain.value = 1
   masterGain.connect(ctx.destination)
+  if (typeof (ctx as Partial<AudioContext>).createAnalyser === 'function') {
+    try {
+      levelAnalyser = ctx.createAnalyser()
+      levelAnalyser.fftSize = 512
+      levelAnalyser.smoothingTimeConstant = 0
+      masterGain.connect(levelAnalyser)
+      levelData = new Float32Array(levelAnalyser.fftSize)
+    } catch {
+      levelAnalyser = null
+      levelData = null
+    }
+  }
   return masterGain
+}
+
+/**
+ * The interviewer's current output loudness (RMS, roughly 0..0.5) while the neural voice is playing, or `null` when no neural
+ * playback has started (nothing playing, or the device voice is speaking instead). Cheap: one 512-sample read.
+ */
+export function neuralSpeechLevel(): number | null {
+  if (!active || !activeStarted || !levelAnalyser || !levelData) return null
+  try {
+    levelAnalyser.getFloatTimeDomainData(levelData)
+  } catch {
+    return null
+  }
+  let sum = 0
+  for (let i = 0; i < levelData.length; i += 1) sum += levelData[i] * levelData[i]
+  return Math.sqrt(sum / levelData.length)
 }
 
 function setGain(value: number): void {
@@ -93,7 +127,7 @@ function setGain(value: number): void {
   }
 }
 
-/** The candidate started talking over Ava: lower her voice at once (barge-in stops her shortly after). */
+/** The candidate started talking over the interviewer: lower the voice at once (barge-in stops it shortly after). */
 export function duckNeuralSpeech(level = DUCK_GAIN): void {
   setGain(level)
 }
@@ -172,6 +206,8 @@ export function splitTextForTts(text: string, max = TTS_MAX_CHARS): string[] {
 // ---------------------------------------------------------------------------------------------------------------
 
 type Clip = {
+  /** Cache key: the voice session + the text (the same words in another persona's voice are another clip). */
+  key: string
   text: string
   chunks: Float32Array[]
   done: boolean
@@ -185,16 +221,46 @@ type Clip = {
 
 const clips = new Map<string, Clip>()
 
+/**
+ * The interview session whose persona voice the server uses (POST /api/interview/tts derives the voice from it; the
+ * client never names a voice). null = the default voice.
+ */
+let voiceSession: string | null = null
+
+function clipKey(text: string, session: string | null = voiceSession): string {
+  return `${session ?? ''}|${text}`
+}
+
+/**
+ * The interview session (and so the interviewer's voice) for every request from now on. Lines already downloaded
+ * for the lobby (pinned) in another voice are fetched again in this one; nothing in flight is aborted.
+ */
+export function setNeuralVoiceSession(sessionId: string | null): void {
+  const next = sessionId || null
+  if (next === voiceSession) return
+  voiceSession = next
+  const prefix = `${next ?? ''}|`
+  const pinned = [...clips.values()].filter((c) => c.pinned && !c.failed && !c.key.startsWith(prefix))
+  for (const clip of pinned) {
+    if (!isNeuralVoiceEnabled()) break
+    startClip(clip.text, true)
+  }
+}
+
+export function neuralVoiceSession(): string | null {
+  return voiceSession
+}
+
 function wake(clip: Clip): void {
   const waiters = [...clip.waiters]
   clip.waiters.clear()
   for (const w of waiters) w()
 }
 
-function evictClip(text: string): void {
-  const clip = clips.get(text)
+function evictClip(key: string): void {
+  const clip = clips.get(key)
   if (!clip) return
-  clips.delete(text)
+  clips.delete(key)
   if (!clip.done) {
     clip.failed = true
     clip.controller.abort()
@@ -207,20 +273,23 @@ function trimCache(): void {
   let excess = [...clips.values()].filter((c) => !c.pinned).length - CACHE_LIMIT
   for (const clip of unpinned) {
     if (excess <= 0) break
-    evictClip(clip.text)
+    evictClip(clip.key)
     excess -= 1
   }
 }
 
 function startClip(text: string, pinned = false): Clip {
-  const existing = clips.get(text)
+  const session = voiceSession
+  const key = clipKey(text, session)
+  const existing = clips.get(key)
   if (existing && !existing.failed) {
     existing.pinned ||= pinned
     existing.lastUsed = Date.now()
     return existing
   }
-  if (existing) clips.delete(text)
+  if (existing) clips.delete(key)
   const clip: Clip = {
+    key,
     text,
     chunks: [],
     done: false,
@@ -231,13 +300,13 @@ function startClip(text: string, pinned = false): Clip {
     users: 0,
     lastUsed: Date.now(),
   }
-  clips.set(text, clip)
+  clips.set(key, clip)
   trimCache()
   void (async () => {
     try {
       const res = await apiFetch('/api/interview/tts', {
         method: 'POST',
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(session ? { text, sessionId: session } : { text }),
         signal: clip.controller.signal,
         background: true,
       })
@@ -270,7 +339,7 @@ function startClip(text: string, pinned = false): Clip {
     } catch {
       clip.failed = true
       // A failed clip is never served from the cache; the next request for this text tries again.
-      if (clips.get(text) === clip) clips.delete(text)
+      if (clips.get(key) === clip) clips.delete(key)
     } finally {
       wake(clip)
     }
@@ -309,14 +378,14 @@ export function prefetchNeuralSpeech(text: string, options: { pinned?: boolean }
 export function isNeuralSpeechReady(text: string): boolean {
   if (!isNeuralVoiceEnabled()) return false
   const parts = splitTextForTts(text)
-  return parts.length > 0 && parts.every((p) => clips.get(p)?.done === true)
+  return parts.length > 0 && parts.every((p) => clips.get(clipKey(p))?.done === true)
 }
 
 /** A prefetch that is no longer needed (skipped / replaced question): stop its download. */
 export function cancelNeuralPrefetch(text: string): void {
   for (const part of splitTextForTts(text)) {
-    const clip = clips.get(part)
-    if (clip && !clip.pinned && clip.users === 0) evictClip(part)
+    const clip = clips.get(clipKey(part))
+    if (clip && !clip.pinned && clip.users === 0) evictClip(clip.key)
   }
 }
 
@@ -324,7 +393,7 @@ export function cancelNeuralPrefetch(text: string): void {
 export function clearNeuralSpeechCache(options: { keepPinned?: boolean } = {}): void {
   for (const clip of [...clips.values()]) {
     if (options.keepPinned && clip.pinned) continue
-    clips.delete(clip.text)
+    clips.delete(clip.key)
     if (!clip.done) {
       clip.failed = true
       clip.controller.abort()
@@ -362,7 +431,7 @@ export async function chooseNeuralVoicePath(lines: readonly string[], timeoutMs 
     await waitForClip(clip, deadline - Date.now(), new Set())
   }
   if (!clip.done) {
-    if (!clip.failed) evictClip(first)
+    if (!clip.failed) evictClip(clip.key)
     voicePath = 'device'
     return voicePath
   }
@@ -386,6 +455,8 @@ export type NeuralPlayback = {
 type Callbacks = { onStart?: () => void; onEnd?: () => void }
 
 let active: { cancel: () => void } | null = null
+/** The active playback has begun producing sound (neuralSpeechLevel reports only then). */
+let activeStarted = false
 
 export function cancelNeuralSpeech(): void {
   active?.cancel()
@@ -425,7 +496,7 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
     for (const clip of used) {
       clip.users = Math.max(0, clip.users - 1)
       // A clip that never finished downloading (cancelled, stalled) is not kept: it could not be replayed.
-      if (!clip.done && !clip.pinned && clip.users === 0) evictClip(clip.text)
+      if (!clip.done && !clip.pinned && clip.users === 0) evictClip(clip.key)
     }
     used.length = 0
     for (const stop of [...stopWaiting]) stop()
@@ -470,6 +541,7 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
     }, delay)
   }
   active = handle
+  activeStarted = false
 
   const maybeFinish = () => {
     if (!cancelled && streamDone && sources.size === 0) finish()
@@ -504,6 +576,7 @@ export async function speakNeural(text: string, callbacks: Callbacks = {}): Prom
   }
   const beginPlayback = () => {
     started = true
+    if (active === handle) activeStarted = true
     flushPending()
     callbacks.onStart?.()
   }

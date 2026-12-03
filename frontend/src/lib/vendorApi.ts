@@ -53,6 +53,7 @@ export type VendorApplicant = {
     resumeUrl?: string
     candidatePhone?: string
     candidateRole?: string
+    noticePeriod?: string
     matchedSkills?: string[]
     missingSkills?: string[]
     source?: 'job_board' | 'shared_link' | 'invite' | null
@@ -260,6 +261,8 @@ export type OrgCandidateRecord = {
   /** "active" while this person's interview session is in progress. */
   interviewSessionStatus?: string
   experienceYears?: string
+  /** Candidate profile: "Immediate", "15 days", "Serving notice". */
+  noticePeriod?: string
   jobTitle?: string
   company?: string
   resumeName?: string | null

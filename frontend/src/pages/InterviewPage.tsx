@@ -128,6 +128,8 @@ import { startInterviewFinishJob } from '../lib/interviewFinishJob'
 import { clearPendingJob, resolveInterviewJobContext } from '../lib/pendingJobApply'
 import { interviewDurationMinutes, isInterviewOverBudget } from '../lib/interviewDuration'
 import { HrIcon } from '../components/HrIcon'
+import { InterviewerAvatar } from '../components/interview/InterviewerAvatar'
+import { avatarStateFromRoom } from '../components/interview/interviewerAvatarState'
 import {
   ANSWER_SAVED_MESSAGE,
   OFFLINE_ANSWER_MESSAGE,
@@ -198,16 +200,6 @@ const INITIAL_FACE_STATUS: FaceTrackStatus = {
   faceAreaRatio: 0,
   yaw: 0,
   lookingForward: false,
-}
-
-function Waveform({ active }: { active: boolean }) {
-  return (
-    <div className={`${styles.wave} ${active ? styles.waveOn : ''}`} aria-hidden="true">
-      {Array.from({ length: 7 }).map((_, i) => (
-        <span key={i} style={{ animationDelay: `${i * 0.08}s` }} />
-      ))}
-    </div>
-  )
 }
 
 /**
@@ -2380,6 +2372,12 @@ export function InterviewPage() {
                 A live voice call. Speak naturally — Ava stops when you talk, and the next question starts when you
                 pause.
               </p>
+              <div className={styles.avaIntro}>
+                <InterviewerAvatar state="idle" variant="badge" />
+                <p>
+                  You&apos;ll be speaking with <strong>Ava</strong> · AI interviewer
+                </p>
+              </div>
             </div>
 
             <div className={styles.lobbyGrid}>
@@ -2721,6 +2719,7 @@ export function InterviewPage() {
                   </div>
                 )}
 
+                {closingTurn ? null : (
                 <div className={styles.qProgress}>
                   <div className={styles.progressTrack}>
                     <motion.div
@@ -2731,17 +2730,12 @@ export function InterviewPage() {
                     />
                   </div>
                   <span>
-                    {closingTurn ? (
-                      'Closing message'
-                    ) : (
-                      <>
-                        Question {current + 1}
-                        {adaptiveRef.current ? '' : ` of ${questions.length}`}
-                        {question.topic || question.category ? ` · ${question.topic || question.category}` : ''}
-                      </>
-                    )}
+                    Question {current + 1}
+                    {adaptiveRef.current ? '' : ` of ${questions.length}`}
+                    {question.topic || question.category ? ` · ${question.topic || question.category}` : ''}
                   </span>
                 </div>
+                )}
 
                 <div className={styles.ccBox}>
                   <p>{question.text}</p>
@@ -2761,35 +2755,21 @@ export function InterviewPage() {
                 </div>
               </div>
 
-              {/* PiP: Ava */}
-              <div className={`${styles.pip} ${aiSpeaking ? styles.speakingTile : ''}`}>
-                <div className={styles.avaPipInner}>
-                  <div className={styles.avaFaceLg}>
-                    <span className={styles.avaEye} />
-                    <span className={styles.avaEye} />
-                    <motion.span
-                      className={styles.avaMouth}
-                      animate={
-                        aiSpeaking
-                          ? { scaleY: [1, 1.6, 0.8, 1.4, 1], opacity: 1 }
-                          : { scaleY: 1, opacity: 0.85 }
-                      }
-                      transition={
-                        aiSpeaking
-                          ? { duration: 0.45, repeat: Infinity }
-                          : { duration: 0.2 }
-                      }
-                    />
-                  </div>
-                  <div className={styles.pipLabel}>
-                    <span>Ava</span>
-                    <em>
-                      {aiSpeaking ? 'Speaking' : listening ? 'Listening' : advancing ? 'Next Q' : 'On call'}
-                    </em>
-                  </div>
-                  <Waveform active={aiSpeaking || listening} />
-                </div>
-              </div>
+              {/* Ava: the interviewer's call tile (face follows her voice and the turn state) */}
+              <InterviewerAvatar
+                className={styles.pip}
+                state={avatarStateFromRoom({
+                  stage,
+                  aiSpeaking,
+                  listening,
+                  sttPhase,
+                  advancing,
+                  endingCountdown,
+                  interviewBanned,
+                  micOn,
+                })}
+                candidateActivity={draft.length}
+              />
             </div>
 
             <footer className={styles.dock}>

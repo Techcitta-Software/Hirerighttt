@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { InterviewResult } from '../lib/store'
 import { downloadScorecardPdf } from '../lib/printScorecard'
+import { openStoredScorecardPdf } from '../lib/interviewReportUpload'
 import { buildQaRowsFromInterview } from '../lib/scorecardQaRows'
 import { HrIcon, type HrIconName } from './HrIcon'
 import { BrandLogo } from './BrandLogo'
@@ -9,6 +10,7 @@ import styles from './CareerIntelligenceDashboard.module.css'
 
 const HEALTH_METRIC_ICONS: HrIconName[] = ['cpu', 'wrench', 'cloud', 'settings', 'message']
 
+const POSITIONING_ICON_CYCLE: HrIconName[] = ['book', 'building', 'trending', 'rocket', 'users', 'target']
 
 interface Props {
   result: InterviewResult
@@ -22,7 +24,7 @@ interface Props {
   interviewSessionId?: string | null
   /** Blob URL right after interview while cloud playback is prepared. */
   localPreviewUrl?: string | null
-  /** Embedded under another page's h1 (profile, vendor viewer): render the candidate name as an h2. */
+  /** Embedded under another page heading. The report keeps its own title. */
   embedded?: boolean
 }
 
@@ -43,29 +45,18 @@ export function CareerIntelligenceDashboard({
   skills = [],
   onRetake,
   onContinue,
-  embedded = false,
 }: Props) {
-  const NameHeading = embedded ? 'h2' : 'h1'
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState('')
   const sc = result.scorecard
   const overall = result.overall
-  // One 0–100 score everywhere. Older saved reports stored careerScore on a 0–1000 scale.
-  const careerScore = (() => {
-    const raw = typeof sc?.careerScore === 'number' && Number.isFinite(sc.careerScore) ? sc.careerScore : overall
-    const hundred = raw > 100 ? raw / 10 : raw
-    return Math.round(Math.min(100, Math.max(0, hundred)))
-  })()
+  const careerScore =
+    sc?.careerScore ?? Math.min(980, Math.max(50, Math.round(overall * 10)))
 
   const tagFor = (score: number) =>
     score >= 75 ? 'Strong' : score >= 50 ? 'Moderate' : score >= 25 ? 'Developing' : 'Needs work'
-  /* Neutral bands: green for strong, amber for moderate, muted below. No red on candidate reports. */
   const colorFor = (score: number) =>
-    score >= 75 ? '#047857' : score >= 50 ? '#b45309' : '#5f6686'
-  const toneFor = (score: number) =>
-    score >= 75 ? styles.toneSuccess : score >= 50 ? styles.toneWarning : styles.toneNeutral
-  const fillFor = (score: number) =>
-    score >= 75 ? styles.dotSuccess : score >= 50 ? styles.dotWarning : styles.dotNeutral
+    score >= 75 ? '#16a34a' : score >= 50 ? '#ea580c' : '#dc2626'
 
   const roleKey = candidateRole || result.role || 'Candidate'
   const candidateId = useMemo(() => {
@@ -75,7 +66,7 @@ export function CareerIntelligenceDashboard({
 
   const interviewDate = useMemo(() => {
     const d = result.date ? new Date(result.date) : new Date()
-    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
   }, [result.date])
 
   const displayRole = candidateRole || result.role || 'Candidate'
@@ -83,11 +74,11 @@ export function CareerIntelligenceDashboard({
 
   const statusLabel =
     sc?.finalCareerStatus ??
-    (careerScore >= 85
+    (careerScore >= 850
       ? 'Premium Market-Ready'
-      : careerScore >= 70
+      : careerScore >= 700
         ? 'Industry Ready'
-        : careerScore >= 55
+        : careerScore >= 550
           ? 'Growth Potential'
           : 'Skill Enhancement Recommended')
 
@@ -171,37 +162,33 @@ export function CareerIntelligenceDashboard({
     }))
   }, [sc?.healthMetrics, donuts])
 
-  const starPatterns =
-    sc?.starPatterns ??
-    result.answers.slice(0, 7).map((a, i) => ({
+  const qaRows = sc?.qaRows?.length ? sc.qaRows : buildQaRowsFromInterview(result)
+
+  const starPatterns = (() => {
+    if (sc?.starPatterns?.length) return sc.starPatterns
+    if (qaRows.length > 0) {
+      const groups = new Map<string, { filled: number; n: number }>()
+      for (const q of qaRows) {
+        const key = q.topic || 'Interview'
+        const g = groups.get(key) ?? { filled: 0, n: 0 }
+        g.filled += (q.stars?.match(/★/g) ?? []).length
+        g.n += 1
+        groups.set(key, g)
+      }
+      return [...groups.entries()].map(([name, g]) => {
+        const filled = Math.max(0, Math.min(5, Math.round(g.filled / g.n)))
+        return {
+          name,
+          stars: '★'.repeat(filled).padEnd(5, '☆'),
+          level: filled >= 4 ? 'Strong' : filled >= 3 ? 'Moderate' : 'Needs work',
+        }
+      })
+    }
+    return result.answers.slice(0, 7).map((a, i) => ({
       name: `Topic ${i + 1}`,
       stars: '★★★☆☆',
       level: a.score >= 75 ? 'Strong' : 'Moderate',
     }))
-
-  const qaRows = sc?.qaRows?.length ? sc.qaRows : buildQaRowsFromInterview(result)
-
-  /* Rating by topic is read from the per-question star ratings, so the summary always
-     agrees with the scored answers. */
-  const ratingByTopic = (() => {
-    if (qaRows.length === 0) return starPatterns
-    const groups = new Map<string, { filled: number; score: number; scored: number; n: number }>()
-    for (const q of qaRows) {
-      const key = q.topic || 'Interview'
-      const g = groups.get(key) ?? { filled: 0, score: 0, scored: 0, n: 0 }
-      g.filled += (q.stars.match(/★/g) ?? []).length
-      g.n += 1
-      if (typeof q.questionScore === 'number') {
-        g.score += q.questionScore
-        g.scored += 1
-      }
-      groups.set(key, g)
-    }
-    return [...groups.entries()].map(([name, g]) => {
-      const filled = Math.max(0, Math.min(5, Math.round(g.filled / g.n)))
-      const avg = g.scored > 0 ? g.score / g.scored : filled * 20
-      return { name, stars: '★'.repeat(filled).padEnd(5, '☆'), level: tagFor(avg) }
-    })
   })()
 
   const radarAxes = useMemo(
@@ -244,14 +231,6 @@ export function CareerIntelligenceDashboard({
       .join(' ')
   }, [radarAxes])
 
-
-  const careerScorePct = Math.max(0, Math.min(100, careerScore))
-  const separateCategoryScores = Boolean(sc?.healthMetrics) && donuts.length > 0
-  const interviewScore = sessionStats?.overallInterviewScore ?? overall
-  const statusTone =
-    careerScore >= 70 ? styles.toneSuccess : careerScore >= 55 ? styles.toneWarning : styles.toneNeutral
-  const starCount = (stars: string) => (stars.match(/★/g) ?? []).length
-
   return (
     <div className={styles.dashboardContainer} id="career-intelligence-dashboard">
       {result.scoring && !result.scoring.reliable ? (
@@ -262,12 +241,14 @@ export function CareerIntelligenceDashboard({
         </div>
       ) : null}
 
-      {/* ── Header: who, what, when ── */}
+      {/* Header Profile Section */}
       <header className={styles.headerCard}>
         <div className={styles.brandRow}>
           <div className={styles.logoTitle}>
             <BrandLogo size="md" />
-            <span className={styles.brandText}>Interview report</span>
+            <div className={styles.brandText}>
+              <span>AI-Powered Career Intelligence Dashboard</span>
+            </div>
           </div>
 
           <div className={styles.headerActions} data-download-exclude>
@@ -278,7 +259,11 @@ export function CareerIntelligenceDashboard({
               onClick={() => {
                 setDownloadError('')
                 setDownloading(true)
-                void downloadScorecardPdf(candidateName)
+                void (async () => {
+                  const sid = result.sessionId
+                  if (sid && (await openStoredScorecardPdf(sid))) return
+                  await downloadScorecardPdf(candidateName)
+                })()
                   .catch(() => {
                     setDownloadError('Could not download the report. Try again.')
                   })
@@ -286,262 +271,295 @@ export function CareerIntelligenceDashboard({
               }}
             >
               <HrIcon name="download" size={16} />
-              {downloading ? 'Preparing download…' : 'Download report'}
+              {downloading ? 'Preparing download…' : 'Download Report'}
             </button>
-            {downloadError ? (
-              <p className={styles.downloadError} role="alert">
-                {downloadError}
-              </p>
-            ) : null}
+            {downloadError ? <p className={styles.downloadError}>{downloadError}</p> : null}
           </div>
         </div>
 
         <div className={styles.candidateProfileRow}>
           <div className={styles.candidateLeftBlock}>
-            <div className={styles.avatarBox} aria-hidden="true">
+            <div className={styles.avatarBox}>
               {candidateName.charAt(0).toUpperCase()}
             </div>
             <div className={styles.candidateInfo}>
-              <NameHeading className={styles.candidateName}>{candidateName}</NameHeading>
+              <h1>{candidateName}</h1>
               <p className={styles.candidateSubtitle}>
-                {displayRole} · {displayExperience}
+                {displayRole} | {displayExperience}
               </p>
               <p className={styles.candidateTrack}>{result.role || displayRole}</p>
             </div>
           </div>
 
-          <dl className={styles.metaGridRight}>
+          <div className={styles.metaGridRight}>
             <div className={styles.metaItem}>
-              <dt className={styles.metaLabel}>Interview date</dt>
-              <dd className={styles.metaValue}>{interviewDate}</dd>
+              <span className={styles.metaLabel}>
+                <HrIcon name="user" size={14} /> Candidate ID:
+              </span>
+              <span className={styles.metaValue}>{candidateId}</span>
             </div>
             <div className={styles.metaItem}>
-              <dt className={styles.metaLabel}>Status</dt>
-              <dd className={`${styles.metaValue} ${styles.metaDone}`}>
-                <HrIcon name="check" size={14} /> Completed
-              </dd>
+              <span className={styles.metaLabel}>
+                <HrIcon name="lock" size={14} /> Resume Visibility:
+              </span>
+              <span className={styles.metaPrivate}>PRIVATE — Not Shared</span>
             </div>
             <div className={styles.metaItem}>
-              <dt className={styles.metaLabel}>Career track</dt>
-              <dd className={styles.metaValue}>{result.role || displayRole}</dd>
+              <span className={styles.metaLabel}>
+                <HrIcon name="check" size={14} /> Interview Status:
+              </span>
+              <span className={styles.metaValue} style={{ color: '#16a34a' }}>Completed</span>
             </div>
             <div className={styles.metaItem}>
-              <dt className={styles.metaLabel}>Candidate ID</dt>
-              <dd className={styles.metaValue}>{candidateId}</dd>
+              <span className={styles.metaLabel}>
+                <HrIcon name="briefcase" size={14} /> Career Track:
+              </span>
+              <span className={styles.metaValue}>{result.role || displayRole}</span>
             </div>
-            <div className={styles.metaItem}>
-              <dt className={styles.metaLabel}>Resume visibility</dt>
-              <dd className={`${styles.metaValue} ${styles.metaPrivate}`}>
-                <HrIcon name="lock" size={14} /> Private, not shared
-              </dd>
+            <div className={styles.metaItem} style={{ gridColumn: 'span 2' }}>
+              <span className={styles.metaLabel}>
+                <HrIcon name="calendar" size={14} /> Interview Date:
+              </span>
+              <span className={styles.metaValue}>{interviewDate}</span>
             </div>
-          </dl>
+          </div>
+        </div>
+
+        {/* Primary Skills Ribbon with Blue Industry Status Badge */}
+        <div className={styles.skillsRibbon}>
+          <div className={styles.skillsLeftGroup}>
+            <span className={styles.skillsRibbonLabel}>Primary Skills:</span>
+            {skillPills.length > 0 ? (
+              skillPills.map((sk, i) => (
+                <span key={`${sk}-${i}`} className={styles.skillPill}>
+                  {sk}
+                </span>
+              ))
+            ) : (
+              <span className={styles.skillPill} style={{ opacity: 0.7 }}>
+                Skills from your profile appear here after onboarding
+              </span>
+            )}
+          </div>
+          <div className={styles.industryStatusBadge}>
+            Industry Status: {statusLabel}
+          </div>
         </div>
       </header>
 
-      {/* ── Summary: one hero score, band, plain-language summary ── */}
-      <section className={`${styles.card} ${styles.summaryCard}`} aria-labelledby="report-summary-heading">
-        <div className={styles.summaryScore}>
-          <h2 id="report-summary-heading" className={styles.cardTitle}>Career score</h2>
-          <div className={styles.scoreLine}>
-            <span className={styles.scoreValue}>{careerScore}</span>
-            <span className={styles.scoreOutOf}>/100</span>
-          </div>
-          <span className={`${styles.statusPill} ${statusTone}`}>{statusLabel}</span>
-          <p className={styles.scoreSubHint}>{scoreSubHint}</p>
+      {/* Row 1: Career Score Gauge, Score Band Explanation, Donut Distribution */}
+      <section className={styles.rowGridThree}>
+        {/* Speedometer Card */}
+        <div className={`${styles.card} ${styles.speedometerCard}`}>
+          <div id="report-summary-heading" className={styles.cardTitle}>HIRERIGHT CAREER SCORE™</div>
 
-          <div className={styles.scoreScale} aria-hidden="true">
-            <div className={styles.scoreScaleTrack}>
-              <span className={styles.scoreScaleFill} style={{ width: `${careerScorePct}%` }} />
-              <span className={styles.scoreScaleTick} style={{ left: '55%' }} />
-              <span className={styles.scoreScaleTick} style={{ left: '70%' }} />
-              <span className={styles.scoreScaleTick} style={{ left: '85%' }} />
-            </div>
-            <div className={styles.scoreScaleEnds}>
-              <span>0</span>
-              <span>100</span>
-            </div>
-          </div>
+          <svg className={styles.speedometerSvg} viewBox="0 0 200 110">
+            <path
+              d="M 20 100 A 80 80 0 0 1 180 100"
+              fill="none"
+              stroke="#e2e8f0"
+              strokeWidth="16"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 20 100 A 80 80 0 0 1 180 100"
+              fill="none"
+              stroke="url(#speedoGradient)"
+              strokeWidth="16"
+              strokeDasharray="251.2"
+              strokeDashoffset={251.2 - (251.2 * (careerScore / 1000))}
+              strokeLinecap="round"
+            />
+            <defs>
+              <linearGradient id="speedoGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#ef4444" />
+                <stop offset="40%" stopColor="#f59e0b" />
+                <stop offset="70%" stopColor="#10b981" />
+                <stop offset="100%" stopColor="#059669" />
+              </linearGradient>
+            </defs>
+            {/* Needle */}
+            {(() => {
+              const angleDeg = -180 + (careerScore / 1000) * 180
+              const rad = (angleDeg * Math.PI) / 180
+              const nx = 100 + 64 * Math.cos(rad)
+              const ny = 100 + 64 * Math.sin(rad)
+              return (
+                <g>
+                  <line x1="100" y1="100" x2={nx} y2={ny} stroke="#1e3a8a" strokeWidth="3" strokeLinecap="round" />
+                  <circle cx="100" cy="100" r="5" fill="#1e3a8a" />
+                </g>
+              )
+            })()}
+            <text x="22" y="108" fill="#94a3b8" fontSize="10" fontWeight="bold">0</text>
+            <text x="175" y="108" fill="#94a3b8" fontSize="10" fontWeight="bold">1000</text>
+          </svg>
+
+          <div className={styles.scoreValue}>{careerScore}</div>
+          <div className={styles.scoreOutOf}>/ 1000</div>
+          <div className={styles.scoreBadgeText}>{statusLabel}</div>
+          <div className={styles.scoreSubHint}>{scoreSubHint}</div>
         </div>
 
-        <div className={styles.summaryBody}>
-          <h3 className={styles.subTitle}>Summary</h3>
-          <p className={styles.bandInterpretation}>{bandInterpretation}</p>
+        {/* Score Band Explanation Card */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>SCORE BAND EXPLANATION</div>
+          <div className={styles.scoreBandList}>
+            <div className={styles.bandItem}>
+              <span className={styles.bandBadge} style={{ background: '#166534' }}>850 – 1000</span>
+              <span className={styles.bandLabel}>Premium Market-Ready Talent</span>
+            </div>
+            <div className={styles.bandItem}>
+              <span className={styles.bandBadge} style={{ background: '#15803d' }}>700 – 849</span>
+              <span className={styles.bandLabel}>Industry Ready</span>
+            </div>
+            <div className={styles.bandItem}>
+              <span className={styles.bandBadge} style={{ background: '#d97706' }}>550 – 699</span>
+              <span className={styles.bandLabel}>Growth Potential</span>
+            </div>
+            <div className={styles.bandItem}>
+              <span className={styles.bandBadge} style={{ background: '#dc2626' }}>Below 550</span>
+              <span className={styles.bandLabel}>Skill Enhancement Recommended</span>
+            </div>
+          </div>
 
-          <dl className={styles.summaryStats}>
-            <div>
-              <dt>Interview score</dt>
-              <dd>
-                {interviewScore}
-                <small>/100</small>
-              </dd>
-            </div>
-            <div>
-              <dt>Questions</dt>
-              <dd>{sessionStats?.questionCount ?? qaRows.length}</dd>
-            </div>
-            <div>
-              <dt>Duration</dt>
-              <dd>
-                {sessionStats?.durationMinutes ?? '—'}
-                {sessionStats?.durationMinutes != null ? <small> min</small> : null}
-              </dd>
-            </div>
-            <div>
-              <dt>Industry status</dt>
-              <dd className={styles.summaryStatText}>{statusLabel}</dd>
-            </div>
-          </dl>
-
-          <h3 className={styles.subTitle}>Score bands</h3>
-          <ul className={styles.scoreBandList}>
-            <li className={styles.bandItem}>
-              <span className={styles.bandBadge}>85–100</span>
-              <span className={styles.bandLabel}>Premium market-ready talent</span>
-            </li>
-            <li className={styles.bandItem}>
-              <span className={styles.bandBadge}>70–84</span>
-              <span className={styles.bandLabel}>Industry ready</span>
-            </li>
-            <li className={styles.bandItem}>
-              <span className={styles.bandBadge}>55–69</span>
-              <span className={styles.bandLabel}>Growth potential</span>
-            </li>
-            <li className={styles.bandItem}>
-              <span className={styles.bandBadge}>Below 55</span>
-              <span className={styles.bandLabel}>Skill enhancement recommended</span>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      {/* ── Score by area ── */}
-      <section className={styles.card} aria-labelledby="report-areas-heading">
-        <div className={styles.cardHead}>
-          <h2 id="report-areas-heading" className={styles.cardTitle}>Score by area</h2>
-          <div className={styles.donutLegend} aria-hidden="true">
-            <span><span className={`${styles.legendDot} ${styles.dotSuccess}`} /> Strong (75%+)</span>
-            <span><span className={`${styles.legendDot} ${styles.dotWarning}`} /> Moderate (50–74%)</span>
-            <span><span className={`${styles.legendDot} ${styles.dotNeutral}`} /> Developing (below 50%)</span>
+          <div className={styles.bandInterpretation}>
+            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <HrIcon name="alert" size={14} /> INTERPRETATION:
+            </strong>{' '}
+            {bandInterpretation}
           </div>
         </div>
-        <ul className={styles.healthList}>
-          {healthMetrics.map((hm, i) => (
-            <li key={`${hm.label}-${i}`} className={styles.healthRow}>
-              <span className={styles.healthCategory}>{hm.label}</span>
-              <div className={styles.barTrack} aria-hidden="true">
-                <div className={`${styles.barFill} ${fillFor(hm.score)}`} style={{ width: `${hm.score}%` }} />
-              </div>
-              <span className={styles.healthScoreNum}>{hm.score}%</span>
-              <span className={`${styles.healthPerformanceTag} ${styles.statusPill} ${toneFor(hm.score)}`}>
-                {hm.tag}
-              </span>
-            </li>
-          ))}
-        </ul>
 
-        {separateCategoryScores ? (
-          <>
-            <h3 className={styles.subTitle}>Category scores</h3>
-            <ul className={styles.donutRow}>
-              {donuts.map((d, i) => (
-                <li key={`${d.label}-${i}`} className={styles.donutCol}>
-                  <span className={styles.donutValue}>{d.score}%</span>
-                  <span className={styles.donutLabel}>{d.label}</span>
-                  <span className={`${styles.donutTag} ${styles.statusPill} ${toneFor(d.score)}`}>
-                    {d.tag}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
-      </section>
-
-      {/* ── Strengths / to improve ── */}
-      <section className={styles.rowGridTwo} aria-label="Strengths and areas to improve">
+        {/* Career Health Distribution (5 Donut Meters) */}
         <div className={styles.card}>
-          <h2 className={styles.cardTitle}>Top strengths</h2>
-          <ul className={styles.strengthsList}>
-            {(result.strengths.length > 0 ? result.strengths : ['Complete an interview to generate AI strengths.']).map(
-              (text, i) => (
-                <li key={`${i}-${text}`}>
-                  <HrIcon name="check" size={14} /> <span>{text}</span>
-                </li>
-              ),
-            )}
-          </ul>
-        </div>
-        <div className={styles.card}>
-          <h2 className={styles.cardTitle}>Top growth areas</h2>
-          <ul className={styles.growthAreasList}>
-            {(result.improvements.length > 0
-              ? result.improvements
-              : ['AI growth areas appear after your first scored interview.']
-            ).map((text, i) => (
-              <li key={`${i}-${text}`}>
-                <HrIcon name="trending" size={14} /> <span>{text}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      {/* ── Interview performance summary (rating by topic) ── */}
-      {ratingByTopic.length > 0 ? (
-        <section className={styles.card} aria-labelledby="report-performance-heading">
-          <h2 id="report-performance-heading" className={styles.cardTitle}>Interview performance summary</h2>
-          <ul className={styles.starSummaryGrid}>
-            {ratingByTopic.map((p, i) => (
-              <li key={`${p.name}-${i}`} className={styles.starSummaryItem}>
-                <span className={styles.starCategoryName}>{p.name}</span>
-                <span className={styles.starString}>
-                  <span aria-hidden="true">{p.stars}</span>
-                  <span className="ds-sr-only">{starCount(p.stars)} of 5 stars</span>
-                </span>
-                <span className={styles.starLevelTag}>{p.level}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {/* ── What to do next ── */}
-      <section className={styles.rowGridTwo} aria-label="Improvement plan">
-        <div className={styles.card}>
-          <h2 className={styles.cardTitle}>What to work on</h2>
-          <ol className={styles.priorityList}>
-            {priorities.map((p) => (
-              <li key={p.num} className={styles.priorityItem}>
-                <span className={styles.priorityNum} aria-hidden="true">{p.num}</span>
-                <div>
-                  <div className={styles.priorityTitle}>{p.title}</div>
-                  <div className={styles.priorityText}>{p.text}</div>
+          <div className={styles.cardTitle}>CAREER HEALTH DISTRIBUTION</div>
+          <div className={styles.donutRow}>
+            {donuts.map((d, i) => (
+              <div key={`${d.label}-${i}`} className={styles.donutCol}>
+                <svg className={styles.donutSvg} viewBox="0 0 36 36">
+                  <path
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    fill="none"
+                    stroke="#f1f5f9"
+                    strokeWidth="3.5"
+                  />
+                  <path
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    fill="none"
+                    stroke={d.color}
+                    strokeWidth="3.5"
+                    strokeDasharray={`${d.score}, 100`}
+                    strokeLinecap="round"
+                  />
+                  <text x="18" y="19" className={styles.donutValueText}>
+                    {d.score}%
+                  </text>
+                </svg>
+                <div className={styles.donutLabel}>{d.label}</div>
+                <div className={styles.donutTag} style={{ color: d.color }}>
+                  {d.tag}
                 </div>
-              </li>
+              </div>
             ))}
-          </ol>
-        </div>
+          </div>
 
-        <div className={styles.card}>
-          <h2 className={styles.cardTitle}>Coach notes</h2>
-          <div className={styles.coachBubble}>
-            <div className={styles.coachAvatar} aria-hidden="true">
-              <HrIcon name="bot" size={22} />
-            </div>
-            <div>
-              <p className={styles.coachQuote}>{coachNotes}</p>
-              <div className={styles.coachSignature}>HireRight AI career coach</div>
-            </div>
+          <div className={styles.donutLegend}>
+            <span><span className={styles.legendDot} style={{ background: '#16a34a' }}></span> Strong (70%+)</span>
+            <span><span className={styles.legendDot} style={{ background: '#ea580c' }}></span> Moderate (50% - 69%)</span>
+            <span><span className={styles.legendDot} style={{ background: '#dc2626' }}></span> Needs Improvement (&lt;50%)</span>
           </div>
         </div>
       </section>
 
-      {/* ── Career fit ── */}
-      <section className={styles.rowGridThree} aria-label="Career fit">
+      {/* Row 2: Detailed Career Health Metrics + Specialized Interview Pattern Assessment */}
+      <section className={styles.rowGridTwo}>
+        {/* Left: Detailed Career Health Metrics */}
         <div className={styles.card}>
-          <h2 className={styles.cardTitle}>Skill profile</h2>
-          <svg className={styles.radarSvg} viewBox="0 0 220 220" role="img" aria-label="Skill strength by area">
+          <div className={styles.cardTitle}>DETAILED CAREER HEALTH METRICS</div>
+          <div className={styles.healthList}>
+            {healthMetrics.map((hm, i) => (
+              <div key={`${hm.label}-${i}`} className={styles.healthRow}>
+                <div className={styles.healthCategory}>
+                  <span className={styles.healthIconRose}>
+                    <HrIcon name={hm.iconName} size={16} />
+                  </span>
+                  <span>{hm.label}</span>
+                </div>
+                <div className={styles.barTrack}>
+                  <div
+                    className={styles.barFill}
+                    style={{ width: `${hm.score}%`, background: hm.color }}
+                  />
+                </div>
+                <div className={styles.healthScoreNum}>{hm.score}%</div>
+                <div
+                  className={styles.healthPerformanceTag}
+                  style={{
+                    color: hm.color,
+                    background: `${hm.color}18`,
+                    border: `1px solid ${hm.color}35`,
+                  }}
+                >
+                  {hm.tag}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Right: Specialized Interview Pattern Assessment */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>SPECIALIZED INTERVIEW PATTERN ASSESSMENT™</div>
+          <div className={styles.patternStatRow}>
+            <div className={styles.patternStatBox}>
+              <div className={styles.patternStatIcon}>
+                <HrIcon name="calendar" size={18} />
+              </div>
+              <div className={styles.patternStatNumber}>{sessionStats?.durationMinutes ?? '—'}</div>
+              <div className={styles.patternStatLabel}>Minutes Duration</div>
+            </div>
+            <div className={styles.patternStatBox}>
+              <div className={styles.patternStatIcon}>
+                <HrIcon name="message" size={18} />
+              </div>
+              <div className={styles.patternStatNumber}>{sessionStats?.questionCount ?? qaRows.length}</div>
+              <div className={styles.patternStatLabel}>Questions Asked</div>
+            </div>
+            <div className={styles.patternStatBox}>
+              <div className={styles.patternStatIcon}>
+                <HrIcon name="target" size={18} />
+              </div>
+              <div className={styles.patternStatNumber}>{sessionStats?.overallInterviewScore ?? overall} / 100</div>
+              <div className={styles.patternStatLabel}>Overall Interview Score</div>
+            </div>
+          </div>
+
+          <div className={styles.interviewTypePill}>
+            Interview Type: {sessionStats?.interviewType ?? `${displayRole} · Adaptive AI Interview`}
+          </div>
+
+          <div style={{ fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', color: '#475569', marginBottom: '8px' }}>
+            INTERVIEW PERFORMANCE SUMMARY
+          </div>
+          <div className={styles.starSummaryGrid}>
+            {starPatterns.map((p, i) => (
+              <div key={`${p.name}-${i}`} className={styles.starSummaryItem}>
+                <span className={styles.starCategoryName}>{p.name}</span>
+                <span className={styles.starString}>{p.stars}</span>
+                <span className={styles.starLevelTag}>{p.level}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Row 4: Spider Radar + Growth Potential + Priorities */}
+      <section className={styles.rowGridFour}>
+        {/* Skill Strength Radar */}
+        <div className={`${styles.card} ${styles.radarCard}`}>
+          <div className={styles.cardTitle}>SKILL STRENGTH RADAR</div>
+          <svg className={styles.radarSvg} viewBox="0 0 220 220">
             {[0.25, 0.5, 0.75, 1].map((lvl) => {
               const r = 75 * lvl
               const pts = radarAxes
@@ -550,7 +568,7 @@ export function CareerIntelligenceDashboard({
                   return `${(110 + r * Math.cos(angle)).toFixed(1)},${(110 + r * Math.sin(angle)).toFixed(1)}`
                 })
                 .join(' ')
-              return <polygon key={lvl} points={pts} fill="none" stroke="#e5e5ef" strokeWidth="1" />
+              return <polygon key={lvl} points={pts} fill="none" stroke="#e2e8f0" strokeWidth="1" />
             })}
 
             {radarAxes.map((axis, i) => {
@@ -561,127 +579,228 @@ export function CareerIntelligenceDashboard({
               const ly = 110 + 94 * Math.sin(angle)
               return (
                 <g key={`${axis.label}-${i}`}>
-                  <line x1="110" y1="110" x2={x2} y2={y2} stroke="#e5e5ef" strokeWidth="1" />
-                  <text x={lx} y={ly + 3} textAnchor="middle" fontSize="7" fontWeight="600" fill="#5f6686">
+                  <line x1="110" y1="110" x2={x2} y2={y2} stroke="#cbd5e1" strokeWidth="1" />
+                  <text
+                    x={lx}
+                    y={ly + 3}
+                    textAnchor="middle"
+                    fontSize="7"
+                    fontWeight="700"
+                    fill="#475569"
+                  >
                     {axis.label}
                   </text>
-                  <text x={lx} y={ly + 11} textAnchor="middle" fontSize="7" fontWeight="700" fill="#141638">
-                    {axis.val}%
+                  <text
+                    x={lx}
+                    y={ly + 10}
+                    textAnchor="middle"
+                    fontSize="6.5"
+                    fontWeight="800"
+                    fill="#1e40af"
+                  >
+                    ({axis.val}%)
                   </text>
                 </g>
               )
             })}
 
-            <polygon points={radarPoints} fill="rgba(80, 70, 229, 0.14)" stroke="#5046e5" strokeWidth="1.75" />
+            <polygon
+              points={radarPoints}
+              fill="rgba(37, 99, 235, 0.18)"
+              stroke="#2563eb"
+              strokeWidth="2"
+            />
           </svg>
         </div>
 
+        {/* Career Growth Potential */}
         <div className={styles.card}>
-          <h2 className={styles.cardTitle}>Role fit</h2>
-          <ul className={styles.growthList}>
+          <div className={styles.cardTitle}>CAREER GROWTH POTENTIAL</div>
+          <div className={styles.growthList}>
             {careerPaths.map((g, i) => (
-              <li key={`${g.role}-${i}`}>
+              <div key={`${g.role}-${i}`} className={styles.growthItem}>
                 <div className={styles.growthItemHeader}>
                   <span>{g.role}</span>
                   <span>{g.match}%</span>
                 </div>
-                <div className={styles.barTrack} aria-hidden="true">
-                  <div className={styles.barFill} style={{ width: `${g.match}%` }} />
+                <div className={styles.barTrack}>
+                  <div
+                    className={styles.barFill}
+                    style={{
+                      width: `${g.match}%`,
+                      background: g.match >= 80 ? '#16a34a' : g.match >= 65 ? '#ea580c' : '#c2410c',
+                    }}
+                  />
                 </div>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
         </div>
 
+        {/* Market Priorities */}
         <div className={styles.card}>
-          <h2 className={styles.cardTitle}>Resume match</h2>
-          <div className={styles.alignRow}>
-            <span className={styles.alignValue}>{industryAlignment}%</span>
-            <p className={styles.alignCaption}>{industryAlignmentCaption}</p>
+          <div className={styles.cardTitle}>MARKET-BASED IMPROVEMENT PRIORITIES</div>
+          <div className={styles.priorityList}>
+            {priorities.map((p) => (
+              <div key={p.num} className={styles.priorityItem}>
+                <span className={styles.priorityNum}>{p.num}</span>
+                <div>
+                  <div className={styles.priorityTitle}>{p.title}</div>
+                  <div className={styles.priorityText}>{p.text}</div>
+                </div>
+              </div>
+            ))}
           </div>
-          <div className={styles.barTrack} aria-hidden="true">
-            <div className={styles.barFill} style={{ width: `${industryAlignment}%` }} />
-          </div>
-          <p className={styles.privateNote}>
-            <HrIcon name="lock" size={14} /> Your resume is currently kept private and not shared with recruiters.
-          </p>
         </div>
       </section>
 
-      {/* ── Resume positioning + skills ── */}
-      <section className={styles.card} aria-labelledby="report-positioning-heading">
-        <h2 id="report-positioning-heading" className={styles.cardTitle}>Resume suggestions</h2>
-        {positioningItems.length > 0 ? (
-          <ul className={styles.positioningIcons}>
-            {positioningItems.map((text, i) => (
-              <li key={`${i}-${text.slice(0, 24)}`} className={styles.posIconBox}>
-                {text}
-              </li>
+      {/* Row 5: Positioning + Industry Alignment (74%) + AI Coach Notes */}
+      <section className={styles.positioningGrid}>
+        {/* Positioning */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>RESUME POSITIONING INTELLIGENCE™</div>
+          <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0 0 10px' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <HrIcon name="lock" size={14} /> Your resume is currently kept private and not shared with
+              recruiters.
+            </span>
+          </p>
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#1e293b' }}>
+            HireRight recommends improving:
+
+          </div>
+          <div className={styles.positioningIcons}>
+            {positioningItems.length > 0 ? (
+              positioningItems.map((text, i) => (
+                <div key={`${i}-${text.slice(0, 24)}`} className={styles.posIconBox}>
+                  <div className={styles.posIconSymbol}>
+                    <HrIcon name={POSITIONING_ICON_CYCLE[i % POSITIONING_ICON_CYCLE.length]} size={20} />
+                  </div>
+                  <div className={styles.posIconText}>{text}</div>
+                </div>
+              ))
+            ) : (
+              <p style={{ fontSize: '0.78rem', color: '#64748b', margin: 0 }}>
+                No positioning gaps flagged — your interview feedback is in the strengths list.
+              </p>
+            )}
+          </div>
+          <div style={{ background: '#f1f5f9', borderRadius: '6px', padding: '6px 10px', fontSize: '0.72rem', color: '#334155', fontWeight: 600 }}>
+            {positioningFooter}
+          </div>
+        </div>
+
+        {/* Industry Alignment (74%) + Strengths & Growth Areas */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>INDUSTRY ALIGNMENT</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '12px' }}>
+            <svg style={{ width: '64px', height: '64px', flexShrink: 0 }} viewBox="0 0 36 36">
+              <path
+                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                fill="none"
+                stroke="#e2e8f0"
+                strokeWidth="4"
+              />
+              <path
+                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                fill="none"
+                stroke="#059669"
+                strokeWidth="4"
+                strokeDasharray={`${industryAlignment}, 100`}
+                strokeLinecap="round"
+              />
+              <text x="18" y="20" style={{ fontSize: '0.85rem', fontWeight: 900, fill: '#0f172a', textAnchor: 'middle' }}>
+                {industryAlignment}%
+              </text>
+            </svg>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#166534', lineHeight: 1.3 }}>
+              {industryAlignmentCaption}
+            </div>
+          </div>
+
+          <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', color: '#15803d', marginBottom: '3px' }}>
+            Top Strengths
+          </div>
+          <ul className={styles.strengthsList}>
+            {(result.strengths.length > 0 ? result.strengths : ['Complete an interview to generate AI strengths.']).map(
+              (text, i) => (
+                <li key={`${i}-${text}`}>
+                  <HrIcon name="check" size={12} /> {text}
+                </li>
+              ),
+            )}
+          </ul>
+
+          <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', color: '#dc2626', marginTop: '8px', marginBottom: '3px' }}>
+            Top Growth Areas
+          </div>
+          <ul className={styles.growthAreasList}>
+            {(result.improvements.length > 0
+              ? result.improvements
+              : ['AI growth areas appear after your first scored interview.']
+            ).map((text, i) => (
+              <li key={`${i}-${text}`}>⨁ {text}</li>
             ))}
           </ul>
-        ) : (
-          <p className={styles.cardNote}>
-            No positioning gaps flagged. Your interview feedback is in the strengths list.
-          </p>
-        )}
-        <p className={styles.positioningFooter}>{positioningFooter}</p>
+        </div>
 
-        <div className={styles.skillsRibbon}>
-          <span className={styles.skillsRibbonLabel}>Primary skills</span>
-          {skillPills.length > 0 ? (
-            skillPills.map((sk, i) => (
-              <span key={`${sk}-${i}`} className={styles.skillPill}>
-                {sk}
-              </span>
-            ))
-          ) : (
-            <span className={styles.skillsEmpty}>Skills from your profile appear here after onboarding</span>
-          )}
+        {/* AI Career Coach Notes */}
+        <div className={styles.coachNoteCard}>
+          <div className={styles.cardTitle} style={{ color: '#1e3a8a' }}>
+            AI CAREER COACH NOTES™
+          </div>
+          <div className={styles.coachBubble}>
+            <div className={styles.coachAvatar}>
+              <HrIcon name="bot" size={28} />
+            </div>
+            <div>
+              <p className={styles.coachQuote}>“{coachNotes}”</p>
+              <div className={styles.coachSignature}>
+                — HireRight AI Career Coach
+
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* ── Footer: status, recommended roles, one forward action ── */}
+      {/* Footer Ribbon */}
       <footer className={styles.footerRibbon}>
         <div className={styles.footerTopRow}>
           <div className={styles.finalStatusGroup}>
-            <span className={styles.footerLabel}>Final career status</span>
-            <span className={`${styles.statusPill} ${styles.finalStatusPill} ${statusTone}`}>
+            <span>FINAL CAREER STATUS:</span>
+            <div className={styles.finalStatusPill}>
               <HrIcon name="check" size={14} /> {statusLabel}
-            </span>
+            </div>
           </div>
 
           <div className={styles.recommendedRoles}>
-            <span className={styles.footerLabel}>Recommended for</span>
-            <div className={styles.rolePills}>
-              {recommendedRoles.map((role, i) => (
-                <span key={`${role}-${i}`} className={styles.rolePill}>
-                  {role}
-                </span>
-              ))}
-            </div>
+            <span>RECOMMENDED FOR:</span>
+            {recommendedRoles.map((role, i) => (
+              <span key={`${role}-${i}`} className={styles.rolePill}>
+                {role}
+              </span>
+            ))}
           </div>
         </div>
 
         <div className={styles.nextStepBox}>
-          <strong>Next step</strong>
+          <strong>NEXT RECOMMENDED STEP:</strong>
           <span>{nextRecommendedStep}</span>
         </div>
 
-        {onRetake || onContinue ? (
-          <div className={styles.actionButtonRow} data-download-exclude>
-            {onRetake && (
-              <button type="button" className={styles.secondaryBtn} onClick={onRetake}>
-                Retake interview with Ava
-              </button>
-            )}
-            {onContinue && (
-              <button type="button" className={styles.primaryBtn} onClick={onContinue}>
-                Go to dashboard
-                <HrIcon name="arrow-right" size={16} />
-              </button>
-            )}
-          </div>
-        ) : null}
+        <div className={styles.actionButtonRow} data-download-exclude>
+          {onRetake && (
+            <button type="button" className={styles.secondaryBtn} onClick={onRetake}>
+              Retake Interview with Ava
+            </button>
+          )}
+          {onContinue && (
+            <button type="button" className={styles.primaryBtn} onClick={onContinue}>
+              Go to dashboard →
+            </button>
+          )}
+        </div>
       </footer>
     </div>
   )

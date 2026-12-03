@@ -41,6 +41,7 @@ def _experienced_closing_turn_number() -> int:
 
 
 from app.services.gemini_client import generate_content_hedged  # noqa: E402
+from app.services.interviewer_persona import interviewer_name  # noqa: E402
 from app.services.interview_jd_plan import (  # noqa: E402
     DIFFICULTY_BY_TIER,
     JD_INTERVIEW_DURATION_MINUTES,
@@ -57,7 +58,7 @@ from app.services.interview_jd_plan import (  # noqa: E402
 
 
 def _system_prompt(*, turn: int, total: int, role: str, level: str) -> str:
-    return f"""You are Ava, a professional interviewer. Generate exactly ONE interview question as JSON only.
+    return f"""You are {interviewer_name()}, a professional interviewer. Generate exactly ONE interview question as JSON only.
 Turn {turn} of {total}. Role: {role}. Experience: {level}.
 Rules:
 - Sound natural, one clear idea, short sentences (at most two sentences, under 45 words).
@@ -81,7 +82,7 @@ def _batch_system_prompt(*, total: int, role: str, level: str, fresher: bool) ->
             f"Do NOT generate turn {fb} (fallback follow-up) or turn {cl} (closing thanks) — "
             "those are generated later, in order, after prior answers."
         )
-    return f"""You are Ava, a professional interviewer. Generate ALL interview questions for this session in ONE JSON response.
+    return f"""You are {interviewer_name()}, a professional interviewer. Generate ALL interview questions for this session in ONE JSON response.
 Total turns in session: {total}. Role: {role}. Experience: {level}.
 Rules:
 - Generate exactly one question per turnNumber in the user payload "turns" list and follow that turn's "purpose" exactly.
@@ -169,7 +170,7 @@ def _turn_plan(*, total: int, fresher: bool, role_skills: list[str], from_job: b
     plan: dict[int, str] = {}
     job_note = " This skill is required by the job description and appears in the candidate's resume." if from_job else ""
     if fresher:
-        plan[1] = "Opening: ask the candidate to introduce themselves and their background. Ava has already greeted them, so do not say hello again."
+        plan[1] = "Opening: ask the candidate to introduce themselves and their background. The interviewer has already greeted them, so do not say hello again."
         for i, s in enumerate(skills):
             plan[2 + i] = f"Conceptual beginner question on {s} (definition, comparison or how it works). No scenario, no story.{job_note}"
         plan[5] = "Ask what the candidate built in a real academic or personal project from the resume (do not assume employment)."
@@ -621,7 +622,7 @@ def _jd_batch_system_prompt(*, total: int, role: str, level: str, tier: str, que
   target requirement. Never invent employers, projects or numbers.
 - slot "behavioural": ask for one specific past situation (start with "Tell me about a time" or "Describe a
   situation"), tied to the target duty."""
-    return f"""You are Ava, a professional interviewer hiring for a specific job. Write the questions for this interview
+    return f"""You are {interviewer_name()}, a professional interviewer hiring for a specific job. Write the questions for this interview
 in ONE JSON response. Total turns: {total}. Role: {role}. Candidate experience: {level}.
 The interview is JOB-DESCRIPTION FIRST: about 80% of questions test the requirements in "jobDescription"
 (required skills, tools, responsibilities); about 20% ask how the candidate's own past work (candidateSummary)

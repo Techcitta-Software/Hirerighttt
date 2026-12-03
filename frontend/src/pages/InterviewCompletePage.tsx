@@ -51,7 +51,7 @@ export function InterviewCompletePage() {
 
   // Finishing the interview is the last onboarding step. Make sure it is recorded before opening the dashboard,
   // otherwise a refreshed page (or a failed save) bounces the candidate back to the profile wizard.
-  async function openDashboard(to: 'dashboard' | 'report' = 'dashboard') {
+  async function openDashboard() {
     if (opening) return
     setOpening(true)
     try {
@@ -59,8 +59,7 @@ export function InterviewCompletePage() {
     } catch {
       // the local profile is still marked complete
     }
-    if (to === 'report') navigate('/dashboard/report', { replace: true })
-    else goToCandidateDashboardAfterInterview(navigate)
+    goToCandidateDashboardAfterInterview(navigate)
   }
 
   useEffect(() => {
@@ -257,15 +256,6 @@ export function InterviewCompletePage() {
             <button
               type="button"
               className={styles.cta}
-              onClick={() => void openDashboard('report')}
-              disabled={opening || scoring || scoringFailed}
-              aria-busy={opening || undefined}
-            >
-              View report
-            </button>
-            <button
-              type="button"
-              className={styles.ctaSecondary}
               onClick={() => void openDashboard()}
               disabled={opening}
               aria-busy={opening || undefined}

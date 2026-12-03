@@ -5,7 +5,7 @@ import {
   keywordSnippet,
   proctorFlagBreakdown,
   proctorNotes,
-  relativeActive,
+  availabilityLabel,
   sourceLabel,
   type IndexedApplicant,
 } from '../../lib/applicantSearch'
@@ -74,7 +74,6 @@ export const ApplicantTuple = memo(function ApplicantTuple({
   selected,
   active,
   busy = '',
-  now,
   rankTotal = 0,
   directory = false,
   pageJobId = '',
@@ -85,8 +84,6 @@ export const ApplicantTuple = memo(function ApplicantTuple({
 }: Props) {
   const a = row.applicant
   const moreRef = useRef<HTMLDetailsElement>(null)
-  const contactVisible = Boolean(a.candidateEmail)
-  const canDownloadOriginal = directory && Boolean(a.hasResumeFile)
   const isApplication = a.recordSource === 'application' || (!a.recordSource && Boolean(a.jobId))
   const shortlisted = a.status === 'Shortlisted'
   const skillHit = (s: string) => {
@@ -98,7 +95,7 @@ export const ApplicantTuple = memo(function ApplicantTuple({
   const snippet = keywordSnippet(a.resumeText, terms)
   const summary = snippet ? '' : row.summary
   const exp = experienceLabel(row)
-  const activeLabel = relativeActive(row.lastActive, now)
+  const activeLabel = availabilityLabel(a.noticePeriod)
   const appliedLabel = a.appliedAt
     ? new Date(a.appliedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
     : ''
@@ -126,48 +123,18 @@ export const ApplicantTuple = memo(function ApplicantTuple({
     onAction(action, row)
   }
 
-  const actionButtons = (
-    <>
-      <button
-        type="button"
-        className={styles.actBtn}
-        onClick={() => act('download')}
-        disabled={(!contactVisible && !canDownloadOriginal) || busy === 'download'}
-        aria-label={`Download ${name}'s resume`}
-        title={
-          canDownloadOriginal
-            ? 'Download the original resume'
-            : contactVisible
-              ? 'Download resume'
-              : 'No resume on file'
-        }
-      >
-        <HrIcon name="download" size={14} /> <span className={styles.actLabel}>Download</span>
-      </button>
-      {isApplication ? (
-        <button
-          type="button"
-          className={styles.actBtn}
-          onClick={() => act('shortlist')}
-          disabled={busy === 'shortlist'}
-          aria-pressed={shortlisted}
-          aria-label={shortlisted ? `${name} is shortlisted` : `Shortlist ${name}`}
-        >
-          <HrIcon name="check" size={14} /> {shortlisted ? 'Shortlisted' : 'Shortlist'}
-        </button>
-      ) : null}
-      <button
-        type="button"
-        className={styles.actBtn}
-        onClick={() => act('invite')}
-        disabled={!contactVisible || busy === 'invite'}
-        aria-label={`Invite ${name} to interview`}
-        title={contactVisible ? 'Email an interview link' : 'No e-mail address on file'}
-      >
-        {busy === 'invite' ? 'Sending…' : 'Invite'}
-      </button>
-    </>
-  )
+  const actionButtons = isApplication ? (
+    <button
+      type="button"
+      className={styles.actBtn}
+      onClick={() => act('shortlist')}
+      disabled={busy === 'shortlist'}
+      aria-pressed={shortlisted}
+      aria-label={shortlisted ? `${name} is shortlisted` : `Shortlist ${name}`}
+    >
+      <HrIcon name="check" size={14} /> {shortlisted ? 'Shortlisted' : 'Shortlist'}
+    </button>
+  ) : null
 
   return (
     <article
@@ -363,20 +330,22 @@ export const ApplicantTuple = memo(function ApplicantTuple({
 
       <div className={styles.tupleFoot}>
         <span className={styles.footDates}>
-          {activeLabel ? <span title={absoluteDate(row.lastActive)}>{activeLabel}</span> : null}
+          {activeLabel ? <span>{activeLabel}</span> : null}
           {appliedLabel && a.jobTitle ? <span title={absoluteDate(a.appliedAt)}>Applied {appliedLabel}</span> : null}
         </span>
         <div className={styles.footActions}>
           <button type="button" className={styles.actBtn} onClick={() => onAction('view', row)}>
             <HrIcon name="eye" size={14} /> View profile
           </button>
-          <span className={styles.wideActions}>{actionButtons}</span>
-          <details ref={moreRef} className={styles.moreMenu}>
-            <summary className={styles.iconBtn} aria-label={`More actions for ${name}`}>
-              <span aria-hidden="true">⋯</span>
-            </summary>
-            <div className={styles.moreList}>{actionButtons}</div>
-          </details>
+          {actionButtons ? <span className={styles.wideActions}>{actionButtons}</span> : null}
+          {actionButtons ? (
+            <details ref={moreRef} className={styles.moreMenu}>
+              <summary className={styles.iconBtn} aria-label={`More actions for ${name}`}>
+                <span aria-hidden="true">⋯</span>
+              </summary>
+              <div className={styles.moreList}>{actionButtons}</div>
+            </details>
+          ) : null}
         </div>
       </div>
     </article>

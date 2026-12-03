@@ -809,10 +809,11 @@
 
 .moonshineSttPill {
   position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
+  /* Under the question progress card (Ava's tile holds the top-right corner). */
+  top: calc(var(--space-4) + 56px);
+  left: var(--space-4);
   z-index: 4;
-  max-width: calc(100% - 2 * var(--space-4));
+  max-width: min(360px, calc(100% - 2 * var(--space-4)));
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-full);
   background: var(--ds-brand-soft);
@@ -977,124 +978,31 @@
   color: var(--ds-danger-border);
 }
 
+/* Ava's call tile (InterviewerAvatar): top right, clear of the question card and the dock. */
 .pip {
   position: absolute;
+  top: var(--space-4);
   right: var(--space-4);
-  bottom: var(--space-4);
   z-index: 3;
-  width: min(240px, 34%);
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--radius-md);
-  background: var(--ds-brand-soft);
-  box-shadow: var(--shadow-lg);
-  transition: box-shadow var(--ds-duration) var(--ds-ease-out);
+  width: var(--ava-tile-w, min(240px, 30%));
 }
 
-.speakingTile {
-  box-shadow: inset 0 0 0 2px var(--ds-brand), var(--shadow-lg);
-}
-
-.avaPipInner {
-  position: relative;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  background: var(--ds-brand-soft);
-}
-
-.avaFaceLg {
-  position: relative;
-  width: 72px;
-  height: 72px;
+/* Lobby: "You'll be speaking with Ava · AI interviewer". */
+.avaIntro {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 18%;
-  border-radius: 45% 45% 50% 50%;
-  background: var(--ds-brand-border);
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }
 
-.avaEye {
-  width: 6px;
-  height: 6px;
-  margin-top: -6%;
-  border-radius: var(--radius-full);
-  background: var(--ds-text);
+.avaIntro p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--ds-text-muted, var(--ds-text));
 }
 
-.avaMouth {
-  position: absolute;
-  bottom: 22%;
-  width: 28%;
-  height: 8px;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-  background: var(--ds-brand);
-  transform-origin: center;
-}
-
-.pipLabel {
-  position: absolute;
-  left: var(--space-2);
-  bottom: var(--space-2);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-0-5) var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--ds-overlay);
-  color: #fff;
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.pipLabel em {
-  font-style: normal;
-  color: var(--ds-success-border);
-}
-
-.wave {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: var(--space-1);
-  height: 16px;
-  opacity: 0.4;
-}
-
-.pip .wave {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-}
-
-.wave span {
-  width: 3px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--ds-brand);
-}
-
-.waveOn {
-  opacity: 1;
-}
-
-/* Functional: shows that Ava is speaking or the mic is listening. */
-.waveOn span {
-  animation: wave 0.7s ease-in-out infinite;
-}
-
-@keyframes wave {
-  0%,
-  100% {
-    height: 4px;
-  }
-
-  50% {
-    height: 16px;
-  }
+.avaIntro strong {
+  color: var(--ds-text);
 }
 
 /* ---------- Control dock ---------- */
@@ -1321,7 +1229,7 @@
   }
 
   .pip {
-    width: min(160px, 40%);
+    width: min(180px, 32%);
   }
 
   .ccBox {
@@ -1380,8 +1288,17 @@
     font-size: var(--fs-body-lg);
   }
 
+  /* Phone: Ava becomes a compact circle; the progress card leaves room for her. */
   .pip {
-    width: min(120px, 36%);
+    top: var(--space-3);
+    right: var(--space-3);
+    width: auto;
+  }
+
+  .qProgress {
+    top: var(--space-3);
+    left: var(--space-3);
+    width: calc(100% - 2 * var(--space-3) - 120px);
   }
 
   .dock {

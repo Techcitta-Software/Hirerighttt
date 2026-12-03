@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { planPdfPages } from './printScorecard'
+import { planPdfPages, singlePageBox } from './printScorecard'
 
 const scorecardCssPath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -266,6 +266,16 @@ function layoutViolations(declarations: string): string[] {
   if (!isHorizontalLayout(declarations)) violations.push('does not set flex or a multi-column grid')
   return violations
 }
+
+describe('singlePageBox', () => {
+  it('keeps the whole capture on one page at A4 width', () => {
+    const box = singlePageBox(1800, 4200)
+    expect(box.pageWidth).toBeCloseTo(595.28, 2)
+    expect(box.drawWidth).toBeCloseTo(595.28 - 72, 2)
+    expect(box.pageHeight).toBeCloseTo(72 + box.drawHeight, 2)
+    expect(box.drawHeight).toBeGreaterThan(box.drawWidth)
+  })
+})
 
 describe('PDF export column layout', () => {
   it('keeps rowGridTwo and rowGridThree horizontal under [data-pdf-export]', () => {

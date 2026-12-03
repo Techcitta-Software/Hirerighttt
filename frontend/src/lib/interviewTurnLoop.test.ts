@@ -140,7 +140,9 @@ describe('what is prefetched', () => {
     expect(nextPrefetchText(questions, 1, 'Priya')).toBeNull()
     expect(nextPrefetchText(questions, 2, 'Priya')).toBe(questions[3].text)
     expect(nextPrefetchText(questions, 3, 'Priya')).toBeNull()
-    expect(questionSpokenText(questions[0], 0, 'Priya')).toBe(`Hello Priya. I am Ava. ${questions[0].text}`)
+    // The introduction uses the session interviewer's name (default persona until a session has started).
+    expect(questionSpokenText(questions[0], 0, 'Priya')).toBe(`Hello Priya. I am Ananya. ${questions[0].text}`)
+    expect(questionSpokenText(questions[0], 0, 'Priya', 'Arjun')).toBe(`Hello Priya. I am Arjun. ${questions[0].text}`)
   })
 })
 

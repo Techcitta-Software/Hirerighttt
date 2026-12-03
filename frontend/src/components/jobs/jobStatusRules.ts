@@ -9,7 +9,7 @@ export const JOB_STATUS_LABEL: Record<VendorJobStatus, string> = {
 }
 
 export type JobStatusAction = {
-  key: 'close' | 'reopen' | 'unpublish' | 'publish'
+  key: 'close' | 'reopen' | 'publish'
   to: VendorJobStatus
   label: string
   /** Confirm dialog copy. */
@@ -47,20 +47,6 @@ const REOPEN: JobStatusAction = {
   done: (t) => `“${t}” is open again and accepting applications.`,
 }
 
-const UNPUBLISH: JobStatusAction = {
-  key: 'unpublish',
-  to: 'draft',
-  label: 'Unpublish',
-  title: (t) => `Unpublish “${t}”?`,
-  body:
-    'The job is taken off the job board and its apply link stops accepting applications while you rework it. ' +
-    'Applicants and reports stay here. Publish it again when it is ready.',
-  confirmLabel: 'Unpublish',
-  busyLabel: 'Unpublishing…',
-  danger: false,
-  done: (t) => `“${t}” is unpublished. Publish it again when it is ready.`,
-}
-
 const PUBLISH: JobStatusAction = {
   key: 'publish',
   to: 'published',
@@ -77,7 +63,7 @@ const PUBLISH: JobStatusAction = {
 export function jobStatusActions(status: VendorJobStatus): JobStatusAction[] {
   switch (status) {
     case 'published':
-      return [CLOSE, UNPUBLISH]
+      return [CLOSE]
     case 'closed':
       return [REOPEN]
     case 'draft':
@@ -101,7 +87,8 @@ export function validateJobEdit(d: JobEditDraft): string {
   if (!d.title.trim()) return 'Enter a job title.'
   if (d.title.trim().length > 200) return 'The title can be at most 200 characters.'
   if (!d.roleTrack.trim()) return 'Choose a role.'
-  if (!d.experienceLevel.trim()) return 'Choose the years of experience.'
+  if (!d.experienceLevel.trim()) return 'Enter the years of experience.'
+  if (d.experienceLevel.trim().length > 80) return 'Years of experience can be at most 80 characters.'
   if (!d.location.trim()) return 'Enter a location.'
   const jd = d.jobDescription.trim().length
   if (jd < 30) return `The job description needs at least 30 characters (${jd}/30).`

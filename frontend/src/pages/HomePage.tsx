@@ -225,21 +225,11 @@ export function HomePage() {
             />
           </div>
 
-          <button
-            type="button"
-            className={styles.heroMotionControl}
-            onClick={toggleHeroMotion}
-            aria-label={motionPaused ? 'Play background motion' : 'Pause background motion'}
-            aria-pressed={motionPaused}
-          >
-            <span className={styles.heroMotionIcon} aria-hidden="true">
-              {motionPaused ? '▶' : 'Ⅱ'}
-            </span>
-            <span>{motionPaused ? 'play motion' : 'pause motion'}</span>
-          </button>
-
           <div className={`${styles.container} ${styles.heroInner}`}>
-            <p className={styles.eyebrow}>your ai career interview</p>
+            <p className={styles.heroEyebrow}>
+              <span className={styles.heroEyebrowDot} aria-hidden="true" />
+              your ai career interview
+            </p>
             <h1 id="hero-title" className={styles.heroTitle}>
               there are plenty of jobs.
               <br />
@@ -254,7 +244,7 @@ export function HomePage() {
                 start the conversation <span aria-hidden="true" className={styles.arrow}>→</span>
               </button>
               <a className={styles.heroLink} href="#report" onClick={(e) => onAnchorClick(e, 'report')}>
-                see a sample report <span aria-hidden="true">↓</span>
+                see a sample report
               </a>
             </div>
             <ul className={styles.heroFacts} aria-label="At a glance">
@@ -263,34 +253,91 @@ export function HomePage() {
               <li>a 360° career report</li>
             </ul>
           </div>
+
+          <button
+            type="button"
+            className={styles.heroMotionControl}
+            onClick={toggleHeroMotion}
+            aria-label={motionPaused ? 'Play background motion' : 'Pause background motion'}
+            aria-pressed={motionPaused}
+          >
+            <span className={styles.heroMotionIcon} aria-hidden="true">
+              {motionPaused ? '▶' : 'Ⅱ'}
+            </span>
+            <span>{motionPaused ? 'play motion' : 'pause motion'}</span>
+          </button>
         </section>
 
         {/* ======================== How it works ======================== */}
         <section className={styles.section} id="how" aria-labelledby="how-title">
-          <div className={styles.container}>
-            <div className={styles.sectionHead}>
+          <div className={`${styles.container} ${styles.split}`}>
+            <div>
               <p className={styles.eyebrow}>how it works</p>
               <h2 id="how-title" className={styles.sectionTitle}>
                 three steps. one conversation.
               </h2>
+              <ol className={styles.steps}>
+                {STEPS.map((step, i) => (
+                  <li key={step.title} className={styles.step}>
+                    <span className={styles.stepNumber} aria-hidden="true">
+                      {String(i + 1).padStart(2, '0')}
+                    </span>
+                    <div>
+                      <h3 className={styles.stepTitle}>{step.title}</h3>
+                      <p className={styles.stepText}>{step.text}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </div>
-            <ol className={styles.steps}>
-              {STEPS.map((step, i) => (
-                <li key={step.title} className={styles.step}>
-                  <span className={styles.stepNumber} aria-hidden="true">
-                    {String(i + 1).padStart(2, '0')}
+
+            <figure className={styles.chat} aria-labelledby="chat-caption">
+              <div className={styles.chatHead} aria-hidden="true">
+                <span className={styles.chatAvatar}>a</span>
+                <span className={styles.chatWho}>
+                  <strong>ava</strong>
+                  <span>ai interviewer</span>
+                </span>
+                <span className={styles.chatStatus}>
+                  <span className={styles.wave}>
+                    <i />
+                    <i />
+                    <i />
+                    <i />
                   </span>
-                  <h3 className={styles.stepTitle}>{step.title}</h3>
-                  <p className={styles.stepText}>{step.text}</p>
-                </li>
-              ))}
-            </ol>
+                  listening
+                </span>
+              </div>
+              <div className={styles.chatBody} aria-hidden="true">
+                <p className={styles.bubbleAva}>
+                  you mentioned a student project you led. which part of it did you enjoy most?
+                </p>
+                <p className={styles.bubbleYou}>
+                  honestly, getting everyone to agree on a plan, then seeing it work.
+                </p>
+                <p className={styles.bubbleAva}>
+                  that sounds like coordination. tell me about a time a plan didn&apos;t go as expected.
+                </p>
+              </div>
+              <div className={styles.chatFoot} aria-hidden="true">
+                <span className={styles.chatMic}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                  </svg>
+                </span>
+                <span className={styles.chatInput}>or type your answer…</span>
+              </div>
+              <figcaption id="chat-caption" className={styles.caption}>
+                illustration of an interview. your questions follow your background and answers.
+              </figcaption>
+            </figure>
           </div>
         </section>
 
         {/* ========================= What you get ======================== */}
         <section className={`${styles.section} ${styles.sectionTinted}`} id="report" aria-labelledby="report-title">
-          <div className={`${styles.container} ${styles.reportGrid}`}>
+          <div className={`${styles.container} ${styles.split} ${styles.splitReverse}`}>
             <div className={styles.reportCopy}>
               <p className={styles.eyebrow}>what you get</p>
               <h2 id="report-title" className={styles.sectionTitle}>
@@ -337,10 +384,10 @@ export function HomePage() {
                   {SAMPLE_AREAS.map((a) => (
                     <li key={a.label}>
                       <span className={styles.sampleBarLabel}>{a.label}</span>
+                      <span className={styles.sampleValue}>{a.value}</span>
                       <span className={styles.sampleTrack} aria-hidden="true">
                         <span className={styles.sampleFill} style={{ width: `${a.value}%` }} />
                       </span>
-                      <span className={styles.sampleValue}>{a.value}</span>
                     </li>
                   ))}
                 </ul>
@@ -358,7 +405,7 @@ export function HomePage() {
                 </ul>
               </div>
 
-              <div className={styles.samplePair}>
+              <div className={`${styles.sampleBlock} ${styles.samplePair}`}>
                 <div>
                   <p className={styles.sampleLabel}>strength</p>
                   <p className={styles.sampleNote}>explains ideas simply</p>
@@ -369,7 +416,7 @@ export function HomePage() {
                 </div>
               </div>
 
-              <figcaption id="sample-caption" className={styles.sampleCaption}>
+              <figcaption id="sample-caption" className={styles.caption}>
                 illustrative sample. not a real person&apos;s results.
               </figcaption>
             </figure>
@@ -380,7 +427,7 @@ export function HomePage() {
         <section className={styles.closing} aria-labelledby="closing-title">
           <div className={`${styles.container} ${styles.closingInner}`}>
             <h2 id="closing-title" className={styles.closingTitle}>
-              fifteen minutes.<br /> a clearer next step.
+              fifteen minutes. <span className={styles.closingSoft}>a clearer next step.</span>
             </h2>
             <p className={styles.closingText}>no long forms. just a conversation about what you&apos;ve done and what you want next.</p>
             <button type="button" className={`${styles.button} ${styles.buttonLight}`} onClick={openConversationPreview}>
@@ -409,7 +456,9 @@ export function HomePage() {
             ref={dialogRef}
           >
             <button type="button" className={styles.dialogClose} aria-label="Close dialog" onClick={closeDialog}>
-              ×
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
             </button>
 
             {!demo ? (
@@ -422,7 +471,8 @@ export function HomePage() {
                 <div className={styles.demoOptions}>
                   {(Object.keys(DEMO_ANSWERS) as DemoChoice[]).map((id) => (
                     <button key={id} type="button" className={styles.demoOption} onClick={() => setDemoChoice(id)}>
-                      {DEMO_ANSWERS[id].label}
+                      <span>{DEMO_ANSWERS[id].label}</span>
+                      <span aria-hidden="true" className={styles.arrow}>→</span>
                     </button>
                   ))}
                 </div>
@@ -434,8 +484,11 @@ export function HomePage() {
                   {demo.lead}
                 </h3>
                 <div className={styles.demoOutput}>
-                  <strong>ava asks</strong>
-                  {demo.follow}
+                  <span className={styles.chatAvatar} aria-hidden="true">a</span>
+                  <div>
+                    <strong>ava asks</strong>
+                    <span>{demo.follow}</span>
+                  </div>
                 </div>
                 <p>
                   in the real interview, ava keeps asking follow-ups based on your answers, then prepares your career

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  relativeActive,
+  availabilityLabel,
   resumeCertifications,
   resumeEducationEntries,
   resumeExperienceEntries,
@@ -90,7 +90,7 @@ function Section({ id, title, aside, children }: { id: string; title: string; as
  * languages). Everything comes from the application, the interview and the resume; nothing is guessed, and a section
  * with nothing to show is left out.
  */
-export function ProfileDetails({ row, terms, contactVisible, rank = null, directory = false, now, onOpenReport }: Props) {
+export function ProfileDetails({ row, terms, contactVisible, rank = null, directory = false, onOpenReport }: Props) {
   const a = row.applicant
   const text = a.resumeText
   const roles = useMemo(() => resumeExperienceEntries(text), [text])
@@ -119,10 +119,10 @@ export function ProfileDetails({ row, terms, contactVisible, rank = null, direct
         .filter(Boolean),
     ),
   )
-  const active = relativeActive(row.lastActive, now)
+  const active = availabilityLabel(a.noticePeriod)
   const applied = jobTitles.length ? shortDate(a.appliedAt) : ''
   const meta = [
-    active ? { icon: 'clock' as const, text: active, title: shortDate(row.lastActive) } : null,
+    active ? { icon: 'clock' as const, text: active, title: 'Notice period' } : null,
     applied ? { icon: 'calendar' as const, text: `Applied ${applied}`, title: '' } : null,
     // "Applied to your job" says nothing the "Applied to" chips below do not; other sources say how they got here.
     jobTitles.length ? null : { icon: 'user' as const, text: sourceLabel(a.recordSource), title: 'How they reached you' },

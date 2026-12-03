@@ -13,6 +13,7 @@ def test_database_url_is_built_from_parts_with_the_password_escaped(monkeypatch)
     monkeypatch.setenv("DB_HOST", "hireright-staging.cluster-abc.ap-south-1.rds.amazonaws.com")
     monkeypatch.setenv("DB_PASSWORD", "p@ss/w:rd")
     monkeypatch.setenv("DB_USER", "hireright")
+    monkeypatch.delenv("DB_NAME", raising=False)
     url = node_config._database_url_from_parts()
     assert url == (
         "postgresql://hireright:p%40ss%2Fw%3Ard@hireright-staging.cluster-abc.ap-south-1.rds.amazonaws.com:5432/"
@@ -43,6 +44,26 @@ def test_aurora_connection_uses_dns_name_and_verifies_the_certificate(monkeypatc
     assert info["sslrootcert"] == str(bundle)
     assert info["password"] == "secret"
     assert called == []  # no DNS-over-HTTPS workaround inside the VPC
+
+
+def test_rds_connection_verifies_against_the_amazon_ca(monkeypatch):
+    from psycopg.conninfo import conninfo_to_dict
+
+    from app.data.db import _RDS_CA_BUNDLE
+    from app.db import resolve_pg_host as pg_host
+    from app.db import store
+
+    monkeypatch.delenv("PG_DIRECT_DNS", raising=False)
+    monkeypatch.delenv("PG_SSL_ROOT_CERT", raising=False)
+    monkeypatch.setattr(pg_host, "resolve_pg_host", lambda h: ("16.112.248.235", h))
+    info = conninfo_to_dict(
+        store._pool_conninfo(
+            "postgresql://hireright:secret@database-1.xxxx.ap-south-2.rds.amazonaws.com:5432/hireright?sslmode=require"
+        )
+    )
+    assert info["host"] == "database-1.xxxx.ap-south-2.rds.amazonaws.com"
+    assert info["sslmode"] == "verify-full"
+    assert info["sslrootcert"] == str(_RDS_CA_BUNDLE)
 
 
 def test_local_neon_connection_is_unchanged(monkeypatch):

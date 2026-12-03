@@ -26,7 +26,7 @@ export function JobStatusBadge({ status, inline = false }: { status: string | un
 type Notice = (text: string, tone?: 'success' | 'error') => void
 
 /**
- * Edit + status buttons for one job (Close job / Reopen / Unpublish / Publish), each status change behind a
+ * Edit + status buttons for one job (Close job / Reopen / Publish), each status change behind a
  * confirm dialog with a busy state. `onChanged` gets the job as the API saved it.
  */
 export function JobLifecycleActions({

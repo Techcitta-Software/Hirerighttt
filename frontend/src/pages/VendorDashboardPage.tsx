@@ -160,27 +160,16 @@ export function VendorDashboardPage() {
             </p>
           )}
 
-          <section className={`${shell.panel} ${styles.section}`} aria-labelledby="vd-attention" aria-busy={loading}>
-            <div className={shell.panelHeader}>
-              <div>
-                <h2 id="vd-attention" className={shell.panelTitle}>
-                  Needs your attention
-                </h2>
-                <p className={shell.panelSub}>Things that are waiting on you.</p>
+          {attention.length > 0 && (
+            <section className={`${shell.panel} ${styles.section}`} aria-labelledby="vd-attention">
+              <div className={shell.panelHeader}>
+                <div>
+                  <h2 id="vd-attention" className={shell.panelTitle}>
+                    Needs your attention
+                  </h2>
+                  <p className={shell.panelSub}>Things that are waiting on you.</p>
+                </div>
               </div>
-            </div>
-            {attention.length === 0 ? (
-              loading ? (
-                <LoadingRows label="Loading what needs your attention…" rows={3} />
-              ) : (
-                <p className={styles.allClear}>
-                  <span className={styles.allClearIcon} aria-hidden="true">
-                    <HrIcon name="check" size={14} />
-                  </span>
-                  Nothing is waiting on you.
-                </p>
-              )
-            ) : (
               <ul className={styles.attention}>
                 {attention.map((a) => (
                   <li key={a.text}>
@@ -199,8 +188,8 @@ export function VendorDashboardPage() {
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          )}
 
           <section className={`${styles.tiles} ${styles.section}`} aria-label="Key numbers">
             {tiles.map((t) => (

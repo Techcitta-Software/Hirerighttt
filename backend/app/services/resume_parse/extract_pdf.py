@@ -116,7 +116,47 @@ def _join(words: list[_Word]) -> str:
 
 
 def _gutter(rows: list[tuple[float, list[_Word]]]) -> float | None:
-    """x of the column gutter shared by at least GUTTER_VOTES rows, else None (single column)."""
+    """x of the column split, else None (single column).
+
+    A real column gutter is a vertical empty band with text on both sides (the sidebar gap). A gap that only
+    some rows share, such as a date sitting left of a job title, is not a column: splitting there glues the
+    date onto the sidebar line ("across India Mar 2026") and leaves the title ("AI Associate Engineer") behind.
+    """
+    words = [w for _, ws in rows for w in ws]
+    if len(words) < 8:
+        return None
+    right_edge = max(w.x1 for w in words)
+    bins = [0] * (int(right_edge) + 2)
+    for w in words:
+        start = max(0, int(w.x0))
+        end = min(len(bins) - 1, int(w.x1))
+        for i in range(start, end + 1):
+            bins[i] += 1
+    bands: list[tuple[int, int]] = []
+    run: int | None = None
+    for i, count in enumerate(bins):
+        empty = count <= 1
+        if empty and run is None:
+            run = i
+        elif not empty and run is not None:
+            if i - run >= COLUMN_GAP and run > 8:
+                bands.append((run, i))
+            run = None
+    best: tuple[int, int] | None = None
+    for start, end in bands:
+        left_n = sum(1 for w in words if w.x1 <= start)
+        right_n = sum(1 for w in words if w.x0 >= end)
+        if left_n < 6 or right_n < 6:
+            continue
+        if best is None or (end - start) > (best[1] - best[0]):
+            best = (start, end)
+    if best is not None:
+        return float(best[1])
+    return _gutter_by_row_gaps(rows)
+
+
+def _gutter_by_row_gaps(rows: list[tuple[float, list[_Word]]]) -> float | None:
+    """Fallback when no empty band exists: the gap x shared by at least GUTTER_VOTES rows."""
     votes: dict[int, int] = {}
     for _, ws in rows:
         ws = sorted(ws, key=lambda w: w.x0)

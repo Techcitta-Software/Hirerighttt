@@ -129,8 +129,10 @@ def test_candidate_withdraw_is_visible_to_the_employer() -> None:
     assert withdrawn is app
     assert app["status"] == "withdrawn"
     assert app["data"]["withdrawnAt"]
+    db.setdefault("profiles", {})["cand@example.com"] = {"noticePeriod": "Immediate"}
     row = _record_from_application(app, db)
     assert row["status"] == "Withdrawn"
+    assert row["noticePeriod"] == "Immediate"
     assert row["resumeText"]
     listed = list_job_applications(db, "org-1", job["id"])
     assert listed[0]["status"] == "withdrawn"

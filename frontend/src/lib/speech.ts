@@ -10,10 +10,17 @@ import {
   isNeuralSpeechReady,
   prefetchNeuralSpeech,
   restoreNeuralSpeech,
+  setNeuralVoiceSession,
   speakNeural,
   unlockNeuralAudio,
   type NeuralVoicePath,
 } from './neuralVoice'
+import {
+  activeInterviewerOrDefault,
+  setActiveInterviewer,
+  type InterviewerGender,
+  type InterviewerPersona,
+} from './interviewerPersona'
 
 export function isSpeechRecognitionSupported(): boolean {
   if (typeof window === 'undefined') return false
@@ -50,19 +57,50 @@ export function voiceScore(v: Pick<SpeechSynthesisVoice, 'lang' | 'name' | 'loca
     if (name.includes(bad)) score -= 80
   }
   // Voices known for robotic or novelty output.
-  if (/espeak|zira|david|mark|hazel desktop|novelty|bad news|bubbles|cellos|trinoids|whisper|zarvox/.test(name)) score -= 60
+  if (/espeak|zira|david|mark\b|hazel desktop|novelty|bad news|bubbles|cellos|trinoids|whisper|zarvox/.test(name)) score -= 60
   if (v.localService) score += 4
   return score
 }
 
-function pickVoice(): SpeechSynthesisVoice | null {
-  if (!isSpeechSynthesisSupported()) return null
-  const voices = window.speechSynthesis.getVoices()
-  if (!voices.length) return null
+type VoiceLike = Pick<SpeechSynthesisVoice, 'lang' | 'name' | 'localService'>
 
+const MALE_VOICE_NAMES =
+  /\b(ravi|prabhat|hemant|rishi|madhur|kunal|aarav|david|mark|guy|ryan|george|james|daniel|alex|fred|tom|aaron|arthur|oliver|thomas|eric|christopher|roger|brian|liam|william|andrew|tony|jason|steffan|reed|rocko|grandpa)\b/
+const FEMALE_VOICE_NAMES =
+  /\b(heera|neerja|veena|kalpana|lekha|aditi|raveena|swara|zira|aria|jenny|emma|ava|samantha|karen|moira|tessa|fiona|susan|hazel|libby|sonia|natasha|michelle|sara|serena|victoria|allison|catherine|nancy|jane|amber|ashley|cora|elizabeth|monica|kate|shelley|sandy|flo|grandma)\b/
+
+/**
+ * A device voice's gender from its name (browsers do not expose it). Microsoft Ravi / Prabhat are male, Heera /
+ * Neerja female; Google's unlabelled English voices (US, India) are female. null = unknown.
+ */
+export function voiceGender(v: Pick<SpeechSynthesisVoice, 'name'>): InterviewerGender | null {
+  const name = (v.name || '').toLowerCase()
+  if (/\bfemale\b/.test(name)) return 'female'
+  if (/\bmale\b/.test(name)) return 'male'
+  if (MALE_VOICE_NAMES.test(name)) return 'male'
+  if (FEMALE_VOICE_NAMES.test(name)) return 'female'
+  if (/\bgoogle\b/.test(name)) return 'female'
+  return null
+}
+
+const langOf = (v: VoiceLike) => (v.lang || '').toLowerCase().replace('_', '-')
+
+/**
+ * The device voice for an interviewer of `gender`: an Indian English voice of that gender, then any English voice of
+ * that gender, then the best voice by the usual quality ranking (voiceScore). Within a tier the ranking decides.
+ */
+export function pickVoiceFor<V extends VoiceLike>(voices: readonly V[], gender?: InterviewerGender | null): V | null {
+  if (!voices.length) return null
+  const best = (list: V[]) => [...list].sort((a, b) => voiceScore(b) - voiceScore(a))[0]
+  if (gender) {
+    const same = voices.filter((v) => langOf(v).startsWith('en') && voiceGender(v) === gender)
+    const indian = same.filter((v) => langOf(v) === 'en-in')
+    if (indian.length) return best(indian)
+    if (same.length) return best(same)
+  }
   const ranked = [...voices].sort((a, b) => voiceScore(b) - voiceScore(a))
-  const best = ranked[0]
-  if (best && voiceScore(best) > 0) return best
+  const top = ranked[0]
+  if (top && voiceScore(top) > 0) return top
 
   return (
     voices.find((v) => v.lang.toLowerCase().startsWith('en-in')) ??
@@ -71,6 +109,20 @@ function pickVoice(): SpeechSynthesisVoice | null {
     voices[0] ??
     null
   )
+}
+
+function pickVoice(): SpeechSynthesisVoice | null {
+  if (!isSpeechSynthesisSupported()) return null
+  return pickVoiceFor(window.speechSynthesis.getVoices(), activeInterviewerOrDefault().gender)
+}
+
+/**
+ * The interview session has started (or resumed): its interviewer persona is shown on screen, the server speaks
+ * with that persona's voice for this session, and the device-voice fallback prefers the same gender.
+ */
+export function applyInterviewerSession(sessionId: string | null, persona: InterviewerPersona | null): void {
+  setActiveInterviewer(persona)
+  setNeuralVoiceSession(sessionId)
 }
 
 let speakGeneration = 0
@@ -128,7 +180,7 @@ export function speakTextInstant(text: string, options?: SpeakOptions): void {
   speakWithDeviceVoice(prepared, options)
 }
 
-/** Download what Ava will say next (same text normalisation as speakText, so the cache key matches). */
+/** Download what the interviewer will say next (same text normalisation as speakText, so the cache key matches). */
 export function prefetchSpeech(text: string, options: { pinned?: boolean } = {}): void {
   const prepared = prepareTextForInterviewSpeech(text)
   if (prepared) prefetchNeuralSpeech(prepared, options)
@@ -161,7 +213,7 @@ export function unlockSpeechAudio(): void {
   unlockNeuralAudio()
 }
 
-/** Barge-in: lower Ava's neural voice now (a device voice cannot be ducked; it is stopped instead). */
+/** Barge-in: lower the interviewer's neural voice now (a device voice cannot be ducked; it is stopped instead). */
 export function duckSpeech(): void {
   duckNeuralSpeech()
 }
@@ -185,7 +237,7 @@ export function estimatedSpeechMs(text: string, rate = 1): number {
 
 /**
  * Speaks with the device voice. A device without voices (locked-down PCs, headless browsers) may never fire
- * onstart / onend, which used to leave the room stuck on "Ava is speaking" with no answer window. A watchdog ends
+ * onstart / onend, which used to leave the room stuck on "<name> is speaking" with no answer window. A watchdog ends
  * the speech after the estimated duration plus a margin (or sooner if it never starts), so onEnd always fires once.
  */
 function speakWithDeviceVoice(prepared: string, options?: SpeakOptions): void {
@@ -338,7 +390,7 @@ function isContiguousWordSlice(needle: string[], haystack: string[]): boolean {
 export type SpokenSegmentGate = 'echo' | 'noise' | 'clear'
 
 /**
- * While Ava is speaking, compare a transcript segment to the exact line passed to speakText.
+ * While the interviewer is speaking, compare a transcript segment to the exact line passed to speakText.
  * Echo: either content-word sequence is a contiguous slice of the other.
  * Noise: empty, filler-only, or fewer than 2 content words.
  * Clear: 2+ content words and not an echo.
@@ -356,7 +408,7 @@ export function classifySpokenSegment(segment: string, spokenLine: string): Spok
   return 'clear'
 }
 
-/** Final result strong enough to interrupt Ava (ignore fan hum / one-word noise). */
+/** Final result strong enough to interrupt the interviewer (ignore fan hum / one-word noise). */
 export function shouldBargeInOnFinal(result: SpeechRecognitionResult): boolean {
   if (!result.isFinal) return false
   const text = (result[0]?.transcript || '').trim()

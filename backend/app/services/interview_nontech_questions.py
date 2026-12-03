@@ -35,6 +35,7 @@ from app.services.interview_role_family import (
     pick_item,
     seed_index,
 )
+from app.services.interviewer_persona import interviewer_name
 
 MAX_WORDS = 45
 GENERIC_RE = re.compile(
@@ -151,7 +152,7 @@ def _opening(anchors: dict[str, str], family: str, fresher: bool) -> dict[str, A
         where = f"at {place}{as_title}" + (" (an internship or part-time role)" if fresher else "")
         purpose = (
             f"Opening ({label} role). Ask what they personally owned {where} and what changed because of their work. "
-            f'Ava has already greeted them, so do not say hello again. The question must contain "{place}".'
+            f'The interviewer has already greeted them, so do not say hello again. The question must contain "{place}".'
         )
         return _pack(kind=KIND_OPENING, angle="opening", family=family, purpose=purpose, anchor=place, topic=place,
                      fallbacks=fallbacks, extra_look=[f"employer:{place}"])
@@ -159,14 +160,14 @@ def _opening(anchors: dict[str, str], family: str, fresher: bool) -> dict[str, A
         fallbacks = [f.format(activity=activity) for f in OPENING_ACTIVITY_FRAMES]
         purpose = (
             f"Opening ({label} role, early career). Ask what they personally took charge of in this college, campus or "
-            f"part-time activity from the resume: {activity}. Do not invent a company. Ava has already greeted them. "
+            f"part-time activity from the resume: {activity}. Do not invent a company. The interviewer has already greeted them. "
             f'The question must contain "{activity}".'
         )
         return _pack(kind=KIND_OPENING, angle="opening", family=family, purpose=purpose, anchor=activity, topic=activity,
                      fallbacks=fallbacks)
     purpose = (
         f"Opening ({label} role). Ask about one piece of work on the resume that was fully their own and how it turned "
-        "out. Do not invent a company or employer. Ava has already greeted them."
+        "out. Do not invent a company or employer. The interviewer has already greeted them."
     )
     return _pack(kind=KIND_OPENING, angle="opening", family=family, purpose=purpose, anchor="", topic="Experience",
                  fallbacks=list(OPENING_BARE_FRAMES))
@@ -476,7 +477,7 @@ def rules(level: str, fresher: bool, family: str = "") -> str:
 
 
 def system_prompt(*, turn: int, total: int, role: str, level: str, fresher: bool, purpose: str, family: str = "") -> str:
-    return f"""You are Ava, a professional interviewer. Generate exactly ONE interview question as JSON only.
+    return f"""You are {interviewer_name()}, a professional interviewer. Generate exactly ONE interview question as JSON only.
 Turn {turn} of {total}. Role: {role}. Experience: {level}.
 Purpose for this turn: {purpose}
 {rules(level, fresher, family)}
@@ -484,7 +485,7 @@ Return ONLY: {{"question":{{"text":"...","keywords":["..."],"hint":"...","topic"
 
 
 def batch_system_prompt(*, total: int, role: str, level: str, fresher: bool, skip: str, family: str = "") -> str:
-    return f"""You are Ava, a professional interviewer. Generate the interview questions for this non-technical candidate in ONE JSON response.
+    return f"""You are {interviewer_name()}, a professional interviewer. Generate the interview questions for this non-technical candidate in ONE JSON response.
 Total turns in session: {total}. Role: {role}. Experience: {level}.
 {rules(level, fresher, family)}
 - Generate exactly one question per turnNumber in the user payload "turns" list and follow that turn's "purpose" exactly.

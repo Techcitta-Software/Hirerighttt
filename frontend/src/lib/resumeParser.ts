@@ -157,7 +157,52 @@ const COLUMN_GAP_PT = 24 // a gap this wide inside one line is a gutter between 
  * the votes are cast on the START of the right-hand fragment. A one-off wide gap (a right-aligned date) lands on a
  * different x each time and never wins. Real content is required on both sides.
  */
+const DATE_ONLY = /^[\s\d\-–—/.,()[\]]*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|present|current|till\s+date|to\s+date|\d{4}|\d{1,2}\/\d{4})(?:[\s\d\-–—/.,()[\]]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|present|current|till\s+date|to\s+date)*$/i
+
+/**
+ * The right edge of the widest vertical gap with text on both sides.
+ * A date sitting just left of a job title does not open a gap this wide, so it stays with the title.
+ * A column of right-aligned dates is rejected: that gap is alignment, not a sidebar.
+ */
+function findEmptyBandBoundary(rows: { y: number; parts: PdfPart[] }[]): number | null {
+  const parts = rows.flatMap((row) => row.parts).filter((part) => part.str.trim() && part.w > 0)
+  if (parts.length < 8) return null
+  const rightEdge = Math.max(...parts.map((part) => part.x + part.w))
+  const bins = new Array(Math.ceil(rightEdge) + 2).fill(0)
+  for (const part of parts) {
+    const start = Math.max(0, Math.floor(part.x))
+    const end = Math.min(bins.length - 1, Math.floor(part.x + part.w))
+    for (let i = start; i <= end; i += 1) bins[i] += 1
+  }
+  const bands: { start: number; end: number }[] = []
+  let run: number | null = null
+  for (let i = 0; i < bins.length; i += 1) {
+    const empty = bins[i] <= 1
+    if (empty && run === null) run = i
+    else if (!empty && run !== null) {
+      const gapStart = run
+      if (i - gapStart >= COLUMN_GAP_PT && gapStart > 8) {
+        const leftN = parts.filter((part) => part.x + part.w <= gapStart).length
+        const rightN = parts.filter((part) => part.x >= i).length
+        if (leftN >= 6 && rightN >= 6) bands.push({ start: run, end: i })
+      }
+      run = null
+    }
+  }
+  bands.sort((a, b) => b.end - b.start - (a.end - a.start))
+  for (const band of bands) {
+    const rightLines = rows
+      .map((row) => [...row.parts].filter((part) => part.x >= band.end).sort((a, b) => a.x - b.x)[0]?.str.trim() || '')
+      .filter(Boolean)
+    const dateLike = rightLines.filter((line) => DATE_ONLY.test(line)).length
+    if (rightLines.length >= 4 && dateLike < rightLines.length * 0.6) return band.end
+  }
+  return null
+}
+
 function findColumnBoundary(rows: { y: number; parts: PdfPart[] }[]): number | null {
+  const band = findEmptyBandBoundary(rows)
+  if (band !== null) return band
   const BUCKET = 12
   const votes = new Map<number, { x: number; str: string }[]>()
   let multiPartRows = 0
@@ -185,7 +230,6 @@ function findColumnBoundary(rows: { y: number; parts: PdfPart[] }[]): number | n
   }
   if (bestStarts.length < 4 || bestStarts.length < multiPartRows * 0.5) return null
   // A column of right-aligned dates ("Jan 2021 - Present") is not a second column: the right side must be real text.
-  const DATE_ONLY = /^[\s\d\-–—/.,()[\]]*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|present|current|till\s+date|to\s+date|\d{4}|\d{1,2}\/\d{4})(?:[\s\d\-–—/.,()[\]]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|present|current|till\s+date|to\s+date)*$/i
   const dateLike = bestStarts.filter((s) => DATE_ONLY.test(s.str.trim())).length
   if (dateLike >= bestStarts.length * 0.6) return null
   const boundary = Math.min(...bestStarts.map((s) => s.x)) - 6
@@ -727,6 +771,16 @@ const COUNTRY_TAIL = new RegExp(
 const TITLE_WORD = /^(?:engineer|developer|manager|designer|scientist|analyst|architect|consultant|specialist|lead|executive|administrator|associate|intern|officer|programmer|tester)$/i
 
 /** "AI Associate Engineer Hyderabad, India |" -> "AI Associate Engineer" (removes only the city and country). */
+/** A location or "open to relocation" line is not a job title. */
+function isRelocationRole(value: string): boolean {
+  const v = value.replace(/\s+/g, ' ').trim()
+  if (!v) return false
+  if (/\b(?:open\s+to\s+(?:relocat|work)|relocat\w*|willing\s+to\s+relocat)\b/i.test(v)) return true
+  if (/^(?:across\s+)?(?:india|usa|uk|uae|remote)$/i.test(v)) return true
+  if (/^[A-Za-z .'-]+,\s*(?:India|USA|UK|UAE|United States|United Kingdom)$/i.test(v) && !TITLE_LINE.test(v)) return true
+  return false
+}
+
 function cleanJobTitle(title: string): string {
   const withoutLocation = title.replace(COUNTRY_TAIL, (_whole, first: string, second?: string) => {
     // "Engineer Hyderabad, India": the first word is part of the title, only the city goes.
@@ -849,8 +903,8 @@ function tidyFragment(value: string): string {
   return value
     .replace(/\(\s*\)/g, '')
     .replace(/\bduration\s*[:-]?/gi, '')
-    .replace(/[\s,;|\-–—:]+$/g, '')
-    .replace(/^[\s,;|\-–—:]+/g, '')
+    .replace(/[\s,;|\-–—:·•]+$/g, '')
+    .replace(/^[\s,;|\-–—:·•]+/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim()
 }
@@ -874,6 +928,7 @@ function parseJobBlock(block: JobBlock, datePattern: RegExp): WorkExperience | n
   }
   const strip = (text: string) =>
     tidyFragment(text.replace(datePattern, ' ').replace(CURRENT_WORDS, ' ').replace(durationRe, ' '))
+  let sawPresent = CURRENT_WORDS.test(block.header)
   let durationMonths: number | undefined
   if (!dateStr) {
     const m = block.header.match(durationRe)
@@ -939,6 +994,7 @@ function parseJobBlock(block: JobBlock, datePattern: RegExp): WorkExperience | n
     for (let i = 0; i < Math.min(2, lines.length); i += 1) {
       const cand = strip(lines[i])
       if (usable(lines[i]) && cand && cand.length >= 2 && cand.length <= 70 && !(looksLikeRole(cand) && !isCompanyLike(cand))) {
+        if (CURRENT_WORDS.test(lines[i])) sawPresent = true
         company = tidyFragment(stripPlaceTail(cand))
         lines.splice(i, 1)
         break
@@ -948,6 +1004,8 @@ function parseJobBlock(block: JobBlock, datePattern: RegExp): WorkExperience | n
   if (dateFromLine >= 0 && lines[dateFromLine] && !strip(lines[dateFromLine])) lines.splice(dateFromLine, 1)
 
   company = company
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .replace(/[·•]+\s*$/g, '')
     .replace(new RegExp(`\\s+(?:${COUNTRY_NAMES})\\s*$`, 'i'), '')
     .replace(/\s{2,}/g, ' ')
     .trim()
@@ -969,7 +1027,7 @@ function parseJobBlock(block: JobBlock, datePattern: RegExp): WorkExperience | n
     .join('\n')
 
   const currentSource = dateStr || (durationMonths ? '' : block.header)
-  const isCurrent = CURRENT_WORDS.test(currentSource) && !/^\s*(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}\s*$/.test(dateStr)
+  const isCurrent = (CURRENT_WORDS.test(currentSource) || sawPresent) && !/^\s*(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}\s*$/.test(dateStr)
   const [startDate, endDate] = splitDateRange(dateStr)
   const titleForType = role || block.header
   const job: WorkExperience = {
@@ -1568,10 +1626,14 @@ export function parseResumeText(raw: string): ResumeExtract {
   // The role is the latest job title exactly as written; with no job, the headline under the name if it is a title.
   const headline = lines.slice(1, 3).find((l) => l.length <= 90 && !/[@\d]/.test(l) && TITLE_LINE.test(l) && !isCompanyLike(l) && !/^(?:summary|objective|profile)/i.test(l))
   const latestAny = latestJob(workExperiences)
+  const acceptRole = (value: string) => {
+    const cleaned = cleanJobTitle(value)
+    return cleaned && !isRelocationRole(cleaned) ? cleaned : ''
+  }
   const currentRole =
-    (latestReal?.jobTitle ? cleanJobTitle(latestReal.jobTitle) : '') ||
-    (headline ? cleanJobTitle(headline.split(/\s*[|•·]\s*/)[0]) : '') ||
-    (latestAny?.jobTitle ? cleanJobTitle(latestAny.jobTitle) : '')
+    (latestReal?.jobTitle ? acceptRole(latestReal.jobTitle) : '') ||
+    (headline ? acceptRole(headline.split(/\s*[|•·]\s*/)[0]) : '') ||
+    (latestAny?.jobTitle ? acceptRole(latestAny.jobTitle) : '')
   const contactBlock = sectionBody(joined, ['contact details', 'contact information', 'contact', 'personal details'], [
     ...DEFAULT_SECTION_STOPS.filter((x) => x !== 'contact'),
     'tools',
@@ -1814,7 +1876,8 @@ export function formatAiExtract(parsed: Record<string, unknown>, rawText: string
 
   const rawRole = String(parsed.currentRole || '').trim()
   // The role is a title that is written on the resume; a model's re-worded title is ignored.
-  extract.currentRole = rawRole && onResume(rawRole) ? rawRole : undefined
+  // "India · Open to relocation" is the location line, never the job.
+  extract.currentRole = rawRole && onResume(rawRole) && !isRelocationRole(rawRole) ? rawRole : undefined
 
   // Never trust a model's guess at total experience: it is worked out from the jobs actually on the page.
   const experienceInfo = computeExperience(experiences, rawText, pickExperienceSectionBody(rawText))
@@ -1887,6 +1950,8 @@ function contactFromRulesExtract(parsed: Record<string, unknown>, rawText: strin
   if (phone) extract.phone = phone
   const location = fieldText(parsed.currentLocation || parsed.location)
   if (location) extract.currentLocation = location
+  const role = fieldText(parsed.currentRole)
+  if (role && !isRelocationRole(role) && TITLE_LINE.test(role)) extract.currentRole = role
   return extract
 }
 
@@ -1897,6 +1962,8 @@ function mergeRulesContact(regexFallback: ResumeExtract, rules: ResumeExtract, t
   if (rules.email) merged.email = rules.email
   if (rules.phone) merged.phone = rules.phone
   if (rules.currentLocation) merged.currentLocation = rules.currentLocation
+  const localRole = String(merged.currentRole || '').trim()
+  if (rules.currentRole && (!localRole || isRelocationRole(localRole))) merged.currentRole = rules.currentRole
   if (rules.fileHash) merged.fileHash = rules.fileHash
   merged.resumeText = clip(text || regexFallback.resumeText || '', 12000)
   delete merged.parseSource
@@ -2130,7 +2197,11 @@ export function mergeAiWithRegex(text: string, aiExtract: ResumeExtract, regexFa
   else delete merged.fullName
 
   for (const key of ['currentRole', 'currentLocation'] as const) {
-    const value = has(aiExtract[key]) ? aiExtract[key] : regexFallback[key]
+    const aiValue = has(aiExtract[key]) ? String(aiExtract[key]) : ''
+    const localValue = has(regexFallback[key]) ? String(regexFallback[key]) : ''
+    const aiOk = key !== 'currentRole' || !isRelocationRole(aiValue)
+    const localOk = key !== 'currentRole' || !isRelocationRole(localValue)
+    const value = (aiOk && aiValue) || (localOk && localValue) || ''
     if (has(value)) merged[key] = value
     else delete merged[key]
   }
@@ -2154,25 +2225,38 @@ export function mergeAiWithRegex(text: string, aiExtract: ResumeExtract, regexFa
 }
 
 export async function parseResumeFile(file: File, opts: { background?: boolean } = {}): Promise<ResumeExtract> {
-  const text = await extractResumeText(file)
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+  const sendFile =
+    isPdf || file.name.toLowerCase().endsWith('.docx') || file.name.toLowerCase().endsWith('.doc')
+  // The server re-reads a PDF in column order. The browser text is still sent so a short read is not dropped.
+  const textPromise = extractResumeText(file).catch(() => '')
+  const aiPromise = (async () => {
+    const localText = await textPromise
+    return parseResumeWithAI(localText, { ...opts, file: sendFile ? file : undefined })
+  })()
+
+  let text = ''
+  let aiExtract: ResumeExtract | null = null
+  try {
+    ;[text, aiExtract] = await Promise.all([
+      textPromise,
+      Promise.race([
+        aiPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), RESUME_AI_PARSE_MS)),
+      ]),
+    ])
+  } catch (err) {
+    console.warn('[ResumeParser] AI parsing fallback to local regex:', err)
+    text = await textPromise
+  }
+
   // A scanned or compressed PDF often has little or no pdf.js text. The server still needs the bytes.
-  if (!text.trim() && !isPdf) {
+  if (!text.trim() && !isPdf && !aiExtract) {
     throw new Error('Could not read text from this file. Please ensure the file contains selectable text, or try a DOCX/TXT.')
   }
 
   const regexFallback = parseResumeText(text)
   if (!regexFallback.resumeText && text.trim()) regexFallback.resumeText = clip(text, 8000)
-
-  let aiExtract: ResumeExtract | null = null
-  try {
-    aiExtract = await Promise.race([
-      parseResumeWithAI(text, { ...opts, file }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), RESUME_AI_PARSE_MS)),
-    ])
-  } catch (err) {
-    console.warn('[ResumeParser] AI parsing fallback to local regex:', err)
-  }
 
   if (aiExtract?.parseSource === 'rules') {
     return mergeRulesContact(regexFallback, aiExtract, textForExtract(text, aiExtract.resumeText || ''))

@@ -1,16 +1,17 @@
 /**
- * Turn-loop decisions taken out of InterviewPage so they can be tested: which acknowledgement Ava says (and that she
- * says it once per question, B5), what answer text is sent (never an empty one over a saved answer, B1), what
+ * Turn-loop decisions taken out of InterviewPage so they can be tested: which acknowledgement the interviewer says
+ * (and that it is said once per question, B5), what answer text is sent (never an empty one over a saved answer, B1), what
  * happens to words spoken after the answer was sent (B7), what is prefetched next, and how the answer save and the
  * next-question request run in parallel (step 3).
  */
 import type { AdvanceReason } from './answerTiming'
 import { stripAnswerDoneCommand } from './answerTiming'
+import { activeInterviewerOrDefault } from './interviewerPersona'
 
 /** Short acknowledgements, downloaded once in the lobby and played from memory. */
 export const ACK_LINES = ['Thank you.', 'Got it.', 'Okay, thanks.'] as const
 
-/** A different acknowledgement from the previous one (so Ava does not repeat herself every turn). */
+/** A different acknowledgement from the previous one (so the interviewer does not repeat it every turn). */
 export function pickAckLine(previous: string | null | undefined, rand: () => number = Math.random): string {
   const choices = ACK_LINES.filter((line) => line !== previous)
   const pool = choices.length ? choices : [...ACK_LINES]
@@ -37,7 +38,7 @@ export function answerToSend(input: { reason: AdvanceReason; draft: string; save
 /**
  * B7: words that arrive after the answer was taken for sending. They are held, not added to the sent answer. If the
  * question then stays on screen (save or next-question failure) they are appended to the draft so nothing is lost;
- * if the interview moves on they are dropped (the answer was already final; Ava's next question is coming).
+ * if the interview moves on they are dropped (the answer was already final; the next question is coming).
  */
 export function mergeLateWords(draft: string, late: string): string {
   const a = draft.trim()
@@ -53,11 +54,19 @@ export function routeTranscriptSegment(answerTaken: boolean): 'answer' | 'late' 
 
 type SpokenQuestion = { text?: string | null; focus?: string | null } | null | undefined
 
-/** Exactly what Ava says for the question at `index` (the first one is introduced). Prefetch keys must match it. */
-export function questionSpokenText(question: SpokenQuestion, index: number, firstName: string): string {
+/**
+ * Exactly what the interviewer says for the question at `index` (the first one is introduced, in the session
+ * persona's name). Prefetch keys must match it.
+ */
+export function questionSpokenText(
+  question: SpokenQuestion,
+  index: number,
+  firstName: string,
+  interviewerName: string = activeInterviewerOrDefault().name,
+): string {
   const text = String(question?.text ?? '').trim()
   if (!text) return ''
-  return index === 0 ? `Hello ${firstName}. I am Ava. ${text}` : text
+  return index === 0 ? `Hello ${firstName}. I am ${interviewerName}. ${text}` : text
 }
 
 function isDeferred(q: SpokenQuestion): boolean {

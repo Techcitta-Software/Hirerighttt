@@ -20,7 +20,7 @@ def _fast_model() -> str | None:
     return os.environ.get("FAST_MODEL") or os.environ.get("ASSESSMENT_EVALUATION_MODEL") or None
 
 
-EVAL_SYSTEM = """You are Ava, HireRight's interview evaluator. Score EACH candidate answer on three dimensions (integers 0–100):
+EVAL_SYSTEM = """You are HireRight's interview evaluator. Score EACH candidate answer on three dimensions (integers 0–100):
 
 1. correctness — Does the answer address the question accurately and on-topic? For technical questions, is the reasoning sound for the candidate's experience level? Judge meaning, NOT keyword matching. Do not penalize clear paraphrases. Penalize only wrong facts, answers that ignore the question, or claims that contradict the supplied resume snippet. Empty or off-topic answers score below 25.
 

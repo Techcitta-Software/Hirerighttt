@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import os
@@ -22,7 +23,16 @@ from app.services.vendor.ats_score import compute_ats_score, extract_primary_ski
 FRESHER_INTERVIEW_TURN_COUNT = 7
 EXPERIENCED_INTERVIEW_TURN_COUNT = 8
 INTERVIEW_TURN_COUNT = EXPERIENCED_INTERVIEW_TURN_COUNT
-FRESHER_GREETING = "Thanks for joining today — I am Ava, and I will guide you through this interview."
+FRESHER_GREETING_TEMPLATE = "Thanks for joining today — I am {name}, and I will guide you through this interview."
+
+
+def fresher_greeting() -> str:
+    """The fresher opening line, in the session interviewer's name (interviewer_persona.use_interviewer_name)."""
+    from app.services.interviewer_persona import interviewer_name
+
+    return FRESHER_GREETING_TEMPLATE.format(name=interviewer_name())
+
+
 FRESHER_THANK_YOU = "Thank you for your time today. That is all from my side. Wishing you the best with your next steps."
 _CODING_LANGUAGE_RE = (
     r"^(python|javascript|typescript|java|c\+\+|c#|go|golang|ruby|kotlin|swift|php|dart|rust|scala|r|node\.?js)$"
@@ -172,7 +182,8 @@ def _fresher_question(turn: int, first: str, skills: list, projects: list, last_
     other = _pick_fresher_other_skill(skills, language)
     project_line = str(projects[0] if projects else "")
     if turn <= 1:
-        lead = f"{FRESHER_GREETING} {name}," if name else FRESHER_GREETING
+        greeting = fresher_greeting()
+        lead = f"{greeting} {name}," if name else greeting
         return {
             "text": f"{lead} to start, tell me a bit about yourself — your studies, what you've picked up so far, and the kind of role you want.".replace("  ", " ").strip(),
             "category": "Communication",
@@ -240,14 +251,19 @@ def _fresher_question(turn: int, first: str, skills: list, projects: list, last_
 
 async def generate_adaptive_question(input: dict) -> dict:
     from app.services.interview_llm_questions import generate_adaptive_question_llm
+    from app.services.interviewer_persona import use_interviewer_name
 
-    return await generate_adaptive_question_llm(input)
+    # `interviewerName`: the session persona's name, used in every prompt / line written for this question.
+    with use_interviewer_name(input.get("interviewerName")):
+        return await generate_adaptive_question_llm(input)
 
 
 async def generate_adaptive_question_batch(input: dict) -> dict:
     from app.services.interview_llm_questions import generate_adaptive_question_batch_llm
+    from app.services.interviewer_persona import use_interviewer_name
 
-    return await generate_adaptive_question_batch_llm(input)
+    with use_interviewer_name(input.get("interviewerName")):
+        return await generate_adaptive_question_batch_llm(input)
 
 
 def resolve_interview_total_turns(profile: dict | None, level: str, ctx: dict | None = None) -> int:
@@ -410,9 +426,50 @@ def _rules_parse_response(extract: dict) -> dict:
     from app.services.resume_parse.merge import apply_company_places
 
     out = apply_company_places(dict(extract))
+    for key in list(out):
+        if key.startswith("_") or key in ("headline", "phoneE164", "links"):
+            out.pop(key, None)
     out.pop("source", None)
     out["_responseSource"] = "rules"
     return out
+
+
+def _blank_field(value: object) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, list):
+        return len(value) == 0
+    return False
+
+
+_RULE_FACT_FIELDS = (
+    "email",
+    "phone",
+    "currentRole",
+    "currentLocation",
+    "skills",
+    "workExperiences",
+    "education",
+    "certifications",
+    "achievements",
+    "experienceSummary",
+    "whoAreYou",
+)
+
+
+def _rules_are_rich(rules: dict) -> bool:
+    """Name plus skills or a job: enough to answer without waiting out a slow model."""
+    return bool(str(rules.get("fullName") or "").strip()) and bool(rules.get("skills") or rules.get("workExperiences"))
+
+
+def _fill_blank_facts(extract: dict, rules: dict) -> dict:
+    """The model writes the summary. Facts the rules already read from the text fill any blank the model left."""
+    for field in _RULE_FACT_FIELDS:
+        if _blank_field(extract.get(field)) and not _blank_field(rules.get(field)):
+            extract[field] = rules[field]
+    return extract
 
 
 async def parse_resume_with_ai(text: str) -> dict | None:
@@ -431,6 +488,15 @@ async def parse_resume_with_ai(text: str) -> dict | None:
     if len(clean) < 40:
         return None
     if not gemini_configured():
+        from app.services.resume_parse.deterministic import rules_extract
+
+        try:
+            rules_only = rules_extract(clean[:50000])
+        except Exception:
+            rules_only = {}
+        if rules_only:
+            rules_only = {**rules_only, "resumeText": clean[:50000]}
+            return _rules_parse_response(rules_only)
         return _rules_parse_response(_resume_fallback_extract(clean))
 
     cache_key = hashlib.sha256(clean[:50000].encode("utf-8", "ignore")).hexdigest()
@@ -443,7 +509,11 @@ async def parse_resume_with_ai(text: str) -> dict | None:
         hit["_responseSource"] = "cache"
         return hit
 
-    try:
+    from app.services.resume_parse.deterministic import rules_extract
+
+    rules_task = asyncio.create_task(asyncio.to_thread(rules_extract, clean[:50000]))
+
+    async def _model_json() -> dict | None:
         result = await generate_content_hedged(
             system=RESUME_PARSE_SYSTEM,
             user="RESUME TEXT:\n" + clean[:12000],
@@ -455,10 +525,28 @@ async def parse_resume_with_ai(text: str) -> dict | None:
             thinking=_resume_parse_thinking(),
         )
         match = re.search(r"\{[\s\S]*\}", result.text) if result else None
-        data = json.loads(match.group(0)) if match else None
+        parsed = json.loads(match.group(0)) if match else None
+        return parsed if isinstance(parsed, dict) else None
+
+    model_task = asyncio.create_task(_model_json())
+    try:
+        rules = await rules_task
+    except Exception:
+        rules = {}
+    data: dict | None = None
+    try:
+        if _rules_are_rich(rules):
+            data = await asyncio.wait_for(asyncio.shield(model_task), timeout=3.5)
+        else:
+            data = await model_task
+    except asyncio.TimeoutError:
+        data = None
+        model_task.cancel()
     except Exception:
         data = None
     if not isinstance(data, dict) or not (data.get("fullName") or data.get("skills")):
+        if rules:
+            return _rules_parse_response({**rules, "resumeText": clean[:50000]})
         return _rules_parse_response(_resume_fallback_extract(clean))
 
     # Keep only the fields we asked for, and guard the two that a model sometimes gets wrong.
@@ -468,6 +556,13 @@ async def parse_resume_with_ai(text: str) -> dict | None:
     }
     extract = {k: v for k, v in data.items() if k in allowed}
     extract["resumeText"] = clean[:50000]
+    if rules:
+        extract = _fill_blank_facts(extract, rules)
+    from app.services.resume_parse.deterministic import is_place_or_relocation
+
+    if is_place_or_relocation(str(extract.get("currentRole") or "")):
+        replacement = str((rules or {}).get("currentRole") or "")
+        extract["currentRole"] = "" if is_place_or_relocation(replacement) else replacement
     extract = apply_company_places(extract)
     # The name must be the one written on the resume (never a job title, never the signup name); "KAVYA IYER" -> "Kavya Iyer".
     from app.services.candidate_name import resume_name

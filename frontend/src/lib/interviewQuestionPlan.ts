@@ -5,6 +5,7 @@ import type { Question } from './interviewEngine'
 import type { SavedProfile } from './store'
 import { ROLE_SKILL_LIBRARY } from './roleSkillLibrary'
 import { getSkillsForRole } from './roleSkillStore'
+import { activeInterviewerOrDefault } from './interviewerPersona'
 
 export type PlanContext = {
   skills?: string[]
@@ -23,8 +24,10 @@ const spokenLead = (first: string, text: string) =>
 type StructuredRaw = Question & { focus?: string; scoringProfile?: string }
 
 export const FRESHER_INTERVIEW_TURN_COUNT = 7
-export const FRESHER_GREETING =
-  'Thanks for joining today — I am Ava, and I will guide you through this interview.'
+/** The fresher opening line, in the session interviewer's name (interviewerPersona). */
+export function fresherGreeting(name: string = activeInterviewerOrDefault().name): string {
+  return `Thanks for joining today — I am ${name}, and I will guide you through this interview.`
+}
 export const FRESHER_THANK_YOU =
   'Thank you for your time today. That is all from my side. Wishing you the best with your next steps.'
 export const MAX_ROLE_SKILLS = 3
@@ -47,10 +50,10 @@ export function experiencedClosingTurnNumber() {
 }
 
 const OPENING_GREETINGS = [
-  'Thanks for joining today — I am Ava, and I will guide you through this interview.',
-  'Good to meet you — I am Ava. We will keep this focused on your real work experience.',
-  'Hello — I am Ava, your interviewer for this session. Let us begin with your background.',
-  'Welcome — I am Ava. I will ask about your experience and skills in a conversational way.',
+  (name: string) => `Thanks for joining today — I am ${name}, and I will guide you through this interview.`,
+  (name: string) => `Good to meet you — I am ${name}. We will keep this focused on your real work experience.`,
+  (name: string) => `Hello — I am ${name}, your interviewer for this session. Let us begin with your background.`,
+  (name: string) => `Welcome — I am ${name}. I will ask about your experience and skills in a conversational way.`,
 ]
 const CLOSING_LINES = [
   (role: string) =>
@@ -878,7 +881,9 @@ function buildOpeningWorkQuestion(
   varietySeed = '',
 ): StructuredRaw {
   const job = resolveMostRecentJob(profile, ctx)
-  const greeting = OPENING_GREETINGS[hashString(varietySeed || 'open') % OPENING_GREETINGS.length]
+  const greeting = OPENING_GREETINGS[hashString(varietySeed || 'open') % OPENING_GREETINGS.length](
+    activeInterviewerOrDefault().name,
+  )
   const lead = first && first !== 'there' ? `${greeting} ${first},` : greeting
   const responsibilityPrompts = [
     `what were your main responsibilities in ${job.label}?`,
@@ -944,7 +949,8 @@ function buildClosingQuestion(first: string, exactRole: string, varietySeed = ''
 }
 
 function buildFresherIntroQuestion(first: string): StructuredRaw {
-  const lead = first && first !== 'there' ? `${FRESHER_GREETING} ${first},` : FRESHER_GREETING
+  const greeting = fresherGreeting()
+  const lead = first && first !== 'there' ? `${greeting} ${first},` : greeting
   return {
     text: `${lead} to start, tell me a bit about yourself — your studies, what you've picked up so far, and the kind of role you want.`
       .replace(/\s+/g, ' ')

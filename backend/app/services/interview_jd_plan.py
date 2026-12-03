@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 JD_INTERVIEW_DURATION_MINUTES = 20
-# 9 scored questions (~2 minutes each including Ava speaking) + the spoken sign-off = about 20 minutes.
+# 9 scored questions (~2 minutes each including the interviewer speaking) + the spoken sign-off = about 20 minutes.
 JD_INTERVIEW_SCORED_QUESTIONS = 9
 JD_INTERVIEW_TURN_COUNT = JD_INTERVIEW_SCORED_QUESTIONS + 1  # + closing
 JD_ALIGNMENT_SHARE = 0.2
@@ -256,7 +256,7 @@ def build_jd_first_plan(
             ai += 1
             if nontech:
                 anchor = f" (most recent: {recent})" if recent and turn == 1 else ""
-                hello = " Ava has already greeted them, so do not say hello." if turn == 1 else ""
+                hello = " The interviewer has already greeted them, so do not say hello." if turn == 1 else ""
                 purpose = (
                     f"Resume-to-JD: connect their past work{anchor} to this job's need for {target['text']}. "
                     "Ask what decision they made, who was affected, what they did, and what result they watched. "
@@ -267,7 +267,7 @@ def build_jd_first_plan(
                 purpose = (
                     "Opening, tied to the job: ask the candidate to connect their most recent role or project from the "
                     f"resume{anchor} to this job's need for {target['text']}: what they did there that maps to it. "
-                    "Ava has already greeted them, so do not say hello."
+                    "The interviewer has already greeted them, so do not say hello."
                 )
             else:
                 purpose = (

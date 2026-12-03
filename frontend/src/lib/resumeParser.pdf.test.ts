@@ -123,6 +123,27 @@ describe('PDF text -> lines', () => {
   it('ignores empty fragments', () => {
     expect(pdfItemsToLines([item('', 10, 10), item('Hello', 10, 20)])).toEqual(['Hello'])
   })
+
+  it('keeps a sidebar location off the job title', () => {
+    const left = ['Bharath Krishna', 'Pachimatla', 'CONTACT', 'PHONE', 'LOCATION', 'Hyderabad, India', 'SKILLS', 'Python SQL', 'FastAPI']
+    const right = ['PROFILE', 'AI Engineer', 'Builds RAG pipelines for product teams']
+    const items = [
+      ...left.map((str, i) => item(str, 23, 720 - i * 16, 90)),
+      item('across India', 23, 560, 49),
+      ...right.map((str, i) => item(str, 275, 720 - i * 16, 120)),
+      item('WORK EXPERIENCE', 217, 590, 111),
+      item('Mar 2026', 217, 560, 37),
+      item('AI Associate Engineer', 275, 560, 103),
+      item('– Present Techcitta Software Private Limited', 275, 544, 200),
+      item('Build retrieval pipelines for document question answering', 275, 528, 220),
+      item('EDUCATION', 275, 500, 70),
+    ]
+    const lines = pdfItemsToLines(items)
+    expect(lines.join('\n')).not.toContain('across India Mar 2026')
+    const parsed = parseResumeText(lines.join('\n'))
+    expect(parsed.currentRole).toBe('AI Associate Engineer')
+    expect(parsed.workExperiences?.[0]?.company).toBe('Techcitta Software Private Limited')
+  })
 })
 
 describe('Bharath resume', () => {

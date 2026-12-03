@@ -512,6 +512,9 @@ def attach_candidate_report_to_application(
     )
     if not application["data"].get("candidateRole"):
         application["data"]["candidateRole"] = str(options.get("candidateRole") or profile.get("currentRole") or "").strip()
+    notice = str(profile.get("noticePeriod") or "").strip()
+    if notice:
+        application["data"]["noticePeriod"] = notice[:80]
     for key, pkey in (
         ("resumeName", "resumeName"),
         ("resumeStoragePath", "resumeStoragePath"),

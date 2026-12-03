@@ -14,6 +14,7 @@ import {
   panelTabFromParam,
   parseKeywordQuery,
   readApplicantsUrl,
+  availabilityLabel,
   resultRangeLabel,
   resumeEducation,
   searchApplicants,
@@ -125,6 +126,9 @@ describe('filters and facets', () => {
     expect(ids(run({ jobs: ['job-be'] }))).toEqual(['vik'])
     expect(ids(run({ interview: ['not_interviewed'] }))).toEqual(['div'])
     expect(ids(run({ score: ['80+'] })).sort()).toEqual(['ana', 'vik'])
+    expect(ids(run({ scoreMin: 80, scoreMax: 100 })).sort()).toEqual(['ana', 'vik'])
+    expect(ids(run({ scoreMin: 70, scoreMax: 80 }))).toEqual(['rah'])
+    expect(ids(run({ scoreMin: 0, scoreMax: 100 })).sort()).toEqual(['ana', 'div', 'rah', 'vik'])
     expect(ids(run({ fit: ['60-79'] }))).toEqual(['rah'])
     expect(ids(run({ skills: ['react', 'TypeScript'] }))).toEqual(['ana'])
     expect(ids(run({ expMin: '4', expMax: '6' })).sort()).toEqual(['ana', 'rah'])
@@ -298,6 +302,9 @@ describe('filters and facets', () => {
       'Not interviewed yet',
     ])
     expect(activeFilterChips({ ...EMPTY_APPLICANT_FILTERS, score: ['40-59'] }).map((c) => c.label)).toEqual(['Score 40 – 59'])
+    const range = activeFilterChips({ ...EMPTY_APPLICANT_FILTERS, scoreMin: 60, scoreMax: 90 })
+    expect(range.map((c) => c.label)).toEqual(['Score 60–90'])
+    expect(range[0].clear).toEqual({ scoreMin: 0, scoreMax: 100 })
   })
 
   it('counts interview radios with interview and score cleared', () => {
@@ -391,7 +398,13 @@ describe('URL state', () => {
     expect(s.page).toBe(1)
     expect(s.tab).toBe('profile')
     expect(s.filters.score).toEqual([])
+    expect(s.filters.scoreMin).toBe(0)
+    expect(s.filters.scoreMax).toBe(100)
     expect(s.filters.activeWithin).toBe(0)
+    expect(readApplicantsUrl(new URLSearchParams('smin=80&smax=40')).filters).toMatchObject({
+      scoreMin: 40,
+      scoreMax: 80,
+    })
   })
 })
 
@@ -426,6 +439,13 @@ describe('exports', () => {
     const blob = buildZip([{ name: 'x.txt', data: new TextEncoder().encode('hello') }])
     expect(blob.type).toBe('application/zip')
     expect(blob.size).toBe(30 + 5 + 5 + 46 + 5 + 22)
+  })
+
+  it('shows immediate joiner or the notice period, never last-active', () => {
+    expect(availabilityLabel('Immediate')).toBe('Immediate joiner')
+    expect(availabilityLabel('15 days')).toBe('15 days notice')
+    expect(availabilityLabel('Serving notice')).toBe('Serving notice')
+    expect(availabilityLabel('')).toBe('')
   })
 
   it('labels the result range', () => {

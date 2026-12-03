@@ -78,28 +78,6 @@
   color: var(--ds-brand-hover);
 }
 
-.allClear {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 56px;
-  margin: 0;
-  padding: var(--space-3) var(--space-5);
-  font-size: var(--fs-sm);
-  color: var(--ds-text-muted);
-}
-
-.allClearIcon {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-  border-radius: var(--radius-full);
-  background: var(--ds-success-soft);
-  color: var(--ds-success);
-}
-
 /* ── Key numbers: stat strip, max 4 (§2.15) ── */
 .tiles {
   display: grid;
@@ -506,7 +484,6 @@
   }
 
   .attentionRow,
-  .allClear,
   .listLink,
   .miniTable th,
   .miniTable td,
