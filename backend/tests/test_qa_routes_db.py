@@ -346,8 +346,11 @@ def test_candidate_application_records(client, world):
     made = client.post(url, json={"jobTitle": "Saved job", "company": "Acme"}, headers=cand["h"])
     assert made.status_code == 201, made.text
     rid = made.json()["application"]["id"]
-    again = client.post(url, json={"id": rid, "status": "Interview"}, headers=cand["h"])
-    assert again.status_code == 201 and [a["status"] for a in again.json()["applications"] if a["id"] == rid] == ["Interview"]
+    # The candidate can edit their own fields, but status is employer-owned (SERVER_OWNED_APPLICATION_FIELDS).
+    again = client.post(url, json={"id": rid, "status": "Interview", "company": "Acme Ltd"}, headers=cand["h"])
+    assert again.status_code == 201
+    mine = [a for a in again.json()["applications"] if a["id"] == rid]
+    assert [(a["status"], a["company"]) for a in mine] == [("Applied", "Acme Ltd")]
     assert all(a["id"] != rid for a in client.get(url, headers=other["h"]).json()["applications"])
     for bad in ({"id": {"a": 1}}, {"id": ["x"]}, {"id": 5}, {"status": {"x": 1}}):
         r = client.post(url, json=bad, headers=cand["h"])
