@@ -1,51 +1,64 @@
-# Render Blueprint for the HireRighttt API (Python / FastAPI). The website is the Vercel project (vercel.json).
+# Render Blueprint for the HireRighttt API only. The website stays on Vercel (vercel.json).
 # Spec: https://render.com/docs/blueprint-spec
 #
-# Create:  Render dashboard -> New -> Blueprint -> pick this repo (branch main) -> Render reads this file.
-# Render asks once for every `sync: false` value; leave the optional ones blank. Never put secrets in this file.
-# After the first deploy, copy the service's https://<name>.onrender.com URL into:
-#   - vercel.json                       (the /api rewrite)
-#   - .github/workflows/keep-warm.yml   (the health ping)
+# Dashboard -> New -> Blueprint -> this repo, branch main. Render asks once for every
+# `sync: false` value. Leave an optional one blank. Never put a secret in this file.
 #
-# Database migrations (backend/db/migrations) run automatically when the app starts; preDeployCommand is paid-only.
+# This service is the one Vercel already calls:
+#   https://hireright-backend-0pgv.onrender.com
+# Do not rename it here. A different `name` creates a second service and leaves the site
+# pointing at the old one. Region cannot be changed after the service exists; Singapore is
+# the region whose outbound IPs are allowed into RDS on port 5432.
+#
+# Schema (backend/db/migrations) runs when the process starts. preDeployCommand is paid-only,
+# so it is not set. The free instance sleeps; .github/workflows/keep-warm.yml pings it.
+
 services:
   - type: web
     name: hirerighttt-api
     runtime: python
     plan: free
-    # Keep singapore: it can't be changed later, and an AWS database allow-list keyed to Render's outbound IPs
-    # only matches services in the same region.
     region: singapore
     branch: main
+    numInstances: 1
     rootDir: backend
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips=*
+    # Quote the asterisk. An unquoted * is a shell glob of the backend directory, and uvicorn
+    # then starts with a file list instead of "trust the Render proxy".
+    # One worker: the free instance has 512 MB, and WEB_CONCURRENCY must stay 1 with it.
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers $WEB_CONCURRENCY --proxy-headers --forwarded-allow-ips='*'
+    # Liveness only. It does not open Postgres, so a slow database cannot fail the check
+    # after the process is up. A bad database still stops startup, before this path exists.
     healthCheckPath: /api/health/live
-    # Deploy only after GitHub Actions CI passes on main (replaces the deprecated `autoDeploy`).
+    # CI (.github/workflows/ci.yml) runs on main. Deploy only after that check passes.
     autoDeployTrigger: checksPass
     envVars:
-      # ---------------- runtime ----------------
+      # runtime.txt in backend/ is the same pin. Render reads this value first.
       - key: PYTHON_VERSION
-        value: "3.13.1" # matches backend/runtime.txt and CI
+        value: "3.13.1"
+      - key: PYTHONUNBUFFERED
+        value: "1"
       - key: ENVIRONMENT
         value: production
+      # Render sets PORT. Do not set it here.
       - key: WEB_CONCURRENCY
         value: "1"
       - key: TRUST_PROXY
         value: "true"
+      # 1 worker x 5 = 5 connections. A second instance needs REDIS_URL as well as a higher plan.
       - key: DB_POOL_MIN
         value: "1"
       - key: DB_POOL_MAX
         value: "5"
 
-      # ---------------- required: the app refuses to start without these ----------------
-      # Database: AWS RDS PostgreSQL (ap-south-2). The app builds
-      # postgresql://DB_USER:DB_PASSWORD@DB_HOST:DB_PORT/DB_NAME?sslmode=require from these parts and, for an
-      # *.rds.amazonaws.com host, verifies the server certificate (verify-full) against backend/app/data/rds-global-bundle.pem.
-      # Do NOT also set DATABASE_URL: when present it overrides all DB_* values.
-      # The RDS security group must allow inbound 5432 from Render's Singapore outbound IPs
-      # (Render dashboard -> service -> Connect -> Outbound).
-      - key: DB_HOST # e.g. <instance>.<id>.ap-south-2.rds.amazonaws.com
+      # The app builds
+      # postgresql://DB_USER:DB_PASSWORD@DB_HOST:DB_PORT/DB_NAME?sslmode=require
+      # and, for an *.rds.amazonaws.com host, checks the certificate against
+      # backend/app/data/rds-global-bundle.pem. Leave DATABASE_URL unset: if it is set,
+      # these five values are ignored.
+      # DB_NAME and the username are case-sensitive. On the current instance they are
+      # Hireirghttt and Hirerighttt, not "hireright".
+      - key: DB_HOST
         sync: false
       - key: DB_PORT
         value: "5432"
@@ -55,21 +68,28 @@ services:
         sync: false
       - key: DB_PASSWORD
         sync: false
-      # Exact website origin(s), comma-separated, no wildcard, e.g. https://hire-rightt.vercel.app
+
+      # Exact site origin, no trailing slash and no "*".
+      # https://hire-rightt.vercel.app
+      # Add a custom domain as a second origin, separated by a comma.
       - key: CORS_ORIGINS
         sync: false
-      # Only checked for length; logins are database tokens, so a new value does not sign anyone out.
+      # 256-bit. Logins are database tokens, so rotating this does not sign people out.
+      # Production refuses to start when this is shorter than 32 characters.
       - key: SESSION_SECRET
         generateValue: true
+      # Production interviews are scored with this key. A missing key is only a startup
+      # notice unless STRICT_PRODUCTION_CONFIG=true, but scoring then falls back to a
+      # provisional result. Leave STRICT_PRODUCTION_CONFIG unset on this free instance.
       - key: GEMINI_API_KEY
         sync: false
 
-      # ---------------- app ----------------
-      # The website URL used in emails and share links, e.g. https://hire-rightt.vercel.app
+      # Origin only, used in invite and password emails. Same host as CORS_ORIGINS.
       - key: PUBLIC_APP_URL
         sync: false
       - key: SIGNUP_ENABLED
         value: "true"
+      # The string "true" makes production exit on startup. Keep this false.
       - key: ALLOW_DEMO_ACCOUNTS
         value: "false"
       - key: PRIMARY_MODEL
@@ -78,45 +98,44 @@ services:
         value: gemini-3.1-flash-lite
       - key: INVITE_JOIN_WINDOW_MINUTES
         value: "15"
-      # Optional extra Gemini keys (ideally from different Google Cloud projects) so a 503 "high demand" or a 429
-      # on one key does not stop interviews. Leave blank if you have only one.
+      # Optional failover keys. Leave blank when there is only one.
       - key: GEMINI_API_KEY_2
         sync: false
       - key: GEMINI_API_KEY_3
         sync: false
-      # Optional: comma-separated emails that get the admin pages.
       - key: ADMIN_EMAILS
         sync: false
-      # Guards /api/internal/* (reminders, maintenance) and unlocks the detailed /api/health report.
+      # Guards /api/internal/* (reminders, maintenance).
       - key: CRON_SECRET
         generateValue: true
 
-      # ---------------- file storage (S3) ----------------
-      # Must be the bucket's own region (hirerighttt-tesss is in ap-south-2, Hyderabad) or presigned links fail.
+      # hirerighttt-tesss is in ap-south-2. A different AWS_REGION makes presigned links fail.
+      # The name does not contain "prod". Without the shared-bucket flag, production logs a
+      # configuration error and refuses to start once S3_NEW_LAYOUT is turned on.
       - key: AWS_REGION
         value: ap-south-2
       - key: S3_BUCKET
         value: hirerighttt-tesss
       - key: S3_EXPECTED_BUCKET
         value: hirerighttt-tesss
+      - key: S3_ALLOW_SHARED_BUCKET
+        value: "true"
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
 
-      # ---------------- email (SMTP now; Resend later, no SES) ----------------
+      # SMTP is used while RESEND_API_KEY is blank.
       - key: SMTP_EMAIL
         sync: false
       - key: SMTP_APP_PASSWORD
         sync: false
       - key: EMAIL_FROM
         sync: false
-      # Leave blank to keep SMTP.
       - key: RESEND_API_KEY
         sync: false
 
-      # ---------------- payments (interview retakes) ----------------
-      # Optional: leave blank to keep paid retakes switched off. Test keys start with rzp_test_.
+      # Blank keeps paid interview retakes off. Test keys start with rzp_test_.
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET
