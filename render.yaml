@@ -1,70 +1,110 @@
-# Render Blueprint for the API (Python / FastAPI). The website is the Vercel project (vercel.json).
-# New -> Blueprint -> pick this repo: Render creates the service below from this file.
-# Render asks for every `sync: false` value when the Blueprint is created. Never put secrets in this file.
-# After the first deploy, point the /api rewrite in vercel.json at this service's onrender.com URL.
+# Render Blueprint for the HireRighttt API (Python / FastAPI). The website is the Vercel project (vercel.json).
+# Spec: https://render.com/docs/blueprint-spec
+#
+# Create:  Render dashboard -> New -> Blueprint -> pick this repo (branch main) -> Render reads this file.
+# Render asks once for every `sync: false` value; leave the optional ones blank. Never put secrets in this file.
+# After the first deploy, copy the service's https://<name>.onrender.com URL into:
+#   - vercel.json                       (the /api rewrite)
+#   - .github/workflows/keep-warm.yml   (the health ping)
+#
+# Database migrations (backend/db/migrations) run automatically when the app starts; preDeployCommand is paid-only.
 services:
   - type: web
     name: hirerighttt-api
     runtime: python
     plan: free
+    # Keep singapore: it can't be changed later, and an AWS database allow-list keyed to Render's outbound IPs
+    # only matches services in the same region.
     region: singapore
     branch: main
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
     startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips=*
     healthCheckPath: /api/health/live
+    # Deploy only after GitHub Actions CI passes on main (replaces the deprecated `autoDeploy`).
     autoDeployTrigger: checksPass
     envVars:
+      # ---------------- runtime ----------------
       - key: PYTHON_VERSION
-        value: "3.13.1"
+        value: "3.13.1" # matches backend/runtime.txt and CI
       - key: ENVIRONMENT
         value: production
       - key: WEB_CONCURRENCY
         value: "1"
+      - key: TRUST_PROXY
+        value: "true"
       - key: DB_POOL_MIN
         value: "1"
       - key: DB_POOL_MAX
         value: "5"
+
+      # ---------------- required: the app refuses to start without these ----------------
+      # postgresql://user:password@host:5432/dbname?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      # Exact website origin(s), comma-separated, no wildcard, e.g. https://hire-rightt.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+      # Only checked for length; logins are database tokens, so a new value does not sign anyone out.
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+
+      # ---------------- app ----------------
+      # The website URL used in emails and share links, e.g. https://hire-rightt.vercel.app
+      - key: PUBLIC_APP_URL
+        sync: false
       - key: SIGNUP_ENABLED
         value: "true"
       - key: ALLOW_DEMO_ACCOUNTS
         value: "false"
-      # Must be the S3 bucket's own region (hirerighttt-tesss is in ap-south-2, Hyderabad), or presigned resume links fail.
-      - key: AWS_REGION
-        value: ap-south-2
-      - key: DATABASE_URL
-        sync: false
-      - key: SESSION_SECRET
-        generateValue: true
-      - key: TRUST_PROXY
-        value: "true"
-      - key: CORS_ORIGINS
-        sync: false
-      - key: PUBLIC_APP_URL
-        sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-      # Extra Gemini keys (ideally from different Google Cloud projects) so a 503 "high demand" or 429 on one key
-      # does not stop interviews. Leave blank if you have only one.
+      - key: PRIMARY_MODEL
+        value: gemini-3.1-flash-lite
+      - key: FAST_MODEL
+        value: gemini-3.1-flash-lite
+      - key: INVITE_JOIN_WINDOW_MINUTES
+        value: "15"
+      # Optional extra Gemini keys (ideally from different Google Cloud projects) so a 503 "high demand" or a 429
+      # on one key does not stop interviews. Leave blank if you have only one.
       - key: GEMINI_API_KEY_2
         sync: false
       - key: GEMINI_API_KEY_3
         sync: false
+      # Optional: comma-separated emails that get the admin pages.
+      - key: ADMIN_EMAILS
+        sync: false
       # Guards /api/internal/* (reminders, maintenance) and unlocks the detailed /api/health report.
       - key: CRON_SECRET
         generateValue: true
+
+      # ---------------- file storage (S3) ----------------
+      # Must be the bucket's own region (hirerighttt-tesss is in ap-south-2, Hyderabad) or presigned links fail.
+      - key: AWS_REGION
+        value: ap-south-2
       - key: S3_BUCKET
+        value: hirerighttt-tesss
+      - key: S3_EXPECTED_BUCKET
         value: hirerighttt-tesss
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
+
+      # ---------------- email (SMTP now; Resend later, no SES) ----------------
       - key: SMTP_EMAIL
         sync: false
       - key: SMTP_APP_PASSWORD
         sync: false
       - key: EMAIL_FROM
         sync: false
-      # Email will move to Resend later (no SES). Leave blank to keep SMTP.
+      # Leave blank to keep SMTP.
       - key: RESEND_API_KEY
+        sync: false
+
+      # ---------------- payments (interview retakes) ----------------
+      # Optional: leave blank to keep paid retakes switched off. Test keys start with rzp_test_.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
         sync: false
