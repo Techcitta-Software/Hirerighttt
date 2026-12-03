@@ -960,6 +960,53 @@ def _on_resume(value: str, text: str) -> bool:
     return squashed in re.sub(r"[^a-z0-9]", "", (text or "").lower())
 
 
+_PLACE_LEAD = re.compile(
+    r"^(?:(?:across\s+)?(?:india|usa|uk|uae|united\s+states|united\s+kingdom|remote)"
+    r"|open\s+to\s+(?:relocat\w*|work)(?:\s+across\s+[A-Za-z]+)*)"
+    r"(?:\s*[·|•,]\s*|\s+)",
+    re.I,
+)
+_PLACE_TRAIL = re.compile(
+    r"(?:\s*[·|•]\s*|\s+)(?:(?:across\s+)?(?:india|usa|uk|uae|united\s+states|united\s+kingdom|remote)"
+    r"|open\s+to\s+(?:relocat\w*|work)(?:\s+across\s+[A-Za-z]+)*)$",
+    re.I,
+)
+
+
+def peel_place_from_title(title: str) -> str:
+    """'across India AI Associate Engineer' -> 'AI Associate Engineer'.
+
+    A place glued to the front or the back is removed only when a real title remains.
+    """
+    v = re.sub(r"\s+", " ", title or "").strip(" ,|·•-")
+    for _ in range(4):
+        nxt = v.lstrip(" ,|·•-")
+        words = nxt.split()
+        peeled = False
+        for n in (3, 2, 1):
+            if len(words) <= n:
+                continue
+            head = " ".join(words[:n])
+            rest = " ".join(words[n:])
+            # Only a real place ("Hyderabad", "India", "across India"). "across India AI" is not a place.
+            place_head = bool(known_city(head) or _is_state_or_country(head) or re.fullmatch(
+                r"across\s+(?:india|usa|uk|uae|united\s+states|united\s+kingdom)|open\s+to\s+(?:relocat\w*|work)(?:\s+across\s+(?:india|usa|uk|uae))?",
+                head,
+                re.I,
+            ))
+            if place_head and _ROLE_WORDS.search(rest):
+                nxt = rest
+                peeled = True
+                break
+        if not peeled:
+            nxt = _PLACE_LEAD.sub("", nxt)
+        nxt = _PLACE_TRAIL.sub("", nxt).strip(" ,|·•-")
+        if not nxt or nxt == v or not _ROLE_WORDS.search(nxt):
+            break
+        v = nxt
+    return v
+
+
 def _unglue_title(title: str) -> tuple[str, str]:
     """'Human Resource ManagerHendrickson Truck' -> the title, and the company that was stuck to it."""
     s = re.sub(r"[\u200b\ufeff\u00ad]", "", title or "")
@@ -999,6 +1046,7 @@ def _polish_jobs(jobs: list[dict], text: str) -> list[dict]:
     out = []
     for job in jobs:
         title, extra = _unglue_title(str(job.get("jobTitle") or ""))
+        title = peel_place_from_title(title)
         company = _usable_company(str(job.get("company") or "") or extra)
         if not company and extra:
             company = _usable_company(extra)
@@ -1009,6 +1057,8 @@ def _polish_jobs(jobs: list[dict], text: str) -> list[dict]:
         job = dict(job)
         job["jobTitle"] = title
         job["company"] = company
+        if extra and is_place_or_relocation(extra) and not str(job.get("location") or "").strip():
+            job["location"] = extra
         out.append(job)
     return out
 

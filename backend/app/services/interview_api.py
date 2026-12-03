@@ -558,11 +558,31 @@ async def parse_resume_with_ai(text: str) -> dict | None:
     extract["resumeText"] = clean[:50000]
     if rules:
         extract = _fill_blank_facts(extract, rules)
-    from app.services.resume_parse.deterministic import is_place_or_relocation
+    from app.services.resume_parse.deterministic import is_place_or_relocation, peel_place_from_title
 
-    if is_place_or_relocation(str(extract.get("currentRole") or "")):
-        replacement = str((rules or {}).get("currentRole") or "")
+    jobs = extract.get("workExperiences")
+    if isinstance(jobs, list):
+        cleaned_jobs = []
+        for job in jobs:
+            if not isinstance(job, dict):
+                cleaned_jobs.append(job)
+                continue
+            raw_title = str(job.get("jobTitle") or "").strip()
+            peeled = peel_place_from_title(raw_title)
+            place_title = is_place_or_relocation(peeled) or (bool(raw_title) and not peeled)
+            cleaned_jobs.append({
+                **job,
+                "jobTitle": "" if place_title else peeled,
+                "location": str(job.get("location") or "").strip() or (raw_title if place_title else ""),
+            })
+        extract["workExperiences"] = cleaned_jobs
+    raw_role = str(extract.get("currentRole") or "").strip()
+    role = peel_place_from_title(raw_role)
+    if is_place_or_relocation(role) or (raw_role and not role):
+        replacement = peel_place_from_title(str((rules or {}).get("currentRole") or ""))
         extract["currentRole"] = "" if is_place_or_relocation(replacement) else replacement
+    elif role:
+        extract["currentRole"] = role
     extract = apply_company_places(extract)
     # The name must be the one written on the resume (never a job title, never the signup name); "KAVYA IYER" -> "Kavya Iyer".
     from app.services.candidate_name import resume_name

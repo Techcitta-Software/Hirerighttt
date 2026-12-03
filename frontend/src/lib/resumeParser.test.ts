@@ -78,3 +78,25 @@ Bachelor of Technology (B.Tech) 2022 – 2026
     expect(r.workExperiences?.[0]?.jobTitle).toBe('AI Associate Engineer')
   })
 })
+
+describe('a place glued onto the same line as the title', () => {
+  const text = `Bharath Krishna Pachimatla
+AI Engineer
+Hyderabad, India
+
+WORK EXPERIENCE
+across India Mar 2026 AI Associate Engineer
+– Present Techcitta Software Private Limited · Hyderabad, India
+• Built retrieval pipelines with embeddings and semantic search.
+`
+
+  it('drops the place and keeps the title, and keeps the city as the job location', () => {
+    const r = parseResumeText(text)
+    expect(r.currentRole).toBe('AI Associate Engineer')
+    expect(r.workExperiences?.[0]).toMatchObject({
+      jobTitle: 'AI Associate Engineer',
+      company: 'Techcitta Software Private Limited',
+      location: 'Hyderabad, India',
+    })
+  })
+})

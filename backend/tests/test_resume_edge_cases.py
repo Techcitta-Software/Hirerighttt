@@ -36,6 +36,23 @@ Designed the search workflow.
     assert not is_place_or_relocation("Product Designer")
 
 
+def test_place_glued_in_front_of_the_title_is_removed():
+    text = """Bharath Krishna Pachimatla
+AI Engineer
+Hyderabad, India
+WORK EXPERIENCE
+Mar 2026 across India AI Associate Engineer
+- Present Techcitta Software Private Limited · Hyderabad, India
+Built retrieval pipelines.
+"""
+    parsed = _role(text)
+    assert parsed["currentRole"] == "AI Associate Engineer"
+    job = parsed["workExperiences"][0]
+    assert job["jobTitle"] == "AI Associate Engineer"
+    assert job["company"] == "Techcitta Software Private Limited"
+    assert "India" not in job["jobTitle"]
+
+
 def test_date_and_title_on_separate_columns_keep_the_job_title():
     text = """Bharath Krishna Pachimatla
 AI Engineer

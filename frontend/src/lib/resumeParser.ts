@@ -806,11 +806,13 @@ function cleanJobTitle(title: string): string {
     if (second && TITLE_WORD.test(first)) return ` ${first}`
     return ''
   })
-  return withoutLocation
-    .replace(/\s*[|,;]+\s*$/g, '')
-    .replace(/^\s*[|,;]+\s*/g, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
+  return peelPlaceFromTitle(
+    withoutLocation
+      .replace(/\s*[|,;]+\s*$/g, '')
+      .replace(/^\s*[|,;]+\s*/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim(),
+  )
 }
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -855,6 +857,32 @@ const COMPANY_LINE = new RegExp(
 
 function isCompanyLike(value: string): boolean {
   return COMPANY_LINE.test(value)
+}
+
+const PLACE_LEAD =
+  /^(?:(?:across\s+)?(?:india|usa|uk|uae|united states|united kingdom|remote)|open\s+to\s+(?:relocat\w*|work)(?:\s+across\s+[a-z]+)*)(?:\s*[·|•,]\s*|\s+)/i
+const PLACE_CITY_COUNTRY =
+  /^[A-Za-z][A-Za-z.'\-]*(?:\s+[A-Za-z][A-Za-z.'\-]*){0,2},\s*(?:india|usa|uk|uae|united states|united kingdom|telangana|karnataka|maharashtra|tamil nadu|kerala|delhi|gujarat|rajasthan|west bengal|andhra pradesh|punjab|haryana|uttar pradesh|madhya pradesh|odisha|bihar|goa|assam)\s+/i
+const PLACE_TRAIL =
+  /(?:\s*[·|•]\s*|\s+)(?:(?:across\s+)?(?:india|usa|uk|uae|united states|united kingdom|remote)|open\s+to\s+(?:relocat\w*|work)(?:\s+across\s+[a-z]+)*)$/i
+
+/**
+ * "across India AI Associate Engineer" -> "AI Associate Engineer".
+ * A place glued to the front or the back of a title is not part of the title. A real title word must remain.
+ */
+function peelPlaceFromTitle(title: string): string {
+  let v = title.replace(/\s+/g, ' ').trim()
+  for (let i = 0; i < 4; i += 1) {
+    let next = v.replace(/^[·|•,\s-]+/, '')
+    const city = LOCATION_OPTIONS.find(
+      (l) => l !== 'Other' && new RegExp(`^${l.replace(/\s+/g, '\\s+')}(?:\\s*[·|•,]\\s*|\\s+)`, 'i').test(next),
+    )
+    if (city) next = next.replace(new RegExp(`^${city.replace(/\s+/g, '\\s+')}(?:\\s*[·|•,]\\s*|\\s+)`, 'i'), '')
+    next = next.replace(PLACE_CITY_COUNTRY, '').replace(PLACE_LEAD, '').replace(PLACE_TRAIL, '').replace(/[·|•,\s-]+$/g, '').trim()
+    if (!next || next === v || !TITLE_LINE.test(next)) break
+    v = next
+  }
+  return v.trim()
 }
 
 /** Decide which of two fragments is the job title and which the employer. */
@@ -1005,7 +1033,7 @@ function parseJobBlock(block: JobBlock, datePattern: RegExp): WorkExperience | n
     if (looksLikeRole(header) && !isCompanyLike(header)) role = header
     else company = header
   }
-  role = tidyFragment(stripPlaceTail(role))
+  role = cleanJobTitle(tidyFragment(stripPlaceTail(role)))
   company = tidyFragment(company)
   // Safety net: a place ("India", "Hyderabad, India") is never a job title. Keep it as the location and read the
   // title from the lines under the header instead.
@@ -1031,7 +1059,9 @@ function parseJobBlock(block: JobBlock, datePattern: RegExp): WorkExperience | n
       const cand = strip(lines[i])
       if (usable(lines[i]) && cand && cand.length >= 2 && cand.length <= 70 && !(looksLikeRole(cand) && !isCompanyLike(cand))) {
         if (CURRENT_WORDS.test(lines[i])) sawPresent = true
+        const tail = placeTailOf(cand)
         company = tidyFragment(stripPlaceTail(cand))
+        if (!place && tail) place = tail
         lines.splice(i, 1)
         break
       }
@@ -1815,7 +1845,8 @@ export function formatAiExtract(parsed: Record<string, unknown>, rawText: string
         // "KMC Hospital, Mangaluru" -> company "KMC Hospital", location "Mangaluru".
         const place = placeTailOf(rawCompany)
         const company = tidyFragment(stripPlaceTail(rawCompany))
-        const jobTitle = String(w.jobTitle || '').trim()
+        const jobTitle = cleanJobTitle(String(w.jobTitle || '').trim())
+        const title = jobTitle && !isNotARole(jobTitle) ? jobTitle : ''
         // Anti-hallucination filter: ignore generic or placeholder company names
         if (
           !company ||
@@ -1839,7 +1870,7 @@ export function formatAiExtract(parsed: Record<string, unknown>, rawText: string
         }
         return {
           id: crypto.randomUUID(),
-          jobTitle: clip(jobTitle, 80),
+          jobTitle: clip(title, 80),
           company: clip(company, 80),
           employmentType: 'Full-time' as const,
           startDate: String(w.startDate || ''),
@@ -2242,10 +2273,19 @@ export function mergeAiWithRegex(text: string, aiExtract: ResumeExtract, regexFa
     else delete merged[key]
   }
   merged.skills = mergeSkills(regexFallback.skills || [], aiExtract.skills || [])
-  merged.workExperiences = (has(aiExtract.workExperiences) ? aiExtract.workExperiences : regexFallback.workExperiences)?.map(
-    // A job whose "title" is a place ("India") keeps that place as its location, never as the title.
-    (job) => (job.jobTitle && isPlaceName(job.jobTitle) ? { ...job, location: job.location || job.jobTitle, jobTitle: '' } : job),
-  )
+  const localJobs = regexFallback.workExperiences || []
+  merged.workExperiences = (has(aiExtract.workExperiences) ? aiExtract.workExperiences : localJobs)?.map((job, index) => {
+    // A place glued onto a title ("across India AI Associate Engineer") is removed. A title that is only a
+    // place keeps that place as the location and takes the title the text parse already read.
+    let title = cleanJobTitle(job.jobTitle || '')
+    const placeTitle = !title || isNotARole(title)
+    if (placeTitle) {
+      const fallback = cleanJobTitle(localJobs[index]?.jobTitle || '')
+      title = fallback && !isNotARole(fallback) ? fallback : ''
+    }
+    const location = job.location || (placeTitle ? job.jobTitle || '' : '') || localJobs[index]?.location || ''
+    return { ...job, jobTitle: title, location }
+  })
   if (!has(merged.currentRole)) {
     const latest = latestJob(merged.workExperiences || [], true) || latestJob(merged.workExperiences || [])
     const title = latest?.jobTitle ? cleanJobTitle(latest.jobTitle) : ''
