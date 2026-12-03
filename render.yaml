@@ -51,11 +51,10 @@ services:
       - key: DB_POOL_MAX
         value: "5"
 
-      # The app builds
-      # postgresql://DB_USER:DB_PASSWORD@DB_HOST:DB_PORT/DB_NAME?sslmode=require
-      # and, for an *.rds.amazonaws.com host, checks the certificate against
-      # backend/app/data/rds-global-bundle.pem. Leave DATABASE_URL unset: if it is set,
-      # these five values are ignored.
+      # The app builds the Postgres URL from DB_USER, DB_PASSWORD, DB_HOST, DB_PORT
+      # and DB_NAME, with sslmode=require. For an *.rds.amazonaws.com host it checks
+      # the certificate against backend/app/data/rds-global-bundle.pem.
+      # Leave DATABASE_URL unset: if it is set, these five values are ignored.
       # DB_NAME and the username are case-sensitive. On the current instance they are
       # Hireirghttt and Hirerighttt, not "hireright".
       - key: DB_HOST
