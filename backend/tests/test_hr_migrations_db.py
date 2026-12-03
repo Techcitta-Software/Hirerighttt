@@ -134,8 +134,8 @@ def test_pending_migration_sees_bucket_and_timeout(conn, tmp_path, monkeypatch):
 
 
 def test_sync_function_body_is_valid(conn):
-    """0014 shipped six invalid `hr.try_numhr.try_int(...)` calls; 0015 (staged in db/pending until it may be
-    applied) replaces the function. Until 0015 is in db/migrations this fails on a freshly migrated database."""
+    """0014 shipped six invalid `hr.try_numhr.try_int(...)` calls; 0015 replaces the function. This guards against that
+    typo coming back on a freshly migrated database."""
     body = conn.execute(
         "SELECT prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
         "WHERE n.nspname = 'hr' AND p.proname = 'sync_from_legacy'"
