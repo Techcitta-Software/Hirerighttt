@@ -39,8 +39,21 @@ services:
         value: "5"
 
       # ---------------- required: the app refuses to start without these ----------------
-      # postgresql://user:password@host:5432/dbname?sslmode=require
-      - key: DATABASE_URL
+      # Database: AWS RDS PostgreSQL (ap-south-2). The app builds
+      # postgresql://DB_USER:DB_PASSWORD@DB_HOST:DB_PORT/DB_NAME?sslmode=require from these parts and, for an
+      # *.rds.amazonaws.com host, verifies the server certificate (verify-full) against backend/app/data/rds-global-bundle.pem.
+      # Do NOT also set DATABASE_URL: when present it overrides all DB_* values.
+      # The RDS security group must allow inbound 5432 from Render's Singapore outbound IPs
+      # (Render dashboard -> service -> Connect -> Outbound).
+      - key: DB_HOST # e.g. <instance>.<id>.ap-south-2.rds.amazonaws.com
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_NAME
+        value: Hireirghttt
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
         sync: false
       # Exact website origin(s), comma-separated, no wildcard, e.g. https://hire-rightt.vercel.app
       - key: CORS_ORIGINS
