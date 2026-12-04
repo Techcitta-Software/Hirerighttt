@@ -19,7 +19,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://hireright-backend-0pgv.onrender.com/api/:path*"
+      "destination": "https://hirerighttt-api-3rz9.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",

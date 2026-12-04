@@ -19,7 +19,7 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             if curl --silent --show-error --fail --max-time 60 \
-              https://hireright-backend-0pgv.onrender.com/api/health/live; then
+              https://hirerighttt-api-3rz9.onrender.com/api/health/live; then
               echo
               echo "API is awake"
               exit 0
