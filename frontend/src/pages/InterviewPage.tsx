@@ -45,10 +45,13 @@ import {
   type FaceTrackStatus,
 } from '../lib/faceTracker'
 import { InterviewProctorEngine } from '../lib/interviewProctorEngine'
+import { MultiPersonMonitor, type MultiPersonIncident, type MultiPersonPhase } from '../lib/multiPersonMonitor'
+import { MultiPersonNotice } from '../components/interview/MultiPersonNotice'
 import { stripProctoringForCandidateView } from '../lib/candidateInterviewResult'
 import { reviewEventsToFlagSections } from '../lib/reviewEventsToFlagSections'
 import {
   isServerInterviewSession,
+  pingInterviewIntegrity,
   scoreInterviewRemote,
   type IntegritySnapshot,
   RETAKE_PAYMENT_REQUIRED_ERROR,
@@ -426,7 +429,10 @@ export function InterviewPage() {
   const [banMessage, setBanMessage] = useState('')
   const [isRecording, setIsRecording] = useState(false)
   const [recordingUrl, setRecordingUrl] = useState<string | null>(null)
-  const reviewRef = useRef(new ReviewEventTracker())
+  const reviewRef = useRef(new ReviewEventTracker({ externalMultiPerson: true }))
+  /** Debounced "another person on camera" incidents for this interview (faces + person detector). */
+  const multiPersonRef = useRef<MultiPersonMonitor | null>(null)
+  const [multiPersonActive, setMultiPersonActive] = useState(false)
   const [guardNotice, setGuardNotice] = useState('')
   const guardNoticeTimer = useRef<number | undefined>(undefined)
   const [reviewSyncError, setReviewSyncError] = useState('')
@@ -473,6 +479,32 @@ export function InterviewPage() {
   })
   const faceTrackerRef = useRef<FaceTracker | null>(null)
   const proctorRef = useRef<InterviewProctorEngine | null>(null)
+
+  /**
+   * One multi-person incident phase: the review timeline, the employer flags and the integrity counts all come from
+   * the same incident, and the candidate sees a polite live notice while it lasts. Never blocks the interview.
+   */
+  function onMultiPersonIncident(incident: MultiPersonIncident, phase: MultiPersonPhase) {
+    reviewRef.current.recordMultiPerson(incident)
+    integrityRef.current.logs = reviewRef.current.events
+    proctorRef.current?.observeMultiPerson(incident, phase)
+    const summary = multiPersonRef.current?.summary()
+    if (summary) {
+      const integrity = integrityRef.current
+      integrity.multiplePeopleIncidents = summary.multiplePeopleIncidents
+      integrity.multiplePeopleSeconds = summary.multiplePeopleSeconds
+      integrity.maxFacesSeen = Math.max(integrity.maxFacesSeen || 1, summary.maxPeopleSeen)
+      if (summary.multiplePeopleIncidents > 0) integrity.singlePersonOk = false
+    }
+    if (phase === 'start') {
+      setMultiPersonActive(true)
+      // Server-side record as soon as it happens (the final report merges it and cannot be cleared by the client).
+      if (isServerInterviewSession(sessionIdRef.current)) void pingInterviewIntegrity(sessionIdRef.current, incident.maxPeople)
+    } else if (phase === 'end') {
+      setMultiPersonActive(false)
+    }
+  }
+
   const proctorStoppedRef = useRef(false)
   const multiBanRef = useRef(0)
   const currentRef = useRef(0)
@@ -785,6 +817,10 @@ export function InterviewPage() {
         setFaceStatus(status)
       }
 
+      if (stageRef.current === 'interview') {
+        // Second-person check runs on every analysed frame; null (unanalysable frame) neither starts nor clears it.
+        multiPersonRef.current?.sample(Date.now() - interviewStartedAtRef.current, tracker.lastObservation?.people ?? null)
+      }
       if (stageRef.current === 'interview' && !pendingClipRef.current) {
         // Offsets are seconds since the recording started; the observation adds head-movement / phone intervals.
         reviewRef.current.sample(
@@ -822,7 +858,7 @@ export function InterviewPage() {
   useEffect(() => {
     if (stage !== 'interview' || interviewBanned) return
     proctorStoppedRef.current = false
-    const engine = new InterviewProctorEngine()
+    const engine = new InterviewProctorEngine(undefined, { externalMultiPerson: true })
     const q = questions[currentRef.current]
     engine.setTurnContext(currentRef.current + 1, q?.text ?? '')
     engine.start(interviewStartedAtRef.current || Date.now())
@@ -1466,6 +1502,8 @@ export function InterviewPage() {
       faceViolations: 0,
       singlePersonOk: true,
       maxFacesSeen: Math.max(1, faceStatus.faceCount),
+      multiplePeopleIncidents: 0,
+      multiplePeopleSeconds: 0,
       sideLookWarnings: 0,
       tooFarWarnings: 0,
       banned: false,
@@ -1534,7 +1572,9 @@ export function InterviewPage() {
       if (recordingConsent && !sessionIdRef.current) throw new Error('We could not connect to your interview. Please reconnect before starting a recording.')
 
       setStage('interview')
-      reviewRef.current = new ReviewEventTracker()
+      reviewRef.current = new ReviewEventTracker({ externalMultiPerson: true })
+      multiPersonRef.current = new MultiPersonMonitor(onMultiPersonIncident)
+      setMultiPersonActive(false)
       interviewStartedAtRef.current = Date.now()
       // This epoch is also the recording timeline origin.
       if (streamRef.current && recordingConsent && isServerInterviewSession(sessionIdRef.current)) {
@@ -2080,6 +2120,9 @@ export function InterviewPage() {
     // Nothing more will be said: stop downloads and free the cached audio.
     nextAbortRef.current?.abort()
     clearSpeechCache()
+    // Close an open multi-person incident first: its end feeds the review log, the flags and the counts below.
+    multiPersonRef.current?.finish(Date.now() - interviewStartedAtRef.current)
+    setMultiPersonActive(false)
     reviewRef.current.finish((Date.now() - interviewStartedAtRef.current) / 1000)
     integrityRef.current.logs = reviewRef.current.events
     if (proctorRef.current && !proctorStoppedRef.current) {
@@ -2221,6 +2264,8 @@ export function InterviewPage() {
     sessionIdRef.current = null
     varietySeedRef.current = ''
     multiBanRef.current = 0
+    multiPersonRef.current = null
+    setMultiPersonActive(false)
     setInterviewBanned(false)
     setBanMessage('')
     setIsRecording(false)
@@ -2663,7 +2708,12 @@ export function InterviewPage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >
-            {(faceBlocks || faceWarnOnly || interviewBanned) && (
+            {/* Another person on camera: a debounced, polite notice instead of the per-frame "multiple people" banner. */}
+            <MultiPersonNotice
+              active={multiPersonActive && !interviewBanned}
+              className={`${styles.proctorBanner} ${styles.proctorWarn}`}
+            />
+            {(faceBlocks || (faceWarnOnly && faceStatus.issue !== 'multi_person') || interviewBanned) && (
               <div
                 className={`${styles.proctorBanner} ${
                   faceStatus.severity === 'ban' ||

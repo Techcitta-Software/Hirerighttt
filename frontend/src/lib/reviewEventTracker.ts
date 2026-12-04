@@ -1,6 +1,7 @@
 import type { FaceObservation, FaceTrackStatus } from './faceTracker'
 import { GazeDetector, START_MS, END_MS, type GazeCondition, type GazeInterval, type GazeObservation } from './gazeDetector'
 import type { IntegrityLogEvent } from './store'
+import { describeIncident, type MultiPersonIncident } from './multiPersonMonitor'
 
 type EventType = IntegrityLogEvent['eventType']
 
@@ -58,8 +59,13 @@ type Simple = { type: EventType; startMs: number; lastOnMs: number; offSinceMs?:
  * Face / gaze / camera intervals come from the calibrated, debounced {@link GazeDetector}. Head movement and phone
  * intervals use the same start/end hysteresis.
  */
+export type ReviewEventTrackerOptions = {
+  /** Multi-person events come from {@link ReviewEventTracker.recordMultiPerson} (MultiPersonMonitor), not face counts. */
+  externalMultiPerson?: boolean
+}
+
 export class ReviewEventTracker {
-  private gaze = new GazeDetector((interval) => this.onGaze(interval))
+  private gaze: GazeDetector
   private byKey = new Map<string, IntegrityLogEvent>()
   private movement: Simple | null = null
   private phone: Simple | null = null
@@ -67,6 +73,36 @@ export class ReviewEventTracker {
   private now = Date.now()
   private lastMs = 0
   events: IntegrityLogEvent[] = []
+
+  constructor(options: ReviewEventTrackerOptions = {}) {
+    this.gaze = new GazeDetector((interval) => this.onGaze(interval), { multiFace: !options.externalMultiPerson })
+  }
+
+  /** Record (or update) one multi-person incident as a MULTIPLE_FACES_DETECTED review interval. */
+  recordMultiPerson(incident: MultiPersonIncident, now = Date.now()) {
+    let event = this.byKey.get(incident.id)
+    if (!event) {
+      if (this.events.length >= MAX_REVIEW_EVENTS) return
+      const startSec = incident.startMs / 1000
+      event = {
+        id: crypto.randomUUID(),
+        eventType: 'MULTIPLE_FACES_DETECTED',
+        severity: 'warn',
+        message: '',
+        timestamp: new Date(now - Math.max(0, incident.endMs - incident.startMs)).toISOString(),
+        formattedTime: clock(startSec),
+        startOffsetSec: startSec,
+        durationSec: 0,
+        reviewOnly: true,
+      }
+      this.byKey.set(incident.id, event)
+      this.events.push(event)
+    }
+    event.message = describeIncident(incident)
+    event.confidence = incident.confidence
+    event.level = 'high'
+    this.setSpan(event, incident.startMs, incident.endMs)
+  }
 
   /**
    * One sampled frame. `elapsed` = seconds since the recording started. `observation` is the FaceLandmarker

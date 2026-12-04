@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useShownInterviewer, type InterviewerPersona } from '../../lib/interviewerPersona'
 import { neuralSpeechLevel } from '../../lib/neuralVoice'
+import { InterviewerPortrait } from './InterviewerPortrait'
 import {
   avatarAnnouncement,
   avatarMotion,
@@ -23,6 +25,8 @@ export type InterviewerAvatarProps = {
   reducedMotion?: boolean
   /** Ava's voice level while speaking; defaults to the neural voice's analyser. `null` = no level (device voice). */
   readLevel?: () => number | null
+  /** Tests / previews: a fixed persona; defaults to the session's persona (else the default one). */
+  persona?: InterviewerPersona
 }
 
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)'
@@ -55,8 +59,10 @@ function useAvatarMotion(variant: 'tile' | 'badge', forced?: boolean): AvatarMot
 }
 
 /**
- * Ava, the AI interviewer, as a video-call participant: an original illustrated portrait (inline SVG, layered so
- * the head, eyes, brows and mouth move separately) driven by the room's real state.
+ * Ava, the AI interviewer, as a video-call participant: the persona's portrait photo (an AI-generated, fictional
+ * person) in the call tile, framed by a status ring driven by the room's real state; while she speaks the ring
+ * glows with her real voice level. If the photo cannot load, the original illustrated portrait (inline SVG, with
+ * blinking and lip sync) stands in for the female persona, the initial for any other.
  */
 export function InterviewerAvatar({
   state,
@@ -65,10 +71,12 @@ export function InterviewerAvatar({
   className,
   reducedMotion,
   readLevel = neuralSpeechLevel,
+  persona: personaProp,
 }: InterviewerAvatarProps) {
   const motion = useAvatarMotion(variant, reducedMotion)
+  const shown = useShownInterviewer()
+  const persona = personaProp ?? shown
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const mouthRef = useRef<SVGGElement | null>(null)
   const readLevelRef = useRef(readLevel)
   useEffect(() => {
     readLevelRef.current = readLevel
@@ -111,12 +119,12 @@ export function InterviewerAvatar({
     if (state !== 'listening' && rootRef.current) delete rootRef.current.dataset.talking
   }, [state])
 
-  // Lips follow Ava's real voice: one rAF loop, analyser read at ~30 Hz, a CSS variable write when it changes.
+  // Ava's real voice drives --mouth (the ring glow on the photo; the lips on the fallback illustration): one rAF
+  // loop, analyser read at ~30 Hz, a CSS variable write on the tile when it changes (inherited by both).
   const readVoice = shouldReadVoiceLevel(state, motion)
   useEffect(() => {
     const root = rootRef.current
-    const mouth = mouthRef.current
-    if (!readVoice || !root || !mouth) return
+    if (!readVoice || !root) return
     let raf = 0
     let lastRead = 0
     let open = 0
@@ -135,13 +143,13 @@ export function InterviewerAvatar({
       open = mouthOpenFromLevel(level, open)
       if (Math.abs(open - written) >= 0.015) {
         written = open
-        mouth.style.setProperty('--mouth', open.toFixed(3))
+        root.style.setProperty('--mouth', open.toFixed(3))
       }
     }
     raf = window.requestAnimationFrame(frame)
     return () => {
       window.cancelAnimationFrame(raf)
-      mouth.style.setProperty('--mouth', '0')
+      root.style.removeProperty('--mouth')
       delete root.dataset.voice
     }
   }, [readVoice])
@@ -159,12 +167,18 @@ export function InterviewerAvatar({
   const rawId = useId()
   const uid = `ava${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
 
-  const face = <AvaPortrait uid={uid} mouthRef={mouthRef} />
+  // The illustration is Ava (a woman): it only stands in for the female persona's photo.
+  const fallback =
+    persona.gender === 'female' ? (
+      <AvaPortrait uid={uid} />
+    ) : (
+      <span className={styles.initial}>{persona.name.charAt(0)}</span>
+    )
 
   if (variant === 'badge') {
     return (
       <span className={`${styles.badge} ${className ?? ''}`} data-motion="static" aria-hidden="true">
-        {face}
+        <InterviewerPortrait persona={persona} px={56} alt="" className={styles.photo} fallback={fallback} />
       </span>
     )
   }
@@ -180,7 +194,15 @@ export function InterviewerAvatar({
       aria-label="Ava, AI interviewer"
     >
       <div className={styles.frame}>
-        {face}
+        <InterviewerPortrait
+          persona={persona}
+          size="large"
+          smallOnPhone
+          px={640}
+          alt="Ava, your AI interviewer"
+          className={styles.photo}
+          fallback={fallback}
+        />
         <span className={styles.ring} aria-hidden="true" />
       </div>
       <div className={styles.label}>
@@ -200,12 +222,12 @@ export function InterviewerAvatar({
 }
 
 /**
- * The portrait. Original artwork: a professional woman in a navy blazer and ivory blouse, calm and friendly,
+ * The fallback portrait (when the photo cannot load). Original artwork: a professional woman in a navy blazer and ivory blouse, calm and friendly,
  * against a soft neutral office backdrop. drawn on 240×180, framed at 192×144 (4:3 call tile); the face sits in the central square so a
  * circular crop (phone, lobby) still frames it. Layers: figure (breathing) > head (nod / tilt) > brows, eyes
  * (blink, gaze), mouth (lips + an opening driven by --mouth).
  */
-function AvaPortrait({ uid, mouthRef }: { uid: string; mouthRef: RefObject<SVGGElement | null> }) {
+function AvaPortrait({ uid }: { uid: string }) {
   const id = (name: string) => `${uid}-${name}`
   const url = (name: string) => `url(#${id(name)})`
   return (
@@ -346,7 +368,7 @@ function AvaPortrait({ uid, mouthRef }: { uid: string; mouthRef: RefObject<SVGGE
           </g>
 
           {/* Mouth: inner mouth + teeth open with --mouth; the lower lip drops with it. */}
-          <g className={styles.mouth} ref={mouthRef}>
+          <g className={styles.mouth}>
             <g className={styles.mouthOpen}>
               <path d="M111.5 102C115 103.6 125 103.6 128.5 102C127 109 113 109 111.5 102Z" fill="#5B2724" />
               <path d="M113.2 102.5C116.5 103.4 123.5 103.4 126.8 102.5L126.2 104.2C123 104.8 117 104.8 113.8 104.2Z" fill="#F3EEE8" />

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { DEMO_ANSWERS } from './content'
 import { FOCUSABLE, focusTrapTarget } from './focusTrap'
 import { SECTION_ID } from './scrollToSection'
+import { InterviewerPortrait } from '../../components/interview/InterviewerPortrait'
+import { defaultInterviewer } from '../../lib/interviewerPersona'
 import styles from '../HomePage.module.css'
 
 type Props = {
@@ -90,7 +92,7 @@ export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
             </h2>
             <div className={styles.demoOutput}>
               <span className={styles.chatAvatar} aria-hidden="true">
-                a
+                <InterviewerPortrait persona={defaultInterviewer()} px={32} alt="" name="ava" />
               </span>
               <div>
                 <strong>ava asks</strong>

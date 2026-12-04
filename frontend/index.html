@@ -5,9 +5,12 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="hireright-build" content="2026-04-08" />
+    <!-- Head tags for "/" (and the fallback for every route until the app sets its own title).
+         The title must match ROUTE_TITLES['/'] in src/App.tsx so the tab does not change while the page loads.
+         canonical / og:url / og:image need the production origin (VITE_PUBLIC_APP_URL), which is not fixed yet. -->
     <meta
       name="description"
-      content="HireRighttt runs structured AI video interviews that turn every candidate into a clear, comparable scorecard. Screen faster, hire with proof."
+      content="Talk with Ava, our AI interviewer, for about 15 minutes. Then get a career report that shows the roles that fit you and what to work on next."
     />
     <meta name="theme-color" content="#5046e5" />
     <meta property="og:type" content="website" />
@@ -15,13 +18,18 @@
     <meta property="og:title" content="HireRighttt — AI interviews that prove skills" />
     <meta
       property="og:description"
-      content="Structured AI video interviews, proctoring and scorecards for candidates and hiring teams."
+      content="Talk with Ava, our AI interviewer, for about 15 minutes. Then get a career report that shows the roles that fit you and what to work on next."
     />
     <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="HireRighttt — AI interviews that prove skills" />
+    <meta
+      name="twitter:description"
+      content="Talk with Ava, our AI interviewer, for about 15 minutes. Then get a career report that shows the roles that fit you and what to work on next."
+    />
     <!-- Nunito is self-hosted (src/styles/fonts.css, font-display: swap). Preload only the primary face:
          latin upright, variable 400-900. Vite rewrites the href to the hashed /assets/ file. -->
     <link rel="preload" href="/src/assets/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <title>HireRighttt — Talent to Talent</title>
+    <title>HireRighttt — AI interviews that prove skills</title>
   </head>
   <body>
     <div id="root"></div>

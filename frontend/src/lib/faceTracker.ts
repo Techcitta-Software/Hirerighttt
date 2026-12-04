@@ -4,12 +4,20 @@
  * One MediaPipe FaceLandmarker (with face blendshapes + facial transformation matrixes), shared by the live status
  * chip, the review-event log and the proctoring engine, so the room never runs two models. It runs in VIDEO mode on the
  * CPU delegate (the GPU delegate stalls the main thread on a synchronous readPixels every frame) against a small
- * downscaled frame; the page samples it at ~6 fps. The runtime and model come from the pinned CDN with a self-hosted
- * fallback (see mediapipeAssets.ts).
+ * downscaled frame; the page samples it at ~6 fps. The runtime and models come from the pinned CDN with a self-hosted
+ * fallback (see mediapipeAssets.ts). A COCO ObjectDetector runs on every other sample of the same frame for "person"
+ * boxes (second-person check, see multiPersonMonitor.ts) and phones.
  */
 
-import { ObjectDetector, type FaceLandmarker, type FaceLandmarkerResult } from '@mediapipe/tasks-vision'
-import { createFaceLandmarker, type MediapipeLoadState, type WasmFileset } from './mediapipeAssets'
+import type { FaceLandmarker, FaceLandmarkerResult, ObjectDetector, ObjectDetectorResult } from '@mediapipe/tasks-vision'
+import {
+  createFaceLandmarker,
+  createObjectDetector,
+  type FaceModelSource,
+  type MediapipeLoadState,
+  type WasmFileset,
+} from './mediapipeAssets'
+import { peopleSignal, type NormBox, type PeopleSignal, type PersonDetection } from './multiPersonMonitor'
 
 export type FaceIssue =
   | 'ok'
@@ -50,6 +58,8 @@ export type FaceObservation = {
   blink?: number
   /** A phone was in the last object-detection pass (best effort; undefined when the detector is unavailable). */
   phoneDetected?: boolean
+  /** People in view (faces + person detector), for the second-person check. See multiPersonMonitor.ts. */
+  people?: PeopleSignal
 }
 
 /** How often callers should sample (≈6 fps once inference time is added). */
@@ -76,33 +86,70 @@ export function faceTrackerLoadState(): MediapipeLoadState {
   return loadState
 }
 
-/** COCO object detector, used only to notice a phone in view (proctoring review timeline). */
-const PHONE_MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite'
-/** Run phone detection on every Nth face sample (≈1 Hz at the ~6 fps face rate). */
-const PHONE_EVERY_N_FRAMES = 6
-let phoneDetectorPromise: Promise<ObjectDetector | null> | null = null
-let phoneDetector: ObjectDetector | null = null
+/**
+ * COCO object detector (EfficientDet-Lite0) on the same frame: "person" boxes for the second-person check (catches
+ * someone whose face is turned away or out of frame) and "cell phone" for the review timeline. One model, both labels.
+ */
+/** Run object detection on every Nth face sample (≈3 Hz at the ~6 fps face rate). */
+const OBJECT_EVERY_N_FRAMES = 2
+/** A person-detector result older than this is not combined with the current faces. */
+const OBJECT_STALE_MS = 1200
+/** Lowest score the detector returns (weak person evidence); phones and strong people use higher bars. */
+const OBJECT_MIN_SCORE = 0.35
+const PHONE_MIN_SCORE = 0.5
+const OBJECT_MAX_RESULTS = 6
+let objectDetectorPromise: Promise<ObjectDetector | null> | null = null
+let objectDetector: ObjectDetector | null = null
+let visionSource: FaceModelSource = 'cdn'
 
-/** Loads in the background once the face model is up; a failed load just means no phone signal. */
-function ensurePhoneDetector(): void {
-  if (phoneDetectorPromise || !visionFileset) return
+/** Loads in the background once the face model is up; a failed load just means no body / phone signal (fail open). */
+function ensureObjectDetector(): void {
+  if (objectDetectorPromise || !visionFileset) return
   const fileset = visionFileset
-  phoneDetectorPromise = (async () => {
-    try {
-      phoneDetector = await ObjectDetector.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: PHONE_MODEL_URL, delegate: 'CPU' },
+  objectDetectorPromise = (async () => {
+    objectDetector = await createObjectDetector(
+      fileset,
+      {
         runningMode: 'VIDEO',
-        categoryAllowlist: ['cell phone'],
-        scoreThreshold: 0.5,
-        maxResults: 1,
-      })
-      return phoneDetector
-    } catch (err) {
-      console.warn('[face-tracker] phone detector unavailable', err)
-      return null
-    }
+        categoryAllowlist: ['person', 'cell phone'],
+        scoreThreshold: OBJECT_MIN_SCORE,
+        maxResults: OBJECT_MAX_RESULTS,
+      },
+      visionSource,
+    )
+    if (!objectDetector) console.warn('[face-tracker] person/phone detector unavailable — faces only')
+    return objectDetector
   })()
+}
+
+/** Pure: person boxes (normalised to the frame) and whether a phone is in view, from one detector result. */
+export function objectsFromResult(
+  result: Pick<ObjectDetectorResult, 'detections'>,
+  frameWidth: number,
+  frameHeight: number,
+): { persons: PersonDetection[]; phone: boolean } {
+  const persons: PersonDetection[] = []
+  let phone = false
+  for (const d of result.detections ?? []) {
+    const cat = d.categories?.[0]
+    const box = d.boundingBox
+    if (!cat || !box || !(frameWidth > 0) || !(frameHeight > 0)) continue
+    if (cat.categoryName === 'cell phone') {
+      if (cat.score >= PHONE_MIN_SCORE) phone = true
+      continue
+    }
+    if (cat.categoryName !== 'person') continue
+    persons.push({
+      score: cat.score,
+      box: {
+        x: box.originX / frameWidth,
+        y: box.originY / frameHeight,
+        w: box.width / frameWidth,
+        h: box.height / frameHeight,
+      },
+    })
+  }
+  return { persons, phone }
 }
 
 async function getLandmarker(): Promise<FaceLandmarker | null> {
@@ -124,6 +171,7 @@ async function getLandmarker(): Promise<FaceLandmarker | null> {
       )
       if (!created) return null
       visionFileset = created.fileset
+      visionSource = created.source
       return created.landmarker
     })()
   }
@@ -133,6 +181,20 @@ async function getLandmarker(): Promise<FaceLandmarker | null> {
 /** Start loading the model early (e.g. as soon as the camera is on). */
 export function preloadFaceTracker(): void {
   void getLandmarker()
+}
+
+function faceBox(landmarks: Array<{ x: number; y: number }>): NormBox {
+  let minX = 1
+  let maxX = 0
+  let minY = 1
+  let maxY = 0
+  for (const pt of landmarks) {
+    if (pt.x < minX) minX = pt.x
+    if (pt.x > maxX) maxX = pt.x
+    if (pt.y < minY) minY = pt.y
+    if (pt.y > maxY) maxY = pt.y
+  }
+  return { x: minX, y: minY, w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) }
 }
 
 function boxArea(landmarks: Array<{ x: number; y: number }>): number {
@@ -226,20 +288,23 @@ export function irisOffsetFromLandmarks(landmarks?: ReadonlyArray<{ x: number; y
 export function observationFromResult(result: Pick<FaceLandmarkerResult, 'faceLandmarks' | 'faceBlendshapes' | 'facialTransformationMatrixes'>): {
   observation: FaceObservation
   areas: number[]
+  boxes: NormBox[]
 } {
   const faces = result.faceLandmarks ?? []
   const areas = faces.map((lm) => boxArea(lm))
+  const boxes = faces.map((lm) => faceBox(lm))
   const count = countRealFaces(areas)
   // Measure the main (largest) face, not whichever face the model listed first.
   const main = areas.length ? areas.indexOf(Math.max(...areas)) : -1
   if (main < 0) {
-    return { observation: { faceCount: 0, yawDeg: 0, pitchDeg: 0, gazeScore: 0, gazeDirection: 'center' }, areas }
+    return { observation: { faceCount: 0, yawDeg: 0, pitchDeg: 0, gazeScore: 0, gazeDirection: 'center' }, areas, boxes }
   }
   const { yawDeg, pitchDeg } = headAnglesFromMatrix(result.facialTransformationMatrixes?.[main]?.data)
   const gaze = eyeGazeFromBlendshapes(result.faceBlendshapes?.[main]?.categories)
   return {
     observation: { faceCount: count, yawDeg, pitchDeg, ...gaze, irisX: irisOffsetFromLandmarks(faces[main]) },
     areas,
+    boxes,
   }
 }
 
@@ -421,9 +486,11 @@ export class FaceTracker {
   private videoTime = -1
   private frameAt = performance.now()
   private disposed = false
-  private phoneTs = -1
-  private phoneFrame = 0
+  private objectTs = -1
+  private objectFrame = 0
   private phoneSeen: boolean | undefined = undefined
+  private persons: PersonDetection[] | null = null
+  private personsAt = 0
   /** Measurements from the last analysed frame (null when no frame could be analysed). */
   lastObservation: FaceObservation | null = null
   multiPersonStreak = 0
@@ -496,9 +563,15 @@ export class FaceTracker {
       return unable('Camera check interrupted — hold on a moment')
     }
 
-    const { observation, areas } = observationFromResult(result)
+    const { observation, areas, boxes } = observationFromResult(result)
     const count = observation.faceCount
-    this.lastObservation = { ...observation, phoneDetected: this.detectPhone(canvas) }
+    const phoneDetected = this.detectObjects(canvas)
+    const persons = this.persons && performance.now() - this.personsAt <= OBJECT_STALE_MS ? this.persons : null
+    this.lastObservation = {
+      ...observation,
+      phoneDetected,
+      people: peopleSignal(boxes.map((box) => ({ box })), persons),
+    }
 
     if (count > 1) {
       this.multiPersonStreak += 1
@@ -520,19 +593,28 @@ export class FaceTracker {
     return buildStatus(count, { yaw, area: bestArea, lookingForward: Math.abs(yaw) < YAW_WARN })
   }
 
-  /** Best-effort phone check on the same downscaled frame, about once a second. */
-  private detectPhone(canvas: HTMLCanvasElement): boolean | undefined {
-    ensurePhoneDetector()
-    if (!phoneDetector) return undefined
-    this.phoneFrame = (this.phoneFrame + 1) % PHONE_EVERY_N_FRAMES
-    if (this.phoneFrame !== 0) return this.phoneSeen
+  /**
+   * Best-effort person + phone pass on the same downscaled frame (every OBJECT_EVERY_N_FRAMES samples). Returns whether
+   * a phone is in view; person boxes are kept for {@link peopleSignal}. Any failure just drops the body signal.
+   */
+  private detectObjects(canvas: HTMLCanvasElement): boolean | undefined {
+    ensureObjectDetector()
+    const detector = objectDetector
+    if (!detector) return undefined
+    this.objectFrame = (this.objectFrame + 1) % OBJECT_EVERY_N_FRAMES
+    if (this.objectFrame !== 0) return this.phoneSeen
     let ts = Math.floor(performance.now())
-    if (ts <= this.phoneTs) ts = this.phoneTs + 1
-    this.phoneTs = ts
+    if (ts <= this.objectTs) ts = this.objectTs + 1
+    this.objectTs = ts
     try {
-      this.phoneSeen = phoneDetector.detectForVideo(canvas, ts).detections.length > 0
-    } catch {
+      const { persons, phone } = objectsFromResult(detector.detectForVideo(canvas, ts), canvas.width, canvas.height)
+      this.phoneSeen = phone
+      this.persons = persons
+      this.personsAt = performance.now()
+    } catch (err) {
+      console.warn('[face-tracker] object detection error', err)
       this.phoneSeen = undefined
+      this.persons = null
     }
     return this.phoneSeen
   }

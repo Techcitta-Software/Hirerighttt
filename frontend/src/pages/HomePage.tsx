@@ -5,13 +5,14 @@ import { JobLinkNotice } from '../components/JobLinkNotice'
 import { HeroSection } from './home/HeroSection'
 import { HowItWorksSection } from './home/HowItWorksSection'
 import { WhatYouGetSection } from './home/WhatYouGetSection'
+import { QuestionsSection } from './home/QuestionsSection'
 import { ClosingSection } from './home/ClosingSection'
 import { ConversationPreviewDialog } from './home/ConversationPreviewDialog'
 import { SECTION_ID, scrollToSection } from './home/scrollToSection'
 import styles from './HomePage.module.css'
 
 /**
- * Public home page: hero → how it works (#how) → what you get (#report) → closing CTA.
+ * Public home page: hero → how it works (#how) → what you get (#report) → before you start (questions) → closing CTA.
  * Both "start" buttons open an in-page conversation preview; nothing is saved and no sign-in is needed.
  */
 export function HomePage() {
@@ -37,13 +38,18 @@ export function HomePage() {
 
   return (
     <div className={styles.page}>
+      {/* The shared nav has no skip link; this one lets keyboard users jump past it. */}
+      <a className={styles.skipLink} href="#top">
+        skip to content
+      </a>
       <MarketingNavBar />
 
-      <main id="top">
+      <main id="top" tabIndex={-1} className={styles.main}>
         <JobLinkNotice />
         <HeroSection onStart={openPreview} />
         <HowItWorksSection />
         <WhatYouGetSection />
+        <QuestionsSection />
         <ClosingSection onStart={openPreview} />
       </main>
 

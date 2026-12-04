@@ -70,6 +70,80 @@ def invite_attempt_used(db: dict, invite_token: str) -> bool:
 
 _COUNTERS = ("faceViolations", "sideLookWarnings", "tooFarWarnings")
 
+# Bounds for browser-reported multi-person data (hr.interview_integrity.max_faces_seen is a smallint).
+MAX_FACES_SEEN = 20
+MAX_MULTI_PERSON_INCIDENTS = 1000
+MAX_MULTI_PERSON_SECONDS = 6 * 60 * 60
+_MULTI_FLAG_TYPES = frozenset({"MULTI_FACE", "MULTIPLE_FACES_DETECTED"})
+
+
+def _bounded_int(value: Any, hi: int) -> int:
+    if isinstance(value, bool):
+        return 0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0
+    if number != number or number in (float("inf"), float("-inf")):
+        return 0
+    return int(max(0, min(hi, number)))
+
+
+def _bounded_seconds(value: Any) -> float:
+    if isinstance(value, bool):
+        return 0.0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if number != number or number in (float("inf"), float("-inf")):
+        return 0.0
+    return max(0.0, min(float(MAX_MULTI_PERSON_SECONDS), number))
+
+
+def _section_seconds(section: dict) -> float:
+    duration = section.get("durationSec")
+    if duration is None:
+        start, end = section.get("startSec"), section.get("endSec")
+        if isinstance(start, (int, float)) and isinstance(end, (int, float)):
+            duration = float(end) - float(start)
+    return _bounded_seconds(duration)
+
+
+def merge_multi_person(merged: dict, client: dict, server: dict, server_logs: list) -> None:
+    """Multi-person ("another person on camera") counts, consistent with the flagged sections.
+
+    An incident is one continuous period with more than one person in view (debounced in the browser). The count and
+    total seconds take the largest of: what the browser reported, what the server recorded during the interview, and
+    what the MULTI_FACE flagged sections / stored MULTIPLE_FACES_DETECTED review events show. Any incident means the
+    interview was not single-person and at least two people were seen.
+    """
+    sections = [f for f in merged.get("flaggedSections") or [] if isinstance(f, dict)]
+    multi_sections = [f for f in sections if str(f.get("type") or f.get("eventType") or "") in _MULTI_FLAG_TYPES]
+    multi_logs = [e for e in server_logs if e.get("eventType") == "MULTIPLE_FACES_DETECTED"]
+    incidents = max(
+        _bounded_int(client.get("multiplePeopleIncidents"), MAX_MULTI_PERSON_INCIDENTS),
+        _bounded_int(server.get("multiplePeopleIncidents"), MAX_MULTI_PERSON_INCIDENTS),
+        len(multi_sections),
+        len(multi_logs),
+    )
+    incidents = min(incidents, MAX_MULTI_PERSON_INCIDENTS)
+    seconds = max(
+        _bounded_seconds(client.get("multiplePeopleSeconds")),
+        _bounded_seconds(server.get("multiplePeopleSeconds")),
+        min(float(MAX_MULTI_PERSON_SECONDS), sum(_section_seconds(f) for f in multi_sections)),
+    )
+    peak = 0
+    for f in multi_sections:
+        metrics = f.get("peakMetrics") if isinstance(f.get("peakMetrics"), dict) else {}
+        peak = max(peak, _bounded_int(metrics.get("faceCount"), MAX_FACES_SEEN))
+    merged["multiplePeopleIncidents"] = incidents
+    merged["multiplePeopleSeconds"] = round(seconds, 1)
+    faces = max(_bounded_int(merged.get("maxFacesSeen"), MAX_FACES_SEEN), peak, 2 if incidents else 1)
+    merged["maxFacesSeen"] = min(MAX_FACES_SEEN, faces)
+    if incidents:
+        merged["singlePersonOk"] = False
+
 
 def merge_server_integrity(session: dict, client: dict | None) -> dict:
     """Integrity data for scoring (V-14). Proctoring runs in the browser, so the client report is used, but it can
@@ -109,4 +183,5 @@ def merge_server_integrity(session: dict, client: dict | None) -> dict:
     merged["flaggedSections"] = client_sections if len(client_sections) >= len(server_sections) else server_sections
     if not merged["flaggedSections"] and client_logs:
         merged["flaggedSections"] = review_logs_to_flag_sections(merged["logs"])
+    merge_multi_person(merged, client, server, server_logs)
     return merged

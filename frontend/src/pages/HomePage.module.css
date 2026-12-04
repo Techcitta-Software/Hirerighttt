@@ -4,8 +4,8 @@
    One accent (indigo), one sans family + an italic serif for a single accent
    word, hairlines instead of card grids.
 
-   Order follows the page: tokens + base → shared pieces → hero (+ interview
-   preview) → sections → how it works → what you get (+ report preview) →
+   Order follows the page: tokens + base → shared pieces → hero → sections →
+   how it works → what you get (+ report preview) → questions →
    closing → dialog → motion → responsive (960 / 860 / 600).
    ========================================================================== */
 
@@ -29,6 +29,7 @@
   --wash-2: #faf9ff;
   --bubble: #f2f2f8;
   --line: #e6e7f0;
+  --tile: #e7e6f1;
 
   /* Type + motion */
   --serif: Georgia, 'Times New Roman', serif;
@@ -43,12 +44,13 @@
   /* Height of the sticky marketing nav: in-page jumps (#how, #report) land just below it. */
   --nav-offset: 84px;
   /* How much of the hero product card sits below the wash, on white. */
-  --stage-overlap: 200px;
+  --hero-bottom: clamp(80px, 8vw, 112px);
 
   /* Shape */
   --radius-pill: 999px;
   --radius-card: 20px;
   --radius-inner: 14px;
+  --radius-tile: 12px;
   --shadow-card:
     0 1px 2px rgb(var(--ink-rgb) / 0.04),
     0 24px 48px -28px rgb(var(--ink-rgb) / 0.2);
@@ -81,6 +83,34 @@
 .page a:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
+}
+
+/* Skip link: off-screen until focused, then a pill over the nav's top-left corner. */
+.skipLink {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 1100;
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--on-brand) !important;
+  font-size: 14px;
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+
+.skipLink:focus-visible {
+  transform: none;
+}
+
+/* Takes focus from the skip link; no ring around the whole page body. */
+.main {
+  scroll-margin-top: var(--nav-offset);
+}
+
+.main:focus {
+  outline: none;
 }
 
 /* ─── Shared pieces ───────────────────────────────────────────────────── */
@@ -120,6 +150,7 @@
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .button {
@@ -201,15 +232,15 @@
 .hero {
   position: relative;
   isolation: isolate;
-  padding: clamp(96px, 9vw, 128px) 0 0;
+  padding: clamp(96px, 9vw, 128px) 0 var(--hero-bottom);
   background: var(--paper);
   text-align: center;
 }
 
-/* Static backdrop: one soft brand wash that fades out behind the lower half of the product card. */
+/* Static backdrop: one soft brand wash that fades into the page at the bottom of the hero. */
 .heroBackdrop {
   position: absolute;
-  inset: 0 0 var(--stage-overlap) 0;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
   background:
@@ -269,44 +300,35 @@
   text-decoration-color: var(--brand-line) !important;
   text-decoration-thickness: 2px !important;
   text-underline-offset: 6px;
-  transition: text-decoration-color 0.2s;
 }
 
 .heroLink:hover {
   text-decoration-color: var(--brand) !important;
 }
 
+/* The hero's bottom space already separates it from "how it works": keep that section's top tight. */
+.hero + .section {
+  padding-top: clamp(32px, 4vw, 56px);
+}
+
 .heroLink:focus-visible {
   border-radius: 6px;
 }
 
-/* The product itself is the hero visual: one interview card, half on the wash, half on white. */
-.heroStage {
-  width: 100%;
-  max-width: 640px;
-  margin-top: 80px;
-  text-align: left;
+/* The hero is still: no transitions or hover motion inside it, apart from the CTA's own colour change. */
+.hero .button {
+  transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease);
 }
 
-.heroStage .chatCard {
-  box-shadow:
-    0 1px 2px rgb(var(--ink-rgb) / 0.04),
-    0 40px 80px -40px rgb(40 34 140 / 0.35);
+.hero .arrow {
+  transition: none;
 }
 
-.heroStage .caption {
-  text-align: center;
+.hero .button:hover .arrow {
+  transform: none;
 }
 
-/* ─── Interview preview (hero card; static, decorative except the caption) ── */
-
-.chat {
-  margin: 0;
-  padding: 0;
-}
-
-/* Both product previews share one card treatment. */
-.chatCard,
+/* The sample report's card. */
 .sampleCard {
   overflow: hidden;
   border: 1px solid var(--line);
@@ -315,15 +337,9 @@
   box-shadow: var(--shadow-card);
 }
 
-.chatHead {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 18px 24px;
-  border-bottom: 1px solid var(--line);
-}
-
-.chatAvatar {
+/* Small round portrait of ava (step 2, report note, dialog, closing). The gradient + initial is the fallback. */
+.chatAvatar,
+.avaDot {
   flex: none;
   display: grid;
   place-items: center;
@@ -334,112 +350,23 @@
   color: var(--on-brand);
   font-size: 15px;
   font-weight: 800;
-  box-shadow: 0 0 0 4px var(--brand-soft);
-}
-
-.chatWho {
-  display: grid;
-  line-height: 1.25;
-}
-
-.chatWho strong {
-  font-size: 15px;
-}
-
-.chatWho span {
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.chatStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  color: var(--brand);
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-/* Static "listening" indicator: four fixed bars, no motion (the hero stays still). */
-.wave {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 12px;
-}
-
-.wave i {
-  width: 3px;
-  border-radius: 2px;
-  background: var(--brand);
-}
-
-.wave i:nth-child(1) { height: 6px; }
-.wave i:nth-child(2) { height: 12px; }
-.wave i:nth-child(3) { height: 9px; }
-.wave i:nth-child(4) { height: 4px; }
-
-.chatBody {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 24px;
-}
-
-.bubbleAva,
-.bubbleYou {
-  max-width: 78%;
-  margin: 0;
-  padding: 12px 16px;
-  font-size: 14.5px;
-  line-height: 1.5;
-}
-
-.bubbleAva {
-  align-self: flex-start;
-  border-radius: 4px 16px 16px 16px;
-  background: var(--bubble);
-  color: var(--ink);
-}
-
-.bubbleYou {
-  align-self: flex-end;
-  border-radius: 16px 4px 16px 16px;
-  background: var(--brand);
-  color: var(--on-brand);
-}
-
-.chatFoot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 24px 16px;
-  border-top: 1px solid var(--line);
-}
-
-.chatMic {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-
-.chatInput {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  color: var(--muted);
-  font-size: 13.5px;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.avaDot {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+
+.chatAvatar img,
+.avaDot img,
+.stepAva img,
+.closingAva img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* ─── Sections (shared) ───────────────────────────────────────────────── */
@@ -478,6 +405,7 @@
   color: var(--ink-2);
   font-size: 16px;
   line-height: 1.6;
+  text-wrap: pretty;
 }
 
 .sectionTitle {
@@ -496,6 +424,7 @@
   color: var(--ink-2);
   font-size: 18px;
   line-height: 1.6;
+  text-wrap: pretty;
 }
 
 /* ─── How it works: three columns on one hairline ─────────────────────── */
@@ -529,12 +458,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Step 2: ava's face in the number circle. */
+.stepAva {
+  overflow: hidden;
+  box-shadow: 0 0 0 4px var(--brand-soft);
+}
+
 .stepTitle {
   margin: 0;
   font-size: 20px;
   font-weight: 800;
   line-height: 1.3;
   letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 .stepText {
@@ -543,6 +479,7 @@
   color: var(--ink-2);
   font-size: 16px;
   line-height: 1.6;
+  text-wrap: pretty;
 }
 
 /* ─── What you get: copy + list next to the sample report ─────────────── */
@@ -591,26 +528,19 @@
     center / 16px no-repeat;
 }
 
-/* Report preview: static product UI, card treatment shared with the interview card above. */
+/* Report preview: static product UI. */
 .sample {
   justify-self: end;
   width: 100%;
-  max-width: 600px;
+  max-width: 520px;
   margin: 0;
-}
-
-.sampleCard {
-  --card-pad: 28px;
-  padding: 4px var(--card-pad) 24px;
 }
 
 .sampleHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 calc(-1 * var(--card-pad));
-  padding: 18px var(--card-pad);
-  border-bottom: 1px solid var(--line);
+  padding: 18px 24px;
 }
 
 .sampleBrand {
@@ -629,16 +559,69 @@
   text-transform: uppercase;
 }
 
-.sampleScoreRow {
+/* Each block sits on a hairline. */
+.sampleBlock {
+  padding: 20px 24px;
+  border-top: 1px solid var(--line);
+}
+
+.sampleLabel {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* Roles that fit: the first thing the report shows. */
+.sampleRoles {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sampleRoles li {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 22px 0;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+}
+
+.sampleRoles li + li {
+  border-top: 1px solid var(--line);
+}
+
+.sampleRole {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.sampleMatch {
+  flex: none;
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Score: the ring on the left, the three areas on the right. */
+.sampleScore {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+}
+
+.sampleScoreMain {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
 }
 
 .sampleRing {
   --score: 0;
-  flex: none;
   display: grid;
   place-items: center;
   width: 72px;
@@ -655,55 +638,29 @@
   font-variant-numeric: tabular-nums;
 }
 
-.sampleLabel {
-  margin: 0 0 6px;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.sampleSummary {
+.sampleRingLabel {
   margin: 0;
-  color: var(--ink-2);
-  font-size: 14px;
-  line-height: 1.55;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-.sampleBlock {
-  padding: 18px 0;
-  border-top: 1px solid var(--line);
-}
-
-.sampleBars,
-.sampleRoles {
+.sampleBars {
   display: grid;
-  gap: 12px;
-  margin: 8px 0 0;
+  gap: 10px;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
   font-size: 14px;
 }
 
-.sampleRoles li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--ink-2);
-}
-
-.sampleMatch {
-  flex: none;
-  color: var(--brand);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
 .sampleBars li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  row-gap: 6px;
+  row-gap: 4px;
   align-items: center;
+  line-height: 1.4;
 }
 
 .sampleBarLabel {
@@ -718,7 +675,7 @@
 .sampleTrack {
   grid-column: 1 / -1;
   height: 6px;
-  border-radius: var(--radius-pill);
+  border-radius: 3px;
   background: var(--brand-soft);
   overflow: hidden;
 }
@@ -734,13 +691,108 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
-  padding-bottom: 0;
 }
 
 .sampleNote {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+}
+
+/* ava's note: replaces a summary sentence with her voice. */
+.sampleAva {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 24px 24px;
+  padding: 14px 16px;
+  border-radius: var(--radius-tile);
+  background: var(--brand-soft);
+}
+
+.sampleAvaLabel {
+  margin: 0 0 2px;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.sampleAvaText {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* ─── Before you start: heading in the first column, answers in the other two ── */
+
+.faq {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--grid-gap);
+  align-items: start;
+}
+
+/* All three columns start on the same hairline, like the steps above. */
+.faqHead {
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.faqLead {
+  max-width: 340px;
+  margin: 20px 0 0;
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.inlineLink {
+  color: var(--brand) !important;
+  font-weight: 700;
+  text-decoration: underline !important;
+  text-decoration-color: var(--brand-line) !important;
+  text-decoration-thickness: 2px !important;
+  text-underline-offset: 3px;
+}
+
+.inlineLink:hover {
+  text-decoration-color: var(--brand) !important;
+}
+
+.faqList {
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--grid-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.faqItem {
+  padding: 24px 0 28px;
+  border-top: 1px solid var(--line);
+}
+
+.faqQ {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.faqA {
+  max-width: 400px;
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font-size: 15.5px;
+  line-height: 1.6;
+  text-wrap: pretty;
 }
 
 /* ─── Closing: a quiet bookend to the hero wash ──────────────────────── */
@@ -760,13 +812,30 @@
   align-items: center;
 }
 
+.closingAva {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 28px;
+  border-radius: 50%;
+  background: var(--tile);
+  color: var(--brand);
+  font-size: 28px;
+  font-weight: 800;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 6px #fff,
+    0 0 0 7px var(--brand-line);
+}
+
 .closingTitle {
   max-width: 760px;
   margin: 0;
-  font-size: clamp(32px, 4.4vw, 56px);
+  font-size: clamp(32px, 3.6vw, 48px);
   font-weight: 800;
   line-height: 1.08;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.032em;
   text-wrap: balance;
 }
 
@@ -780,6 +849,18 @@
   margin: 20px 0 40px;
   color: var(--ink-2);
   font-size: 18px;
+  text-wrap: pretty;
+}
+
+.closingMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 /* ─── Dialog: conversation preview ────────────────────────────────────── */
@@ -834,6 +915,7 @@
   line-height: 1.25;
   letter-spacing: -0.02em;
   outline: none;
+  text-wrap: balance;
 }
 
 .dialogClose {
@@ -971,15 +1053,36 @@
 
 /* ─── Responsive ──────────────────────────────────────────────────────── */
 
-/* What you get: copy above the sample report. */
+/* What you get: copy above the sample report, card full width. */
 @media (max-width: 960px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
     gap: 56px;
   }
 
+  /* Aligned with the copy's left edge. */
   .sample {
     justify-self: start;
+    max-width: 560px;
+  }
+
+  /* Questions: heading above, answers in two columns. */
+  .faq {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .faqHead {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .faqLead {
+    max-width: 520px;
+  }
+
+  .faqList {
+    grid-column: auto;
+    margin-top: 40px;
   }
 }
 
@@ -1029,13 +1132,15 @@
   .stepText {
     max-width: 520px;
   }
+
+
 }
 
-/* Phones: left-aligned hero and closing, full-width CTAs, tighter cards. */
+/* Phones: left-aligned hero and closing, full-width CTAs. */
 @media (max-width: 600px) {
   .page {
     --section-y: 72px;
-    --stage-overlap: 120px;
+    --hero-bottom: 64px;
   }
 
   .hero {
@@ -1077,36 +1182,48 @@
     margin-top: 16px;
   }
 
-  .heroStage {
-    margin-top: 48px;
-  }
 
-  .heroStage .caption {
-    text-align: left;
-  }
 
-  .chatHead,
-  .chatBody {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .chatFoot {
-    padding: 12px 16px 14px;
-  }
-
-  .bubbleAva,
-  .bubbleYou {
-    max-width: 92%;
-  }
-
-  .sampleCard {
-    --card-pad: 20px;
-    padding-bottom: 20px;
-  }
 
   .sampleHead {
-    padding-block: 16px;
+    padding: 16px 20px;
+  }
+
+  .sampleBlock {
+    padding: 20px;
+  }
+
+  .sampleAva {
+    margin: 0 20px 20px;
+  }
+
+  .sample {
+    max-width: none;
+  }
+
+  .sampleScore {
+    column-gap: 16px;
+  }
+
+  .sampleRing {
+    width: 60px;
+    height: 60px;
+  }
+
+  .sampleRing span {
+    font-size: 19px;
+  }
+
+  .faqList {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .faqItem {
+    padding: 20px 0 24px;
+  }
+
+  .faqItem:last-child {
+    border-bottom: 1px solid var(--line);
   }
 
   .closing {
@@ -1125,11 +1242,26 @@
     font-size: 17px;
   }
 
+  .closingMeta {
+    justify-content: flex-start;
+  }
+
   .dialog {
     padding: 28px 20px 22px;
   }
 
   .dialogTitle {
     font-size: 21px;
+  }
+}
+
+/* Narrow phones: ring above the area bars. */
+@media (max-width: 340px) {
+  .sampleScore {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sampleScoreMain {
+    justify-self: start;
   }
 }

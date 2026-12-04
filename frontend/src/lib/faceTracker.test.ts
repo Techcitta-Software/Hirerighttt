@@ -3,6 +3,7 @@ import {
   eyeGazeFromBlendshapes,
   headAnglesFromMatrix,
   irisOffsetFromLandmarks,
+  objectsFromResult,
   observationFromResult,
 } from './faceTracker'
 
@@ -122,5 +123,29 @@ describe('observationFromResult', () => {
     expect(observationFromResult({ faceLandmarks: [], faceBlendshapes: [], facialTransformationMatrixes: [] }).observation).toMatchObject({
       faceCount: 0,
     })
+  })
+})
+
+describe('objectsFromResult', () => {
+  const det = (name: string, score: number, x: number, y: number, w: number, h: number) => ({
+    categories: [{ categoryName: name, score, index: 0, displayName: '' }],
+    boundingBox: { originX: x, originY: y, width: w, height: h, angle: 0 },
+    keypoints: [],
+  })
+
+  it('normalises person boxes to the frame and flags a confident phone', () => {
+    const out = objectsFromResult(
+      { detections: [det('person', 0.9, 80, 24, 160, 216), det('cell phone', 0.6, 10, 10, 20, 30), det('person', 0.4, 288, 60, 32, 180)] },
+      320,
+      240,
+    )
+    expect(out.phone).toBe(true)
+    expect(out.persons).toHaveLength(2)
+    expect(out.persons[0]).toEqual({ score: 0.9, box: { x: 0.25, y: 0.1, w: 0.5, h: 0.9 } })
+  })
+
+  it('ignores a low-score phone and unknown labels', () => {
+    const out = objectsFromResult({ detections: [det('cell phone', 0.4, 0, 0, 10, 10), det('dog', 0.9, 0, 0, 100, 100)] }, 320, 240)
+    expect(out).toEqual({ persons: [], phone: false })
   })
 })

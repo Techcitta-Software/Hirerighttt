@@ -686,6 +686,9 @@ def _finalize_score_payload(
             "cameraOffByChoice": bool(integrity.get("cameraOffByChoice")),
             "sideLookWarnings": int(integrity.get("sideLookWarnings") or 0),
             "tooFarWarnings": int(integrity.get("tooFarWarnings") or 0),
+            # Debounced "another person on camera" incidents (validated in interview_integrity.merge_multi_person).
+            "multiplePeopleIncidents": _safe_int(integrity.get("multiplePeopleIncidents")),
+            "multiplePeopleSeconds": _safe_float(integrity.get("multiplePeopleSeconds")),
         },
         "agent": agent,
         "scoring": scoring,
@@ -822,3 +825,21 @@ def score_session(
         duration_seconds=duration_seconds,
         fresher=fresher,
     )
+
+
+def _safe_int(value: Any) -> int:
+    """Non-negative int from a browser-reported number (bad input -> 0)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0
+    return int(number) if number == number and 0 <= number < 1e9 else 0
+
+
+def _safe_float(value: Any) -> float:
+    """Non-negative float (1 decimal) from a browser-reported number (bad input -> 0.0)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return round(number, 1) if number == number and 0 <= number < 1e9 else 0.0

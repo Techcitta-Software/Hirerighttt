@@ -7,6 +7,7 @@
  */
 
 import type { FaceObservation } from './faceTracker'
+import { describeIncident, type MultiPersonIncident } from './multiPersonMonitor'
 import { GazeDetector, type GazeInterval } from './gazeDetector'
 import type { InterviewFlagSection } from './store'
 
@@ -34,8 +35,43 @@ export class InterviewProctorEngine {
   private onFlagCreated?: (flag: InterviewFlagSection) => void
   private lastObservation: FaceObservation | null = null
 
-  constructor(onFlagCreated?: (flag: InterviewFlagSection) => void) {
+  private readonly externalMultiPerson: boolean
+  private multiTurn = new Map<string, { turnIndex: number; questionText: string }>()
+
+  /**
+   * `externalMultiPerson`: MULTI_FACE sections come from {@link observeMultiPerson} (MultiPersonMonitor, faces + bodies)
+   * instead of this engine's face count, so each incident is flagged exactly once.
+   */
+  constructor(onFlagCreated?: (flag: InterviewFlagSection) => void, options: { externalMultiPerson?: boolean } = {}) {
     this.onFlagCreated = onFlagCreated
+    this.externalMultiPerson = Boolean(options.externalMultiPerson)
+  }
+
+  /** One multi-person incident phase. The flag is created when the incident ends (at the turn it started in). */
+  observeMultiPerson(incident: MultiPersonIncident, phase: 'start' | 'update' | 'end') {
+    if (!this.running) return
+    if (!this.multiTurn.has(incident.id)) {
+      this.multiTurn.set(incident.id, { turnIndex: this.currentTurnIndex, questionText: this.currentQuestionText })
+    }
+    if (phase !== 'end') return
+    const ctx = this.multiTurn.get(incident.id)!
+    this.multiTurn.delete(incident.id)
+    const startSec = Number((incident.startMs / 1000).toFixed(1))
+    const endSec = Math.max(startSec + 0.1, Number((incident.endMs / 1000).toFixed(1)))
+    const flag: InterviewFlagSection = {
+      id: `flag_multi_${ctx.turnIndex}_${Math.round(startSec * 10)}`,
+      type: 'MULTI_FACE',
+      severity: 'high',
+      turnIndex: ctx.turnIndex,
+      questionText: ctx.questionText,
+      startSec,
+      endSec,
+      durationSec: Number((endSec - startSec).toFixed(1)),
+      reason: describeIncident(incident),
+      peakMetrics: { faceCount: Math.max(2, incident.maxPeople) },
+    }
+    this.completedFlags.push(flag)
+    this.onFlagCreated?.(flag)
   }
 
   setTurnContext(turnIndex: number, questionText: string) {
@@ -48,6 +84,7 @@ export class InterviewProctorEngine {
     this.recordingStartWallMs = recordingStartWallMs
     this.detector = this.newDetector()
     this.contexts.clear()
+    this.multiTurn.clear()
     this.completedFlags = []
     this.running = true
   }
@@ -74,7 +111,9 @@ export class InterviewProctorEngine {
   }
 
   private newDetector() {
-    return new GazeDetector((interval, phase) => this.onInterval(interval, phase))
+    return new GazeDetector((interval, phase) => this.onInterval(interval, phase), {
+      multiFace: !this.externalMultiPerson,
+    })
   }
 
   private onInterval(interval: GazeInterval, phase: 'start' | 'update' | 'end') {

@@ -176,6 +176,9 @@ export type IntegritySnapshot = {
   cameraOffByChoice?: boolean
   sideLookWarnings?: number
   tooFarWarnings?: number
+  /** Debounced "another person on camera" incidents (one per continuous period) and their total length. */
+  multiplePeopleIncidents?: number
+  multiplePeopleSeconds?: number
   logs?: IntegrityLogEvent[]
   /** Sent to API on score; processed into integrity.proctoring server-side. */
   flaggedSections?: import('./store').InterviewFlagSection[]
@@ -657,6 +660,8 @@ Return ONLY valid JSON. Use candidate-facing category labels (NOT internal rubri
         banReason: options.integrity.banReason,
         sideLookWarnings: options.integrity.sideLookWarnings,
         tooFarWarnings: options.integrity.tooFarWarnings,
+        multiplePeopleIncidents: options.integrity.multiplePeopleIncidents,
+        multiplePeopleSeconds: options.integrity.multiplePeopleSeconds,
         logs: options.integrity.logs,
       },
     }

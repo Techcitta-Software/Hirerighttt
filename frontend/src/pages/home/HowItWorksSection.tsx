@@ -1,3 +1,5 @@
+import { InterviewerPortrait } from '../../components/interview/InterviewerPortrait'
+import { defaultInterviewer } from '../../lib/interviewerPersona'
 import { STEPS } from './content'
 import { SECTION_ID } from './scrollToSection'
 import styles from '../HomePage.module.css'
@@ -23,9 +25,16 @@ export function HowItWorksSection() {
         <ol className={styles.steps}>
           {STEPS.map((step, i) => (
             <li key={step.title} className={styles.step}>
-              <span className={styles.stepNumber} aria-hidden="true">
-                {i + 1}
-              </span>
+              {i === 1 ? (
+                // ava's face marks the conversation step; the <ol> still announces it as item 2.
+                <span className={`${styles.stepNumber} ${styles.stepAva}`} aria-hidden="true">
+                  <InterviewerPortrait persona={defaultInterviewer()} px={32} alt="" name="ava" fallback={i + 1} />
+                </span>
+              ) : (
+                <span className={styles.stepNumber} aria-hidden="true">
+                  {i + 1}
+                </span>
+              )}
               <h3 className={styles.stepTitle}>{step.title}</h3>
               <p className={styles.stepText}>{step.text}</p>
             </li>

@@ -252,6 +252,9 @@ export type InterviewResult = {
     cameraOffByChoice?: boolean
     sideLookWarnings?: number
     tooFarWarnings?: number
+    /** Debounced "another person on camera" incidents and their total length (seconds). */
+    multiplePeopleIncidents?: number
+    multiplePeopleSeconds?: number
     logs?: IntegrityLogEvent[]
     proctoring?: InterviewProctoringSummary
   }

@@ -6,7 +6,13 @@
  * build assets, so they always match the JS bundle) and the face model lives in `public/mediapipe/`. Each source gets a
  * time limit, so a CDN that hangs falls through to the local copy instead of leaving the interview without proctoring.
  */
-import { FaceLandmarker, FilesetResolver, type FaceLandmarkerOptions } from '@mediapipe/tasks-vision'
+import {
+  FaceLandmarker,
+  FilesetResolver,
+  ObjectDetector,
+  type FaceLandmarkerOptions,
+  type ObjectDetectorOptions,
+} from '@mediapipe/tasks-vision'
 import localWasmLoaderUrl from '@mediapipe/tasks-vision/vision_wasm_internal.js?url'
 import localWasmBinaryUrl from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url'
 
@@ -19,6 +25,16 @@ export const CDN_WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-visi
 export const CDN_FACE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
 export const LOCAL_FACE_MODEL_URL = '/mediapipe/face_landmarker.task'
+/** COCO object detector (EfficientDet-Lite0): people in frame (second-person check) and phones. */
+export const CDN_OBJECT_MODEL_URL =
+  'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite'
+export const LOCAL_OBJECT_MODEL_URL = '/mediapipe/efficientdet_lite0.tflite'
+
+/**
+ * Delegate order. CPU first on purpose: the GPU delegate blocks the main thread on a synchronous readPixels every
+ * frame, which stalls speech and typing in the interview room. GPU is only the fallback.
+ */
+export const DELEGATE_ORDER = ['CPU', 'GPU'] as const
 
 /** Per-source time limit for fetching + compiling the runtime and model. */
 const SOURCE_TIMEOUT_MS = 20_000
@@ -81,7 +97,7 @@ export async function createFaceLandmarker(
       console.warn(`[mediapipe] ${src.source} runtime unavailable`, err)
       continue
     }
-    for (const delegate of ['CPU', 'GPU'] as const) {
+    for (const delegate of DELEGATE_ORDER) {
       try {
         const landmarker = await withTimeout(
           FaceLandmarker.createFromOptions(fileset, {
@@ -100,5 +116,36 @@ export async function createFaceLandmarker(
     }
   }
   onState?.({ status: 'failed', error: errors.join('; ').slice(0, 500) })
+  return null
+}
+
+/**
+ * Creates the COCO ObjectDetector on an already-loaded runtime (the face landmarker's), trying the model from the
+ * same source the runtime came from first, then the other one, each with CPU then GPU. Never throws: null means the
+ * detector is unavailable and callers carry on without it (fail open).
+ */
+export async function createObjectDetector(
+  fileset: WasmFileset,
+  options: Omit<ObjectDetectorOptions, 'baseOptions'>,
+  preferredSource: FaceModelSource = 'cdn',
+  modelUrls: Record<FaceModelSource, string> = { cdn: CDN_OBJECT_MODEL_URL, local: LOCAL_OBJECT_MODEL_URL },
+): Promise<ObjectDetector | null> {
+  const order: FaceModelSource[] = preferredSource === 'local' ? ['local', 'cdn'] : ['cdn', 'local']
+  for (const source of order) {
+    for (const delegate of DELEGATE_ORDER) {
+      try {
+        return await withTimeout(
+          ObjectDetector.createFromOptions(fileset, {
+            ...options,
+            baseOptions: { modelAssetPath: modelUrls[source], delegate },
+          }),
+          SOURCE_TIMEOUT_MS,
+          `${source} object model (${delegate})`,
+        )
+      } catch (err) {
+        console.warn(`[mediapipe] object detector failed (${source}, ${delegate})`, err)
+      }
+    }
+  }
   return null
 }

@@ -8,7 +8,7 @@ import { SiteFooter } from '../components/SiteFooter'
 import { INVITE_ERROR_KEY } from '../lib/pendingJobApply'
 import { HomePage } from './HomePage'
 import { ConversationPreviewDialog } from './home/ConversationPreviewDialog'
-import { DEMO_ANSWERS } from './home/content'
+import { DEMO_ANSWERS, QUESTIONS } from './home/content'
 import { focusTrapTarget } from './home/focusTrap'
 import { SolutionsPage } from './SolutionsPage'
 
@@ -85,32 +85,54 @@ describe('HomePage hero', () => {
     for (const m of out.matchAll(/<a [^>]*target="_blank"[^>]*>/g)) expect(m[0]).toMatch(/rel="[^"]*noopener/)
   })
 
-  it('keeps the page short: hero, how it works, a sample report and a closing CTA', () => {
+  it('keeps the page short: hero, how it works, a sample report, questions and a closing CTA', () => {
     const out = html(createElement(HomePage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
-    expect(main.match(/<section/g)).toHaveLength(4)
+    expect(main.match(/<section/g)).toHaveLength(5)
     expect(main.indexOf('id="hero-title"')).toBeLessThan(main.indexOf('id="how"'))
     expect(main.indexOf('id="how"')).toBeLessThan(main.indexOf('id="report"'))
-    expect(main.indexOf('id="report"')).toBeLessThan(main.indexOf('id="closing-title"'))
+    expect(main.indexOf('id="report"')).toBeLessThan(main.indexOf('id="questions-title"'))
+    expect(main.indexOf('id="questions-title"')).toBeLessThan(main.indexOf('id="closing-title"'))
   })
 
-  it('labels the static interview and report previews as illustrations, not real results', () => {
+  it('answers the questions people ask before starting, openly (no accordion) and with the privacy policy linked', () => {
+    const out = html(createElement(HomePage))
+    const section = out.slice(out.indexOf('id="questions-title"'), out.indexOf('id="closing-title"'))
+    expect(section.match(/<h3/g)).toHaveLength(QUESTIONS.length)
+    for (const item of QUESTIONS) expect(section).toContain(item.q.replace(/'/g, '&#x27;'))
+    expect(section).not.toMatch(/<details|aria-expanded/)
+    expect(section).toContain('href="/privacy"')
+    // honest about the default: profiles are findable until the candidate makes them private
+    expect(section).toContain('unless you make it private')
+  })
+
+  it('labels the sample report as an illustration, not real results', () => {
     const out = html(createElement(HomePage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
-    expect(main).toContain('illustration of an interview')
     expect(main).toContain('illustrative sample')
-    // decorative mock-ups must not add focusable controls
+    // the decorative mock-up must not add focusable controls
     for (const figure of main.match(/<figure[\s\S]*?<\/figure>/g) ?? []) {
       expect(figure).not.toMatch(/<button|<a |tabindex="0"/)
     }
-    expect(main.match(/<figure/g)).toHaveLength(2)
+    expect(main.match(/<figure/g)).toHaveLength(1)
   })
 
-  it('shows the interview illustration in the hero, after the CTAs', () => {
+  it('keeps the hero to the headline, one sentence and the CTAs: no interview card', () => {
     const out = html(createElement(HomePage))
-    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
-    const hero = main.slice(main.indexOf('id="hero-title"'), main.indexOf('id="how"'))
-    expect(hero.indexOf('start the conversation')).toBeLessThan(hero.indexOf('illustration of an interview'))
+    const hero = out.slice(out.indexOf('id="hero-title"'), out.indexOf('id="how"'))
+    expect(hero).toContain('start the conversation')
+    expect(hero).toContain('see a sample report')
+    expect(hero).not.toContain('<figure')
+    expect(hero).not.toContain('illustration of an interview')
+    expect(homeCss).not.toMatch(/\.(callCard|callTile|heroStage)\b/)
+  })
+
+  it('shows the roles that fit before the career score in the sample report', () => {
+    const out = html(createElement(HomePage))
+    const section = out.slice(out.indexOf('id="report"'), out.indexOf('id="questions-title"'))
+    const report = section.slice(section.indexOf('<figure'), section.indexOf('</figure>'))
+    expect(report.indexOf('roles that fit')).toBeGreaterThan(-1)
+    expect(report.indexOf('roles that fit')).toBeLessThan(report.indexOf('career score'))
   })
 
   it('stays candidate-facing: no organisation or hiring-side pitch in the page body', () => {
@@ -126,7 +148,8 @@ describe('HomePage in-page links', () => {
     const targets = [...out.matchAll(/href="#([^"]+)"/g)].map((m) => m[1])
     expect(targets).toContain('report')
     for (const id of new Set([...targets, 'how'])) {
-      expect(out).toMatch(new RegExp(`<section[^>]*id="${id}"[^>]*tabindex="-1"`))
+      // Sections, or <main> for the skip link.
+      expect(out).toMatch(new RegExp(`<(?:section|main)[^>]*id="${id}"[^>]*tabindex="-1"`))
     }
   })
 
@@ -189,5 +212,62 @@ describe('SiteFooter social links', () => {
     const main = out.slice(out.indexOf('<main'))
     expect(main.indexOf('Job link not found or expired.')).toBeGreaterThan(-1)
     expect(main.indexOf('Job link not found or expired.')).toBeLessThan(main.indexOf('id="hero-title"'))
+  })
+})
+
+describe('HomePage document head (index.html)', () => {
+  const indexHtml = readFileSync(join(__dirname, '../../index.html'), 'utf8')
+  const appSource = readFileSync(join(__dirname, '../App.tsx'), 'utf8')
+  const meta = (attr: 'name' | 'property', key: string) =>
+    indexHtml.match(new RegExp(`<meta\\s+${attr}="${key}"\\s+content="([^"]*)"`))?.[1]
+
+  it('uses the same title for "/" before and after the app loads, so the tab does not flip', () => {
+    const routeTitle = appSource.match(/'\/':\s*'([^']+)'/)?.[1]
+    expect(routeTitle).toBeTruthy()
+    expect(indexHtml).toContain(`<title>${routeTitle}</title>`)
+    expect(meta('property', 'og:title')).toBe(routeTitle)
+    expect(meta('name', 'twitter:title')).toBe(routeTitle)
+  })
+
+  it('describes the candidate offer in one consistent description', () => {
+    const description = indexHtml.match(/<meta\s+name="description"\s+content="([^"]*)"/)?.[1] ?? ''
+    expect(description).toMatch(/AI interviewer/)
+    expect(description.length).toBeGreaterThan(50)
+    expect(description.length).toBeLessThanOrEqual(160)
+    expect(meta('property', 'og:description')).toBe(description)
+    expect(meta('name', 'twitter:description')).toBe(description)
+  })
+
+  it('declares the language, viewport, theme colour and an icon that exists', () => {
+    expect(indexHtml).toMatch(/<html lang="en">/)
+    expect(indexHtml).toMatch(/<meta name="viewport" content="width=device-width, initial-scale=1.0"/)
+    expect(indexHtml).toMatch(/<meta name="theme-color" content="#[0-9a-f]{6}"/i)
+    for (const m of indexHtml.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="\/([^"]+)"/g)) {
+      expect(() => readFileSync(join(__dirname, '../../public', m[1]))).not.toThrow()
+    }
+  })
+
+  it('never points canonical or og:url at a made-up or placeholder domain', () => {
+    expect(indexHtml).not.toMatch(/example\.(com|org|test)|your-domain|localhost/)
+    for (const m of indexHtml.matchAll(/(?:rel="canonical"[^>]*href|property="og:(?:url|image)"[^>]*content)="([^"]+)"/g)) {
+      expect(m[1]).toMatch(/^https:\/\//)
+    }
+  })
+})
+
+describe('HomePage keyboard and disclosure', () => {
+  it('starts with a skip link to the main content, which can take focus', () => {
+    const out = html(createElement(HomePage))
+    expect(out.indexOf('skip to content')).toBeGreaterThan(-1)
+    expect(out.indexOf('skip to content')).toBeLessThan(out.indexOf('<header'))
+    expect(out).toMatch(/<a [^>]*href="#top"[^>]*>skip to content<\/a>/)
+    expect(out).toMatch(/<main id="top" tabindex="-1"/)
+  })
+
+  it('names ava as an ai interviewer wherever her photo stands on its own', () => {
+    const out = html(createElement(HomePage))
+    expect(out).toContain('ava, our ai interviewer')
+    const closing = out.slice(out.indexOf('id="closing-title"') - 600, out.indexOf('id="closing-title"'))
+    expect(closing).toMatch(/alt="ava, our ai interviewer"/)
   })
 })

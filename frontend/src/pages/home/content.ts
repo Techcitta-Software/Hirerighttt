@@ -17,6 +17,36 @@ export const STEPS: readonly Step[] = [
   },
 ]
 
+/** Short answers to what candidates ask before they start. Each one matches how the product works today. */
+export type Question = { q: string; a: string }
+
+export const QUESTIONS: readonly Question[] = [
+  {
+    q: 'is it free?',
+    a: 'creating an account is free, and your first interview is included. if you want a fresh report later, a retake is ₹89.',
+  },
+  {
+    q: 'what do i need?',
+    a: 'a device with a camera and microphone, and a quiet spot where you can talk on your own for about 15 minutes. nothing to study.',
+  },
+  {
+    q: 'what if i’d rather not speak?',
+    a: 'speaking is easiest, but you can switch to the keyboard and type any answer instead.',
+  },
+  {
+    q: 'why does it need my camera?',
+    a: 'to keep it fair. face tracking checks that one person is in view and facing the screen. it doesn’t identify who you are.',
+  },
+  {
+    q: 'what is recorded?',
+    a: 'nothing starts until you agree. video and audio are recorded, and ai scores your answers to build your report.',
+  },
+  {
+    q: 'who can see my profile?',
+    a: 'companies hiring on hirerighttt can find your profile unless you make it private. you can switch that any time, and download your data whenever you like.',
+  },
+]
+
 export const REPORT_INCLUDES: readonly string[] = [
   'a career score, plus a score for each area',
   'roles that fit you, with a match for each',

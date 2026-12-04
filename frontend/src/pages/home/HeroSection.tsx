@@ -1,11 +1,10 @@
 import type { MouseEvent } from 'react'
-import { InterviewPreview } from './InterviewPreview'
 import { SECTION_ID, onSectionLinkClick } from './scrollToSection'
 import styles from '../HomePage.module.css'
 
 type Props = { onStart: (e: MouseEvent<HTMLButtonElement>) => void }
 
-/** Static hero: headline, one sentence, the primary CTA and the interview illustration. No motion. */
+/** Static hero: headline, one sentence and the primary CTA. No motion. */
 export function HeroSection({ onStart }: Props) {
   return (
     <section className={styles.hero} aria-labelledby="hero-title">
@@ -35,10 +34,6 @@ export function HeroSection({ onStart }: Props) {
           >
             see a sample report
           </a>
-        </div>
-
-        <div className={styles.heroStage}>
-          <InterviewPreview />
         </div>
       </div>
     </section>

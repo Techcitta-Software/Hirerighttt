@@ -1,7 +1,15 @@
 /*
- * Ava's call tile. Everything that moves is a transform or opacity on SVG groups; motion runs only when
- * data-motion="full" (not reduced motion), and freezes while the tab is hidden (data-motion="paused").
+ * Ava's call tile: her portrait photo, a status ring, and a name chip. Everything that moves is a transform,
+ * opacity or shadow; motion runs only when data-motion="full" (not reduced motion), and freezes while the tab is
+ * hidden (data-motion="paused"). The SVG face layers below only apply to the fallback illustration.
  */
+
+/* Registered so the device-voice glow can animate it smoothly (an unregistered property would jump). */
+@property --mouth {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
 
 .tile {
   --ava-ring: transparent;
@@ -24,26 +32,51 @@
   isolation: isolate;
 }
 
-.svg {
+.svg,
+.photo {
   display: block;
   width: 100%;
   height: 100%;
   transition: opacity 300ms ease, filter 300ms ease;
 }
 
-/* Status ring: the one cue that still changes with reduced motion. */
+/* The photo fills the 4:3 tile like a webcam: face in the upper-middle third. */
+.photo {
+  object-fit: cover;
+  object-position: 50% 32%;
+  transform-origin: 50% 45%;
+  user-select: none;
+}
+
+/* Fallback for a persona without an illustration: the name's initial. */
+.initial {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(140deg, #7c74ff 0%, var(--ds-brand, #5046e5) 60%, #3b33c4 100%);
+  color: #fff;
+  font-size: 2rem;
+  font-weight: 800;
+}
+
+/* Status ring: the one cue that still changes with reduced motion. While Ava speaks, her voice level (--mouth,
+   0..1, written by the component) adds a soft inner glow; with no level it stays a plain ring. */
 .ring {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 3px var(--ava-ring);
+  box-shadow:
+    inset 0 0 0 3px var(--ava-ring),
+    inset 0 0 calc(var(--mouth, 0) * 22px) calc(var(--mouth, 0) * 2px) var(--ava-glow, transparent);
   pointer-events: none;
-  transition: box-shadow 200ms ease;
+  transition: box-shadow 120ms ease-out;
 }
 
 .tile[data-state='speaking'] {
   --ava-ring: var(--ds-brand, #2563eb);
   --ava-dot: var(--ds-brand-border, #93c5fd);
+  --ava-glow: rgba(80, 70, 229, 0.55);
 }
 
 .tile[data-state='listening'] {
@@ -56,11 +89,13 @@
   --ava-dot: var(--ds-warning-border, #fbbf24);
 }
 
-.tile[data-state='paused'] .svg {
+.tile[data-state='paused'] .svg,
+.tile[data-state='paused'] .photo {
   opacity: 0.8;
 }
 
-.tile[data-state='ended'] .svg {
+.tile[data-state='ended'] .svg,
+.tile[data-state='ended'] .photo {
   opacity: 0.7;
   filter: grayscale(0.8);
 }
@@ -197,6 +232,16 @@
   animation: avaBreathe 5.2s ease-in-out infinite;
 }
 
+/* The photo: a barely-there breath so the call does not look frozen. */
+.tile:not([data-motion='static']):not([data-state='ended']) .photo {
+  animation: avaPhotoBreathe 6s ease-in-out infinite;
+}
+
+/* Device voice (no level to read): the glow pulses gently instead of following the voice. */
+.tile:not([data-motion='static'])[data-state='speaking'][data-voice='device'] .ring {
+  animation: avaGlowTalk 1.6s ease-in-out infinite;
+}
+
 .tile:not([data-motion='static'])[data-state='speaking'] .head {
   animation: avaTalkSway 6.4s ease-in-out infinite;
 }
@@ -238,6 +283,26 @@
   }
   50% {
     transform: translateY(-0.8px) scale(1.004);
+  }
+}
+
+@keyframes avaPhotoBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.012) translateY(-0.4%);
+  }
+}
+
+@keyframes avaGlowTalk {
+  0%,
+  100% {
+    --mouth: 0.15;
+  }
+  50% {
+    --mouth: 0.6;
   }
 }
 
@@ -372,6 +437,11 @@
     transform-origin: 50% 40%;
   }
 
+  /* The phone gets the head-and-shoulders crop (<picture>): centre it. */
+  .photo {
+    object-position: 50% 40%;
+  }
+
   .label {
     position: static;
     max-width: none;
@@ -396,6 +466,14 @@
   border-radius: 50%;
   background: #cdd5df;
   box-shadow: 0 0 0 2px var(--ds-surface, #fff), 0 0 0 3px var(--ds-brand-border, #93c5fd);
+}
+
+.badge .photo {
+  object-fit: cover;
+}
+
+.badge .initial {
+  font-size: 1.25rem;
 }
 
 .badge .svg {

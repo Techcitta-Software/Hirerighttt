@@ -1,7 +1,13 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  INTERVIEWER_PERSONAS,
+  markInterviewerPhoto,
+  resetInterviewerPhotoStatus,
+} from '../../lib/interviewerPersona'
 import { InterviewerAvatar } from './InterviewerAvatar'
+import { InterviewerPortrait } from './InterviewerPortrait'
 import {
   avatarAnnouncement,
   avatarMotion,
@@ -130,5 +136,71 @@ describe('InterviewerAvatar markup', () => {
     expect(html).toContain('data-motion="static"')
     expect(html).toContain('aria-hidden="true"')
     expect(html).not.toContain('aria-live')
+  })
+})
+
+describe('interviewer portrait', () => {
+  const ananya = INTERVIEWER_PERSONAS.female
+  const arjun = INTERVIEWER_PERSONAS.male
+  const render = (props: Parameters<typeof InterviewerAvatar>[0]) =>
+    renderToStaticMarkup(createElement(InterviewerAvatar, props))
+
+  afterEach(() => resetInterviewerPhotoStatus())
+
+  it('every persona has a full-frame photo and a small crop', () => {
+    for (const p of Object.values(INTERVIEWER_PERSONAS)) {
+      expect(p.photo).toMatch(/\.webp$|^data:image\/webp/)
+      expect(p.photoSmall).toMatch(/\.webp$|^data:image\/webp/)
+      expect(p.photoSmall).not.toBe(p.photo)
+    }
+  })
+
+  it('the call tile shows the default persona photo with alt text, sized, lazy and async', () => {
+    const html = render({ state: 'speaking' })
+    expect(html).toContain('alt="Ava, your AI interviewer"')
+    expect(html).toContain(`src="${ananya.photo}"`)
+    expect(html).toContain(`srcSet="${ananya.photoSmall}"`)
+    expect(html).toContain('width="640"')
+    expect(html).toContain('loading="lazy"')
+    expect(html).toContain('decoding="async"')
+    expect(html).toContain('AI interviewer')
+    expect(html).not.toContain('<svg')
+  })
+
+  it("follows the session's persona once known (face matches the voice)", () => {
+    expect(render({ state: 'idle', persona: arjun })).toContain(`src="${arjun.photo}"`)
+  })
+
+  it('falls back to the illustration when the photo failed, and to the initial for a persona without one', () => {
+    markInterviewerPhoto(ananya.photo, 'missing')
+    const html = render({ state: 'listening' })
+    expect(html).not.toContain('<img')
+    expect(html).toContain('<svg')
+    expect(html).toContain('aria-label="Ava, AI interviewer"')
+
+    markInterviewerPhoto(arjun.photo, 'missing')
+    const male = render({ state: 'idle', persona: arjun })
+    expect(male).not.toContain('<img')
+    expect(male).toContain('>A</span>')
+  })
+
+  it('lobby badge shows the small crop, decorative', () => {
+    const html = render({ state: 'idle', variant: 'badge' })
+    expect(html).toContain(`src="${ananya.photoSmall}"`)
+    expect(html).toContain('alt=""')
+    expect(html).toContain('aria-hidden="true"')
+  })
+
+  it('a standalone portrait loads eagerly when asked and falls back to the initial on error', () => {
+    const el = (eager: boolean) =>
+      renderToStaticMarkup(createElement(InterviewerPortrait, { persona: ananya, px: 36, alt: '', name: 'ava', eager }))
+    expect(el(true)).toContain('loading="eager"')
+    expect(el(true)).toContain('width="36"')
+    expect(el(false)).toContain('loading="lazy"')
+    markInterviewerPhoto(ananya.photoSmall, 'missing')
+    const fallback = el(true)
+    expect(fallback).not.toContain('<img')
+    expect(fallback).toContain('data-fallback="initial"')
+    expect(fallback).toContain('>a</span>')
   })
 })

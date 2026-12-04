@@ -138,6 +138,14 @@ type Channel = {
 
 const CONDITIONS: GazeCondition[] = ['no_face', 'multi_face', 'looking_away', 'unavailable']
 
+export type GazeDetectorOptions = {
+  /**
+   * false = this detector does not produce multi_face intervals (frames with more than one face are held instead):
+   * the interview room gets them from MultiPersonMonitor, which also sees bodies without a clear face.
+   */
+  multiFace?: boolean
+}
+
 export class GazeDetector {
   private baseline: Baseline = { ...ZERO_BASELINE }
   private calib: { firstMs: number; samples: Baseline[] } | null = { firstMs: -1, samples: [] }
@@ -148,9 +156,11 @@ export class GazeDetector {
   readonly intervals: GazeInterval[] = []
 
   private readonly onInterval?: (interval: GazeInterval, phase: 'start' | 'update' | 'end') => void
+  private readonly multiFace: boolean
 
-  constructor(onInterval?: (interval: GazeInterval, phase: 'start' | 'update' | 'end') => void) {
+  constructor(onInterval?: (interval: GazeInterval, phase: 'start' | 'update' | 'end') => void, options: GazeDetectorOptions = {}) {
     this.onInterval = onInterval
+    this.multiFace = options.multiFace !== false
   }
 
   get calibrated(): boolean {
@@ -174,6 +184,8 @@ export class GazeDetector {
     let verdict = classifyFrame(observation, this.baseline, unavailableReason)
     // Until the neutral pose is known, only report what does not depend on it.
     if (!this.calibrated && verdict !== 'hold' && verdict.condition === 'looking_away') verdict = 'hold'
+    // Multi-person handled elsewhere: whose gaze it is is ambiguous, so the frame neither confirms nor clears anything.
+    if (!this.multiFace && verdict !== 'hold' && verdict.condition === 'multi_face') verdict = 'hold'
     // A held frame (blink, unreadable pose) neither confirms nor refutes anything.
     if (verdict === 'hold') return
 

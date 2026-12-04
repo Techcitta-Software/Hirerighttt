@@ -5,9 +5,15 @@
  * voice, and the device-voice fallback prefers a voice of the same gender.
  *
  * Change names / photos here (voices are decided on the server; keep the two tables in step).
- * Photos: frontend/public/interviewers/ (see the README there). Until a photo exists the illustration is shown.
+ * Photos: frontend/src/assets/interviewer/ — AI-generated portraits of fictional people (no real person's likeness).
+ * `<id>.webp` 640² full frame for the call tile, `<id>-sm.webp` 192² head-and-shoulders crop for small circles.
+ * If a photo fails to load the illustration (or the initial) is shown instead.
  */
 import { useSyncExternalStore } from 'react'
+import arjunPhoto from '../assets/interviewer/arjun.webp'
+import arjunPhotoSmall from '../assets/interviewer/arjun-sm.webp'
+import ananyaPhoto from '../assets/interviewer/ananya.webp'
+import ananyaPhotoSmall from '../assets/interviewer/ananya-sm.webp'
 
 export type InterviewerGender = 'male' | 'female'
 export type InterviewerPersonaId = 'male' | 'female'
@@ -18,8 +24,10 @@ export type InterviewerPersona = {
   gender: InterviewerGender
   /** Gemini TTS voice (informational on the client: the server derives the voice from the session). */
   voice: string
-  /** Webcam-style portrait; missing until the real files are added (the illustration is used instead). */
+  /** Webcam-style portrait (640×640, full frame) for the call tile. */
   photo: string
+  /** Head-and-shoulders crop (192×192) for small circular avatars (lobby badge, home page, phone tile). */
+  photoSmall: string
   /** Which built-in illustration stands in for the photo. */
   illustration: 'arjun' | 'ananya'
 }
@@ -30,7 +38,8 @@ export const INTERVIEWER_PERSONAS: Record<InterviewerPersonaId, InterviewerPerso
     name: 'Arjun',
     gender: 'male',
     voice: 'Charon',
-    photo: '/interviewers/arjun.jpg',
+    photo: arjunPhoto,
+    photoSmall: arjunPhotoSmall,
     illustration: 'arjun',
   },
   female: {
@@ -38,7 +47,8 @@ export const INTERVIEWER_PERSONAS: Record<InterviewerPersonaId, InterviewerPerso
     name: 'Ananya',
     gender: 'female',
     voice: 'Erinome',
-    photo: '/interviewers/ananya.jpg',
+    photo: ananyaPhoto,
+    photoSmall: ananyaPhotoSmall,
     illustration: 'ananya',
   },
 }
@@ -92,8 +102,13 @@ export function useActiveInterviewer(): InterviewerPersona | null {
   return useSyncExternalStore(subscribe, getActiveInterviewer, () => null)
 }
 
+/** Who is shown on screen: the session's persona once known, else the default one (whose voice plays by default). */
+export function useShownInterviewer(): InterviewerPersona {
+  return useActiveInterviewer() ?? defaultInterviewer()
+}
+
 // ---------------------------------------------------------------------------------------------------------------
-// Photos: tried once per page; a missing file falls back to the illustration (no retry, no broken image).
+// Photos: tried once per page; a failed file falls back to the illustration / initial (no retry, no broken image).
 // ---------------------------------------------------------------------------------------------------------------
 
 export type PhotoStatus = 'unknown' | 'ok' | 'missing'
