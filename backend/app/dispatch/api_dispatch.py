@@ -816,7 +816,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 required_skills=job.get("requiredSkills") or [],
                 role_title=job.get("roleTrack"),
             )
-            def _create_application_records() -> tuple[dict, bool, dict]:
+            def _create_application_records() -> tuple[dict, dict, bool, dict]:
                 # Several reads and writes on the unit of work: one worker thread, not the event loop.
                 profile = (db.get("profiles") or {}).get(session_email) or {}
                 created_pack = create_job_application(
@@ -863,9 +863,9 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     application,
                     {"match": body.get("match")},
                 )
-                return application, created, candidate_application
+                return created_pack, application, created, candidate_application
 
-            application, created, candidate_application = await asyncio.to_thread(_create_application_records)
+            created_pack, application, created, candidate_application = await asyncio.to_thread(_create_application_records)
             if persistence_ready(config.database_url):
                 import psycopg
 
