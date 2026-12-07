@@ -23,10 +23,46 @@ from app.server import runtime
 from app.services import retake_payments as rp
 
 _PATHS = ("/api/payments/retake/status", "/api/payments/retake/order", "/api/payments/retake/verify")
+WEBHOOK_PATH = "/api/payments/razorpay/webhook"
 
 
 def _db_ready() -> bool:
     return persistence_ready(config.database_url)
+
+
+async def _razorpay_webhook(request: Request, json_fn: Callable[..., JSONResponse]) -> Response:
+    """Razorpay → server (no browser involved). Records a captured payment's credit if /verify never ran."""
+    if not rp.razorpay_webhook_secret():
+        return json_fn(503, {"error": "Webhook not configured."})
+    raw = await request.body()
+    if not rp.valid_webhook_signature(raw, request.headers.get("x-razorpay-signature") or ""):
+        return json_fn(400, {"error": "Invalid signature."})
+    import json as _json
+
+    try:
+        event = _json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return json_fn(400, {"error": "Invalid body."})
+    if event.get("event") not in ("payment.captured", "order.paid"):
+        return json_fn(200, {"ok": True, "ignored": True})
+    payment = ((event.get("payload") or {}).get("payment") or {}).get("entity") or {}
+    order_id = str(payment.get("order_id") or "")[:100]
+    payment_id = str(payment.get("id") or "")[:100]
+    if not order_id or not payment_id or not _db_ready():
+        return json_fn(200, {"ok": True, "ignored": True})
+    amount = payment.get("amount")
+    pool = db_store.db_pool(config.database_url)
+
+    def run() -> str:
+        with pool.connection() as conn:
+            conn.row_factory = dict_row
+            out = rp.record_paid_order_from_webhook(conn, order_id, payment_id, amount if isinstance(amount, int) else None)
+            conn.commit()
+            return out
+
+    outcome = await asyncio.to_thread(run)
+    # Always 200 for a correctly signed event, so Razorpay does not keep retrying an order that is not ours.
+    return json_fn(200, {"ok": True, "result": outcome})
 
 
 async def try_payment_routes(
@@ -34,6 +70,8 @@ async def try_payment_routes(
 ) -> Response | None:
     path = request.url.path
     method = request.method.upper()
+    if path == WEBHOOK_PATH and method == "POST":
+        return await _razorpay_webhook(request, json_fn)
     if path not in _PATHS:
         return None
     email = await runtime.require_auth_email(request)

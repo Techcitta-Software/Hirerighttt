@@ -143,15 +143,31 @@ def _place_bits(anchors: dict[str, str]) -> tuple[str, str, str]:
     return place, title, activity
 
 
-def _opening(anchors: dict[str, str], family: str, fresher: bool) -> dict[str, Any]:
+# The first question is about the candidate's background, from an angle chosen per interview (it was always "what
+# did you own at X" for everyone).
+OPENING_BACKGROUND_ANGLES = (
+    "what they personally owned there and what changed because of their work",
+    "their journey into this line of work and how it led them there",
+    "what a typical week there looked like and which part of it was fully theirs",
+    "what drew them to this profession and what they enjoy most about the work they did there",
+)
+
+
+def _opening(anchors: dict[str, str], family: str, fresher: bool, seed: str = "") -> dict[str, Any]:
     place, title, activity = _place_bits(anchors)
     label = family_spec(family)["label"]
     as_title = f" as {title}" if title else ""
     if place:
         fallbacks = [f.format(place=place, as_title=as_title) for f in OPENING_FRAMES]
         where = f"at {place}{as_title}" + (" (an internship or part-time role)" if fresher else "")
+        import hashlib
+
+        angle = OPENING_BACKGROUND_ANGLES[
+            int(hashlib.sha256(f"{seed}|opening".encode()).hexdigest(), 16) % len(OPENING_BACKGROUND_ANGLES)
+        ]
         purpose = (
-            f"Opening ({label} role). Ask what they personally owned {where} and what changed because of their work. "
+            f"Opening ({label} role) — the candidate's BACKGROUND {where}. Ask about {angle}. Warm and personal, "
+            "one question. Never 'tell me about yourself'. "
             f'The interviewer has already greeted them, so do not say hello again. The question must contain "{place}".'
         )
         return _pack(kind=KIND_OPENING, angle="opening", family=family, purpose=purpose, anchor=place, topic=place,
@@ -291,7 +307,7 @@ def build_plan(
     all_comps = list(spec["competencies"])
     comp_a, comp_b = comps[0], comps[1]
     plan: dict[int, dict[str, Any]] = {
-        1: _opening(anchors, fam, is_fresher),
+        1: _opening(anchors, fam, is_fresher, seed),
         2: _knowledge(anchors, fam, is_fresher, seed),
         3: _scenario(fam, seed, salt="scenario"),
         4: _star(fam, comp_a, is_fresher, [c for c in all_comps if c is not comp_b], angle=f"star-{comp_a['key']}"),
@@ -454,9 +470,23 @@ def rules(level: str, fresher: bool, family: str = "") -> str:
 
     tier = seniority_tier(level, fresher)
     pitched = {
-        "entry": "entry = what they did and the result; hypotheticals are fine (\"what would you do first?\"); campus, internship and part-time examples count",
-        "mid": "mid = the trade-off they faced and who they had to convince; prioritising under constraints",
-        "senior": "senior = a missed target, what they changed, who owned the outcome, leading others",
+        "entry": (
+            "ENTRY level (fresher to about 2 years). Ask about their own day-to-day tasks and everyday situations: what "
+            "they did, the steps they followed, the result. Hypotheticals are fine (\"what would you do first?\"); campus, "
+            "internship and part-time examples count. Do NOT ask about leading a team, setting strategy, budgets, "
+            "hiring or changing how the whole team works."
+        ),
+        "mid": (
+            "MID level (about 2-6 years). Ask about prioritising under constraints, trade-offs they faced, who they had to "
+            "convince, handling difficult stakeholders, and a process they improved. Guiding a junior is fine; owning a "
+            "whole team's strategy is not."
+        ),
+        "senior": (
+            "SENIOR level (6+ years). Every turn must test seniority: leading and coaching a team, setting targets or "
+            "strategy, decisions with business-level impact, handling an under-performing team member, escalations "
+            "they owned, and trade-offs across teams or regions. Scenarios are set at the level of their team or "
+            "region, not a single task. Do NOT ask beginner-level task questions."
+        ),
     }[tier]
     fam_line = ""
     if family and family in NON_TECHNICAL_FAMILIES:
@@ -473,7 +503,8 @@ def rules(level: str, fresher: bool, family: str = "") -> str:
 - One question, at most two sentences, under 45 words. Never two questions in one.
 - No "tell me about yourself", strengths, "why should we hire you", or five-year plan.
 - Never invent an employer, tool, quota, metric, or project that is not in the payload.
-- Difficulty for this candidate: {pitched}.{fam_line}"""
+- Difficulty (the candidate has {level} of experience; this overrides any other wording): {pitched}
+- Keep each turn's required word or name, but pitch the situation to that level.{fam_line}"""
 
 
 def system_prompt(*, turn: int, total: int, role: str, level: str, fresher: bool, purpose: str, family: str = "") -> str:
@@ -492,4 +523,6 @@ Total turns in session: {total}. Role: {role}. Experience: {level}.
 - {skip}
 - Each question must be distinct: different angle, different wording.
 - If the payload has "alreadyAsked", those questions are already in the session: never repeat or rephrase them.
+- If the payload has "previouslyAsked", those came from this candidate's earlier interviews: use a different situation,
+  example and wording for every turn. Never repeat or rephrase them.
 Return ONLY: {{"questions":[{{"turnNumber":1,"question":{{"text":"...","keywords":["..."],"hint":"...","topic":"..."}}}}, ...]}}"""

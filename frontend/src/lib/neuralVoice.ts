@@ -20,8 +20,12 @@ import { SPEECH_WATCHDOG_MARGIN_MS } from './speech'
 const SAMPLE_RATE = 24_000
 /** Wait this long for the first audio before giving up and using the device voice (was 6 s). */
 export const FIRST_AUDIO_TIMEOUT_MS = 2_500
-/** After a failed start, skip the neural voice for this long. */
-export const REST_AFTER_FAILURE_MS = 60_000
+/** After a failed start, skip the neural voice for this long (it was 60 s: a single blip cost minutes of robot voice). */
+export const REST_AFTER_FAILURE_MS = 20_000
+/** While on the device voice, try the neural voice again in the background at most this often. */
+export const NEURAL_PROBE_INTERVAL_MS = 30_000
+/** Pause before the lobby's one retry of a failed first clip. */
+const LOBBY_RETRY_PAUSE_MS = 600
 /** Audio buffered before playback starts, so a slow network chunk does not cause a stutter. */
 const PREROLL_SECONDS = 0.25
 /** The server truncates longer text (backend services/tts.py MAX_CHARS); longer text is split client-side. */
@@ -40,6 +44,9 @@ let levelData: Float32Array<ArrayBuffer> | null = null
 
 export type NeuralVoicePath = 'unknown' | 'neural' | 'device'
 let voicePath: NeuralVoicePath = 'unknown'
+/** The lobby's acknowledgement lines: fetched again (pinned) when the neural voice comes back. */
+let decisionLines: readonly string[] = []
+let nextProbeAt = 0
 
 export function neuralVoicePath(): NeuralVoicePath {
   return voicePath
@@ -49,6 +56,8 @@ export function neuralVoicePath(): NeuralVoicePath {
 export function resetNeuralVoiceState(): void {
   voicePath = 'unknown'
   restUntil = 0
+  decisionLines = []
+  nextProbeAt = 0
   clearNeuralSpeechCache({ keepPinned: false })
   voiceSession = null
 }
@@ -278,6 +287,45 @@ function trimCache(): void {
   }
 }
 
+/** Below this level a sample counts as silence (the voice's own padding, not a quiet word). */
+const SILENCE_LEVEL = 0.012
+/** Silence kept before the first / after the last word, so speech never starts or stops abruptly. */
+const KEEP_SILENCE_SAMPLES = Math.round(SAMPLE_RATE * 0.06)
+/** Never trim more than this from either end. */
+const MAX_TRIM_SAMPLES = Math.round(SAMPLE_RATE * 0.8)
+
+export function firstLoudSample(samples: Float32Array): number {
+  for (let i = 0; i < samples.length; i++) if (Math.abs(samples[i]) >= SILENCE_LEVEL) return i
+  return -1
+}
+
+/**
+ * Shortens the silence after the last word (in place). The acknowledgement's trailing pause and the next question's
+ * leading pause used to add up to a noticeable gap between "Got it." and the question.
+ */
+export function trimTrailingSilence(chunks: Float32Array[]): void {
+  let trimmed = 0
+  for (let c = chunks.length - 1; c >= 0 && trimmed < MAX_TRIM_SAMPLES; c--) {
+    const chunk = chunks[c]
+    let last = -1
+    for (let i = chunk.length - 1; i >= 0; i--) {
+      if (Math.abs(chunk[i]) >= SILENCE_LEVEL) {
+        last = i
+        break
+      }
+    }
+    if (last >= 0) {
+      const keepTo = Math.min(chunk.length, last + 1 + KEEP_SILENCE_SAMPLES)
+      const cut = Math.min(chunk.length - keepTo, MAX_TRIM_SAMPLES - trimmed)
+      if (cut > 0) chunks[c] = chunk.subarray(0, chunk.length - cut)
+      return
+    }
+    if (c === 0 || trimmed + chunk.length > MAX_TRIM_SAMPLES) return // all silent so far: keep the rest as it is
+    trimmed += chunk.length
+    chunks.pop()
+  }
+}
+
 function startClip(text: string, pinned = false): Clip {
   const session = voiceSession
   const key = clipKey(text, session)
@@ -302,6 +350,7 @@ function startClip(text: string, pinned = false): Clip {
   }
   clips.set(key, clip)
   trimCache()
+  let leadTrimmed = false
   void (async () => {
     try {
       const res = await apiFetch('/api/interview/tts', {
@@ -331,11 +380,22 @@ function startClip(text: string, pinned = false): Clip {
           bytes = bytes.slice(0, bytes.length - 1)
         }
         if (!bytes.length) continue
-        clip.chunks.push(pcm16ToFloat32(bytes))
+        let samples = pcm16ToFloat32(bytes)
+        if (!leadTrimmed) {
+          // Drop the silence the voice adds before the first word (keeping a short natural lead-in). Only inside
+          // the first chunk: audio is never held back waiting for a word, so a slow stream still starts on time.
+          leadTrimmed = true
+          const first = firstLoudSample(samples)
+          const cut = Math.min(first - KEEP_SILENCE_SAMPLES, MAX_TRIM_SAMPLES)
+          if (cut > 0) samples = samples.subarray(cut)
+        }
+        clip.chunks.push(samples)
         wake(clip)
       }
       if (!clip.chunks.length) throw new Error('tts empty')
+      trimTrailingSilence(clip.chunks)
       clip.done = true
+      if (voicePath === 'device' && neuralSupported()) recoverNeuralVoice()
     } catch {
       clip.failed = true
       // A failed clip is never served from the cache; the next request for this text tries again.
@@ -370,7 +430,10 @@ function waitForClip(clip: Clip, timeoutMs: number | null, stop: Set<() => void>
  * Does nothing when the neural voice is off or resting.
  */
 export function prefetchNeuralSpeech(text: string, options: { pinned?: boolean } = {}): void {
-  if (!isNeuralVoiceEnabled()) return
+  if (!isNeuralVoiceEnabled()) {
+    probeNeuralVoice(text)
+    return
+  }
   for (const part of splitTextForTts(text)) startClip(part, Boolean(options.pinned))
 }
 
@@ -412,7 +475,27 @@ export function neuralSpeechCacheSize(): number {
  * one after another; if the first one cannot be fetched within `timeoutMs` the interview uses the device voice, so a
  * broken neural voice never costs dead air during the interview. Resolves the chosen path.
  */
+/**
+ * The device voice was chosen (the neural voice failed in the lobby): every NEURAL_PROBE_INTERVAL_MS, the next line
+ * to prefetch is downloaded in the background. If it arrives, the neural voice is back for the following lines
+ * (a probe never plays and never delays anything).
+ */
+function probeNeuralVoice(text: string): void {
+  if (voicePath !== 'device' || !neuralSupported() || Date.now() < nextProbeAt) return
+  nextProbeAt = Date.now() + NEURAL_PROBE_INTERVAL_MS
+  const [part] = splitTextForTts(text)
+  if (part) startClip(part)
+}
+
+/** A clip downloaded while on the device voice: the neural voice works again. */
+function recoverNeuralVoice(): void {
+  voicePath = 'neural'
+  restUntil = 0
+  for (const line of decisionLines) startClip(line, true)
+}
+
 export async function chooseNeuralVoicePath(lines: readonly string[], timeoutMs = 8_000): Promise<NeuralVoicePath> {
+  decisionLines = [...lines]
   if (voicePath === 'neural') {
     // Already decided (a retake): just make sure the clips are back in memory.
     for (const line of lines) startClip(line, true)
@@ -425,14 +508,22 @@ export async function chooseNeuralVoicePath(lines: readonly string[], timeoutMs 
   }
   const [first, ...rest] = lines
   if (!first) return voicePath
-  const clip = startClip(first, true)
   const deadline = Date.now() + timeoutMs
-  while (!clip.done && !clip.failed && Date.now() < deadline) {
-    await waitForClip(clip, deadline - Date.now(), new Set())
+  const settle = async (c: Clip) => {
+    while (!c.done && !c.failed && Date.now() < deadline) await waitForClip(c, deadline - Date.now(), new Set())
+  }
+  let clip = startClip(first, true)
+  await settle(clip)
+  // One quick retry inside the same time budget: a single 503 / dropped request no longer means the device voice.
+  if (clip.failed && Date.now() + LOBBY_RETRY_PAUSE_MS < deadline) {
+    await new Promise((r) => window.setTimeout(r, LOBBY_RETRY_PAUSE_MS))
+    clip = startClip(first, true)
+    await settle(clip)
   }
   if (!clip.done) {
     if (!clip.failed) evictClip(clip.key)
     voicePath = 'device'
+    nextProbeAt = Date.now() + NEURAL_PROBE_INTERVAL_MS
     return voicePath
   }
   voicePath = 'neural'

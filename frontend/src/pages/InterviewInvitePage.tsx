@@ -10,6 +10,7 @@ import { rememberInviteReturn } from '../lib/inviteReturn'
 import { clearPendingJob } from '../lib/pendingJobApply'
 import { interviewDurationMinutes } from '../lib/interviewDuration'
 import { apiFetch } from '../lib/api'
+import { sendEmailVerification } from '../lib/emailVerification'
 import {
   inviteAccessFromStored,
   persistInviteInterviewContext,
@@ -38,6 +39,8 @@ type InvitePayload = {
   resumeText?: string
   resumeReady?: boolean
   signedInAsInvitee?: boolean
+  /** Signed in with the invited address, but the account has not confirmed it owns that email yet. */
+  emailVerificationRequired?: boolean
   resumeName?: string | null
   roleTrack?: string
   experienceLevel?: string
@@ -69,6 +72,8 @@ export function InterviewInvitePage() {
   const signedInEmail = me?.email?.trim().toLowerCase() || ''
   const invitedEmail = invite?.candidateEmail?.trim().toLowerCase() || ''
   const isInvitee = Boolean(signedInEmail) && signedInEmail === invitedEmail
+  const [verifySend, setVerifySend] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
+  const [verifyError, setVerifyError] = useState('')
   const wrongAccount = Boolean(signedInEmail) && Boolean(invitedEmail) && !isInvitee
   const needsSignIn = Boolean(invite) && !signedInEmail
 
@@ -158,8 +163,24 @@ export function InterviewInvitePage() {
     return `${h}h ${m}m ${s}s`
   }, [invite, canStart, now, serverOffsetMs])
 
+  async function requestVerificationEmail() {
+    setVerifySend('sending')
+    setVerifyError('')
+    try {
+      const out = await sendEmailVerification()
+      if (out.alreadyVerified) {
+        window.location.reload()
+        return
+      }
+      setVerifySend('sent')
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'We could not send the email. Please try again.')
+      setVerifySend('error')
+    }
+  }
+
   function startInterview() {
-    if (!invite || !token || !canStart || !isInvitee) return
+    if (!invite || !token || !canStart || !isInvitee || invite.emailVerificationRequired) return
     if (autoRedirected.current) return
     autoRedirected.current = true
     if (!resumeReady) {
@@ -464,10 +485,32 @@ export function InterviewInvitePage() {
               {status === 'completed' && (
                 <p className={styles.noticeText}>You have already completed this interview</p>
               )}
-              {canStart && isInvitee && status !== 'completed' && (
+              {isInvitee && invite.emailVerificationRequired && status !== 'completed' && (
+                <div className={styles.noticeWarn} role="status">
+                  <p className={styles.noticeTitle}>Confirm your email to continue</p>
+                  <p className={styles.noticeText}>
+                    This invitation is tied to {invite.candidateEmail}. We&apos;ll email you a link — open it, then come
+                    back to this page.
+                  </p>
+                  {verifySend === 'sent' ? (
+                    <p className={styles.noticeOk}>Email sent. Check your inbox (and spam folder) for the link.</p>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`${styles.primaryBtn} ${styles.noticeAction}`}
+                      onClick={() => void requestVerificationEmail()}
+                      disabled={verifySend === 'sending'}
+                    >
+                      {verifySend === 'sending' ? 'Sending…' : 'Send confirmation email'}
+                    </button>
+                  )}
+                  {verifyError ? <p className={styles.noticeText} role="alert">{verifyError}</p> : null}
+                </div>
+              )}
+              {canStart && isInvitee && !invite.emailVerificationRequired && status !== 'completed' && (
                 <>
                   <p className={styles.noticeOk}>
-                    Your interview is open. Ava will use your resume
+                    Your interview is open. Your interviewer will use your resume
                     {hasEmployerContext && jdReady ? ' and this job description' : ''} for personalized questions.
                     {!resumeReady ? ' You will be asked to add your resume first.' : ''}
                   </p>

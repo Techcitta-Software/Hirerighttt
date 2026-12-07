@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 FACE_TYPES = frozenset({"NO_FACE_SEEN", "MULTIPLE_FACES_DETECTED", "SIDE_GAZE_LOOKING_AWAY", "UNABLE_TO_ASSESS"})
 # Camera behaviour signals that are shown on the recording timeline for the reviewer only. They are deliberately NOT in
 # FACE_TYPES (and not in the score-penalty sets), so adding them never changes how an interview is scored.
-BEHAVIOUR_TYPES = frozenset({"EXCESSIVE_MOVEMENT", "PHONE_DETECTED"})
+BEHAVIOUR_TYPES = frozenset({"EXCESSIVE_MOVEMENT", "PHONE_DETECTED", "VOICE_WITHOUT_LIP_MOVEMENT"})
 # Interview-room lockdown and copy-protection events. The browser always sends the full event list, so the server
 # must accept these too, otherwise one lockdown event makes every camera event fail to sync.
 LOCKDOWN_TYPES = frozenset(

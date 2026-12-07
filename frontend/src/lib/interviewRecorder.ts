@@ -47,6 +47,11 @@ function pickMimeType(): string {
   return ''
 }
 
+/** Video bitrate for the interview recording. */
+export const RECORDING_VIDEO_BPS = 600_000
+/** Audio bitrate (speech). */
+export const RECORDING_AUDIO_BPS = 64_000
+
 export class InterviewRecorder {
   private recorder: MediaRecorder | null = null
   private chunks: BlobPart[] = []
@@ -70,7 +75,13 @@ export class InterviewRecorder {
 
     try {
       this.recorder = this.mimeType
-        ? new MediaRecorder(this.stream, { mimeType: this.mimeType, videoBitsPerSecond: 1_500_000 })
+        ? new MediaRecorder(this.stream, {
+            mimeType: this.mimeType,
+            // 0.6 Mbps video + 64 kbps audio: about 21 minutes fit in the 100 MB cap (it was 1.5 Mbps, which passed the
+            // cap after ~8.5 minutes and lost most recordings). Plenty for a talking-head video.
+            videoBitsPerSecond: RECORDING_VIDEO_BPS,
+            audioBitsPerSecond: RECORDING_AUDIO_BPS,
+          })
         : new MediaRecorder(this.stream)
     } catch {
       try {

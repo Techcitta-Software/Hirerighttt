@@ -61,28 +61,31 @@ async def speak(request: Request):
     text = tts.clean_text(body.get("text"))
     if not text:
         raise HTTPException(status_code=400, detail="Nothing to say.")
+    headers = {"X-Audio-Format": "pcm_s16le", "X-Sample-Rate": str(tts.SAMPLE_RATE), "Cache-Control": "no-store"}
+    # The voice comes from the session's interviewer persona; a "voice" field in the body is ignored.
+    voice = await session_voice(body.get("sessionId"), email)
+    hit = tts.cached_speech(voice, text) if tts.cacheable(text) else None
+    if hit is not None:
+        return StreamingResponse(iter([hit]), media_type="application/octet-stream", headers=headers)
     try:
-        # The voice comes from the session's interviewer persona; a "voice" field in the body is ignored.
-        voice = await session_voice(body.get("sessionId"), email)
         first, rest, close = await tts.open_speech(text, voice)
     except tts.TtsUnavailable:
         # The browser reads this status and switches to the device voice immediately.
         return JSONResponse(status_code=503, content={"error": "Neural voice is not available."})
 
     async def audio():
+        kept: list[bytes] | None = [first] if tts.cacheable(text) else None
+        complete = False
         try:
             yield first
             async for chunk in rest:
+                if kept is not None:
+                    kept.append(chunk)
                 yield chunk
+            complete = True
         finally:
             await close()
+            if complete and kept is not None:
+                tts.remember_speech(voice, text, b"".join(kept))
 
-    return StreamingResponse(
-        audio(),
-        media_type="application/octet-stream",
-        headers={
-            "X-Audio-Format": "pcm_s16le",
-            "X-Sample-Rate": str(tts.SAMPLE_RATE),
-            "Cache-Control": "no-store",
-        },
-    )
+    return StreamingResponse(audio(), media_type="application/octet-stream", headers=headers)

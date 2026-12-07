@@ -15,7 +15,7 @@ type Props = {
 }
 
 /**
- * "a taste of the conversation": pick a situation and see the kind of follow-up ava asks. Nothing is saved.
+ * "A taste of the conversation": pick a situation and see the kind of follow-up Ava asks. Nothing is saved.
  * Modal while mounted: locks page scroll, traps Tab, closes on Escape or a backdrop click.
  */
 export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
@@ -86,50 +86,50 @@ export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
 
         {choice ? (
           <>
-            <p className={styles.eyebrow}>a preview · your next question</p>
+            <p className={styles.eyebrow}>A preview · Your next question</p>
             <h2 id="home-dialog-title" className={styles.dialogTitle} tabIndex={-1}>
               {choice.lead}
             </h2>
             <div className={styles.demoOutput}>
               <span className={styles.chatAvatar} aria-hidden="true">
-                <InterviewerPortrait persona={defaultInterviewer()} px={32} alt="" name="ava" />
+                <InterviewerPortrait persona={defaultInterviewer()} px={32} alt="" name="Ava" />
               </span>
               <div>
-                <strong>ava asks</strong>
+                <strong>Ava asks</strong>
                 <span>{choice.follow}</span>
               </div>
             </div>
             <p>
-              in the real interview, ava keeps asking follow-ups based on your answers, then prepares your career
-              report.
+              In the real interview, Ava keeps asking follow-ups based on your answers, then prepares your 360° Career
+              Report.
             </p>
             <div className={styles.demoBottom}>
               <button
                 type="button"
-                className={`${styles.button} ${styles.buttonSmall}`}
+                className={`${styles.btnPrimary} ${styles.btnCompact}`}
                 onClick={() => setChoiceId(null)}
               >
-                try another <span aria-hidden="true">↺</span>
+                Try another <span aria-hidden="true">↺</span>
               </button>
               <a
-                className={`${styles.button} ${styles.buttonGhost} ${styles.buttonSmall}`}
+                className={`${styles.btnSecondary} ${styles.btnCompact}`}
                 href={`#${SECTION_ID.report}`}
                 onClick={(e) => {
                   e.preventDefault()
                   onSeeSample()
                 }}
               >
-                see the sample report
+                See the sample report
               </a>
             </div>
           </>
         ) : (
           <>
-            <p className={styles.eyebrow}>a taste of the conversation</p>
+            <p className={styles.eyebrow}>A taste of the conversation</p>
             <h2 id="home-dialog-title" className={styles.dialogTitle} tabIndex={-1}>
-              what would you like to work out?
+              What would you like to work out?
             </h2>
-            <p>pick one. we&apos;ll show you the kind of question ava would ask next. nothing is saved here.</p>
+            <p>Pick one below. We&apos;ll show you the kind of question Ava asks next. Nothing is saved here.</p>
             <div className={styles.demoOptions}>
               {DEMO_ANSWERS.map((answer) => (
                 <button
@@ -149,9 +149,9 @@ export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
         )}
 
         <p className={styles.dialogAccount}>
-          ready for the real interview?{' '}
+          Ready for the real interview?{' '}
           <Link to="/signup" state={{ explicitSignup: true }} className={styles.dialogAccountLink} onClick={onClose}>
-            create a free account
+            Create a free account
           </Link>
         </p>
       </section>

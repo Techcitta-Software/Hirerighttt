@@ -319,6 +319,38 @@ def _session_ended_response(session: dict) -> Response:
     return _json(410, {"error": "This interview session has expired. Please start a new interview.", "code": "SESSION_EXPIRED"})
 
 
+def _spawn_job_match_alerts(job: dict) -> None:
+    from app.server import background
+
+    snapshot = dict(job)
+
+    def run() -> int:
+        if not persistence_ready(config.database_url):
+            return 0
+        from app.db.uow import UnitOfWork
+
+        uow = UnitOfWork(config.database_url)
+        alerted = queue_candidate_job_alerts(uow, snapshot)
+        uow.flush()
+        return len(alerted)
+
+    async def job_alerts() -> None:
+        try:
+            await asyncio.to_thread(run)
+        except Exception:
+            logger.warning("Job match alerts failed for job %s", snapshot.get("id"), exc_info=True)
+
+    background.spawn(job_alerts(), name=f"job-alerts-{snapshot.get('id')}")
+
+
+async def _load_interview_session(db: Any, session_id: str) -> dict | None:
+    """One interview session, read in a worker thread. The database read used to run on the event loop, so a single
+    slow query stalled every other request on the worker (measured: ~4 requests/s at 10 concurrent interviews)."""
+    if not session_id:
+        return None
+    return await asyncio.to_thread(lambda: (db.get("interviewSessions") or {}).get(session_id))
+
+
 async def _activate_interview_session(session: dict, session_id: str, email: str) -> Response | None:
     """pending -> active when the candidate enters the room (or gives the first answer). Only now is the free career
     interview (or a paid credit) claimed (T5 B11). Idempotent for an active session."""
@@ -340,6 +372,12 @@ async def _activate_interview_session(session: dict, session_id: str, email: str
             # N parallel entries get at most one free interview plus one per paid credit.
             with db_store.db_pool(config.database_url).connection() as conn:
                 conn.row_factory = dict_row
+                # Parallel activations of the same session queue here; the second one sees the first one's claim.
+                retake_payments.lock_session_billing(conn, session_id)
+                already = retake_payments.session_billing(conn, session_id)
+                if already:
+                    conn.commit()
+                    return already
                 state = retake_payments.retake_status(conn, email)
                 if state.get("freeInterviewAvailable") and retake_payments.claim_free_interview(conn, email, session_id):
                     conn.commit()
@@ -405,28 +443,22 @@ def _session_start_payload(session_id: str, session: dict, *, resumed: bool = Fa
 
 def _attach_interview_session_status(db: dict, organization_id: str, payload: dict) -> dict:
     """Add interviewSessionStatus from the latest session for this organisation. Order is unchanged."""
-    from app.db.finders import sessions_for_org
+    from app.db.finders import latest_session_status_for_emails
 
-    latest: dict[str, tuple[str, str]] = {}
-    for session in sessions_for_org(db, organization_id):
-        if not isinstance(session, dict):
-            continue
-        email = str(session.get("email") or "").strip().lower()
-        status = str(session.get("status") or "").strip()
-        if not email or not status:
-            continue
-        stamp = max(str(session.get(key) or "") for key in ("lastActivityAt", "completedAt", "startedAt", "createdAt"))
-        prev = latest.get(email)
-        if prev is None or stamp > prev[0]:
-            latest[email] = (stamp, status)
+    emails = [
+        str(row.get("candidateEmail") or "").strip().lower()
+        for row in payload.get("candidates") or []
+        if isinstance(row, dict) and row.get("candidateEmail")
+    ]
+    status_by_email = latest_session_status_for_emails(db, organization_id, emails)
     candidates = []
     for row in payload.get("candidates") or []:
         if not isinstance(row, dict):
             candidates.append(row)
             continue
-        found = latest.get(str(row.get("candidateEmail") or "").strip().lower())
+        found = status_by_email.get(str(row.get("candidateEmail") or "").strip().lower())
         if found:
-            candidates.append({**row, "interviewSessionStatus": found[1]})
+            candidates.append({**row, "interviewSessionStatus": found})
         else:
             candidates.append(row)
     return {**payload, "candidates": candidates}
@@ -760,6 +792,21 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         "error": "Employer (vendor) accounts cannot apply to jobs as candidates. Sign out and use a candidate account with its own email and phone.",
                     },
                 )
+            # Applying again to the same job: answer with the existing application before the paid AI evaluation.
+            already = await asyncio.to_thread(find_employer_app_for, db, job.get("id"), session_email)
+            if already:
+                return _json(
+                    200,
+                    {
+                        "applicationId": already.get("id"),
+                        "alreadyApplied": True,
+                        "job": public_job_payload(job),
+                        "organizationId": job.get("organizationId"),
+                    },
+                )
+            # Every apply runs an AI resume-vs-JD evaluation: cap how often one candidate can trigger it.
+            if not ctx.rate_limit(f"job-apply:{session_email}", 10, 3_600_000):
+                return _json(429, {"error": "You have applied to many jobs in the last hour. Please try again later."})
             resume_text = str(body.get("resumeText") or "")
             if len(resume_text.strip()) < 30 or len(resume_text) > 100000:
                 return _json(400, {"error": "Upload a readable resume before applying (30–100,000 characters)."})
@@ -769,51 +816,56 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 required_skills=job.get("requiredSkills") or [],
                 role_title=job.get("roleTrack"),
             )
-            profile = (db.get("profiles") or {}).get(session_email) or {}
-            created_pack = create_job_application(
-                db,
-                job,
-                {
-                    # The name on the resume being sent (or the profile resume), never a name typed over it.
-                    "candidateName": candidate_display_name(
-                        db,
-                        session_email,
-                        resume_text=resume_text,
-                        given=profile.get("fullName") or body.get("candidateName") or profile.get("name"),
-                        account_name=(u or {}).get("name"),
-                    ),
-                    "candidatePhone": body.get("candidatePhone") or profile.get("contactPhone") or (u or {}).get("phone"),
-                    "candidateRole": body.get("candidateRole") or profile.get("currentRole") or "",
-                    "experienceYears": body.get("experienceYears") or profile.get("totalExperience") or "",
-                    "resumeName": body.get("resumeName") or profile.get("resumeName") or "HireRighttt profile",
-                    "resumeText": resume_text,
-                    "candidateEmail": session_email,
-                    "candidateUserId": (u or {}).get("id"),
-                    "atsEvaluation": ats_evaluation,
-                    "source": body.get("source"),
-                },
-            )
-            application = created_pack["application"]
-            created = created_pack["created"]
-            attach_candidate_report_to_application(
-                db,
-                application,
-                session_email,
-                {
-                    "candidateRole": body.get("candidateRole") or profile.get("currentRole") or "",
-                    "attachInterviewReport": body.get("attachInterviewReport") is not False,
-                    "interview": (db.get("interviews") or {}).get(session_email),
-                },
-            )
-            if created:
-                queue_employer_application_alert(db, job, application, True)
-            candidate_application = record_candidate_job_application(
-                db,
-                session_email,
-                job,
-                application,
-                {"match": body.get("match")},
-            )
+            def _create_application_records() -> tuple[dict, bool, dict]:
+                # Several reads and writes on the unit of work: one worker thread, not the event loop.
+                profile = (db.get("profiles") or {}).get(session_email) or {}
+                created_pack = create_job_application(
+                    db,
+                    job,
+                    {
+                        # The name on the resume being sent (or the profile resume), never a name typed over it.
+                        "candidateName": candidate_display_name(
+                            db,
+                            session_email,
+                            resume_text=resume_text,
+                            given=profile.get("fullName") or body.get("candidateName") or profile.get("name"),
+                            account_name=(u or {}).get("name"),
+                        ),
+                        "candidatePhone": body.get("candidatePhone") or profile.get("contactPhone") or (u or {}).get("phone"),
+                        "candidateRole": body.get("candidateRole") or profile.get("currentRole") or "",
+                        "experienceYears": body.get("experienceYears") or profile.get("totalExperience") or "",
+                        "resumeName": body.get("resumeName") or profile.get("resumeName") or "HireRighttt profile",
+                        "resumeText": resume_text,
+                        "candidateEmail": session_email,
+                        "candidateUserId": (u or {}).get("id"),
+                        "atsEvaluation": ats_evaluation,
+                        "source": body.get("source"),
+                    },
+                )
+                application = created_pack["application"]
+                created = created_pack["created"]
+                attach_candidate_report_to_application(
+                    db,
+                    application,
+                    session_email,
+                    {
+                        "candidateRole": body.get("candidateRole") or profile.get("currentRole") or "",
+                        "attachInterviewReport": body.get("attachInterviewReport") is not False,
+                        "interview": (db.get("interviews") or {}).get(session_email),
+                    },
+                )
+                if created:
+                    queue_employer_application_alert(db, job, application, True)
+                candidate_application = record_candidate_job_application(
+                    db,
+                    session_email,
+                    job,
+                    application,
+                    {"match": body.get("match")},
+                )
+                return application, created, candidate_application
+
+            application, created, candidate_application = await asyncio.to_thread(_create_application_records)
             if persistence_ready(config.database_url):
                 import psycopg
 
@@ -878,7 +930,6 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             job: dict | None = None
             try:
                 job = create_vendor_job(db, access["tenant"]["organization"]["id"], access["user"]["id"], body)
-                match_alert_emails = queue_candidate_job_alerts(db, job)
                 await ctx.save_db(db)
                 if persistence_ready(config.database_url):
                     await asyncio.to_thread(db_store.upsert_job_record, config.database_url, job)
@@ -886,7 +937,10 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         await asyncio.to_thread(db_store.sync_open_jobs_from_database, config.database_url, db)
                     except Exception:
                         pass
-                return _json(201, {"job": public_job_payload(job), "matchAlertsQueued": len(match_alert_emails)})
+                # Match alerts (up to 2000 candidates scored and written) run after the response, in a worker thread
+                # with their own unit of work: they used to block every request on the worker for seconds per post.
+                _spawn_job_match_alerts(job)
+                return _json(201, {"job": public_job_payload(job), "matchAlertsQueued": True})
             except ValueError as err:
                 if job and job.get("id"):
                     remove_job(db, job["id"])
@@ -1083,7 +1137,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 page = await list_platform_candidates(
                     db, org_id, config.database_url, dict(params), _vendor_recruiter_scope(access)
                 )
-                page = _attach_interview_session_status(db, org_id, page)
+                page = await asyncio.to_thread(_attach_interview_session_status, db, org_id, page)
                 return _json(200, {"organizationId": org_id, **page})
             filters = {
                 "name": params.get("name") or "",
@@ -1098,7 +1152,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             roster = await list_organization_candidates(
                 db, org_id, config.database_url, filters, _vendor_recruiter_scope(access)
             )
-            roster = _attach_interview_session_status(db, org_id, roster)
+            roster = await asyncio.to_thread(_attach_interview_session_status, db, org_id, roster)
             return _json(200, {"organizationId": org_id, **roster})
 
         if method == "GET" and path == "/api/vendor/candidate-documents/resume":
@@ -1239,11 +1293,15 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             access = await runtime.require_employer_tenant(request, db)
             app_id = path.split("/")[4]
             scope = _vendor_recruiter_scope(access)
-            app = get_org_application_for_recruiter(db, access["tenant"]["organization"]["id"], app_id, scope)
+            org_id_for_report = access["tenant"]["organization"]["id"]
+            app = await asyncio.to_thread(get_org_application_for_recruiter, db, org_id_for_report, app_id, scope)
             if not app:
                 return _json(404, {"error": "Applicant not found."})
-            job = get_org_job_for_recruiter(db, access["tenant"]["organization"]["id"], app["jobId"], scope)
+            job = await asyncio.to_thread(get_org_job_for_recruiter, db, org_id_for_report, app["jobId"], scope)
             force = request.query_params.get("refresh") == "1"
+            # Each forced rebuild is a paid AI call: once per applicant every 5 minutes, otherwise the stored report.
+            if force and not ctx.rate_limit(f"vreport-refresh:{org_id_for_report}:{app_id}", 1, 5 * 60_000):
+                force = False
             if not ai_eval.vendor_report_needs_refresh(app.get("data"), force) and app.get("data", {}).get("vendorReport"):
                 return _json(200, {"report": app["data"]["vendorReport"], "application": app})
             report = await ai_eval.generate_vendor_assessment_sheet(
@@ -1415,6 +1473,19 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 access = validate_invite_start(invite, email)
                 if not access.get("ok"):
                     return _json(access["status"], {"error": access["error"], "code": "INVITE_ACCESS_DENIED"})
+                # The invite is for this email: prove the account really owns it (anyone could register it first).
+                from app.services import email_verification as ev
+
+                if ev.verification_enforced() and not await asyncio.to_thread(
+                    ev.is_email_verified, config.database_url, email
+                ):
+                    return _json(
+                        403,
+                        {
+                            "error": "Confirm your email address to use this invitation. We can send you a link.",
+                            "code": "EMAIL_NOT_VERIFIED",
+                        },
+                    )
                 invite_token = str(body["inviteToken"])
                 if invite_attempt_used(ctx.load_db(), invite_token):
                     return _json(
@@ -1469,6 +1540,21 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 job_description=str(body.get("jobDescription") or ""),
             )
             own_sessions = await asyncio.to_thread(session_items_for_email, db, email)
+            # One completed interview per job application. Without this, applying to any open job made every later
+            # interview free (no retake payment), and a candidate could retake an employer's interview until the
+            # score looked good (each /score overwrote the application's result). A fresh recruiter invite is the way
+            # to interview again (invites have their own one-attempt rule).
+            if is_job and vendor_resolved.get("application") and not invite_token:
+                app_id = str(vendor_resolved["application"].get("id") or "")
+                if ivlife.completed_job_interview_exists(own_sessions, context_key=context_key, application_id=app_id):
+                    return _json(
+                        409,
+                        {
+                            "error": "You have already completed the interview for this job. "
+                            "If the employer wants another interview, they will send you a new invite.",
+                            "code": "JOB_INTERVIEW_ALREADY_COMPLETED",
+                        },
+                    )
             swept = ivlife.sweep_candidate_sessions(own_sessions)
             reusable = ivlife.find_reusable_session(own_sessions, context_key)
             if reusable and str(reusable[1].get("questionModel") or "") != qmodel["questionModel"]:
@@ -1605,7 +1691,9 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 )
             variety_seed = secrets.token_hex(8)
             # The interviewer for this session (INTERVIEWER_PERSONA=random|male|female): chosen once, stored on it.
-            interviewer = persona_mod.get_persona(persona_mod.choose_persona_id())
+            interviewer = persona_mod.get_persona(
+                persona_mod.choose_persona_id(avoid_name=str((account or {}).get("name") or ""))
+            )
             fresher = ia._is_fresher(profile, level, digest)
             interview_total_turns = ia.resolve_interview_total_turns(profile, level, digest)
             preloaded_question_batch = False
@@ -1642,6 +1730,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         "jdSkills": (skill_analysis or {}).get("jdSkills") or required_skills,
                         "questionModel": qmodel["questionModel"],
                         "interviewerName": interviewer["name"],
+                        "previousQuestions": ivlife.previous_question_texts(own_sessions),
+                        "previousSubtopics": ivlife.previous_subtopics(own_sessions),
                     }
                 )
                 questions = batch["questions"]
@@ -1727,12 +1817,14 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = (db.get("interviewSessions") or {}).get(session_id)
+            session = await _load_interview_session(db, session_id)
             if not session or session.get("email") != email:
                 return _json(404, {"error": "Interview session not found."})
             if session.get("status") == "completed":
                 return _json(409, {"error": "This interview is already finished.", "code": "SESSION_COMPLETED"})
-            if session.get("inviteToken") and invite_attempt_used(db, str(session["inviteToken"])):
+            if session.get("inviteToken") and await asyncio.to_thread(
+                invite_attempt_used, db, str(session["inviteToken"])
+            ):
                 return _json(409, {"error": "You have already completed the interview for this invitation.", "code": "INVITE_ALREADY_USED"})
             refused = await _activate_interview_session(session, session_id, email)
             db["interviewSessions"][session_id] = session
@@ -1765,7 +1857,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = (db.get("interviewSessions") or {}).get(session_id)
+            session = await _load_interview_session(db, session_id)
             if not session or session.get("email") != email:
                 return _json(404, {"error": "Interview session not found."})
             if session.get("status") == "completed":
@@ -1837,7 +1929,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = (db.get("interviewSessions") or {}).get(session_id)
+            session = await _load_interview_session(db, session_id)
             if not session or session.get("email") != email:
                 return _json(404, {"error": "Interview session not found."})
             if session.get("status") == "completed" and session.get("result"):
@@ -2008,6 +2100,9 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
 
         if method == "POST" and path == "/api/applications":
             email = await runtime.require_auth_email(request)
+            # Each save rewrites the candidate's application list: cap how fast it can grow.
+            if not ctx.rate_limit(f"applications-post:{email}", 30, 60_000):
+                return _json(429, {"error": "Too many updates. Try again in a minute."})
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             given_id = body.get("id")
@@ -2087,6 +2182,9 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
 
         if method == "POST" and path == "/api/resume/upload":
             email = await runtime.require_auth_email(request)
+            # Each upload stores a new object: cap it per account (it had no limit at all).
+            if not ctx.rate_limit(f"resume-upload:{email}", 15, 3_600_000):
+                return _json(429, {"error": "Too many resume uploads. Try again later."})
             if not object_storage_configured():
                 return _json(503, {"error": "Resume object storage is not configured (S3 or Supabase).", "skipped": True})
             body = await runtime.read_json_body(request)
@@ -2179,7 +2277,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = (db.get("interviewSessions") or {}).get(session_id)
+            session = await _load_interview_session(db, session_id)
             if not session or session.get("email") != email:
                 return _json(404, {"error": "Interview session not found."})
             refused = await _activate_interview_session(session, session_id, email)
@@ -2242,6 +2340,14 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         "totalTurns": total_turns,
                         "questionModel": session.get("questionModel"),
                         "interviewerName": persona_mod.session_persona(session)["name"],
+                        # Earlier interviews on this account: the live follow-up must not repeat them either.
+                        "previousQuestions": ivlife.previous_question_texts(
+                            [
+                                item
+                                for item in await asyncio.to_thread(session_items_for_email, db, email)
+                                if item[0] != session_id
+                            ]
+                        ),
                     }
                 )
             except Exception as err:
@@ -2308,7 +2414,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = (db.get("interviewSessions") or {}).get(session_id)
+            session = await _load_interview_session(db, session_id)
             if not session or session.get("email") != email:
                 return _json(404, {"error": "Interview session not found."})
             face_count = _int_param(body.get("faceCount"), 1, lo=0, hi=20)
@@ -2358,7 +2464,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             target = next((a for a in rows if str(a.get("id")) == app_id), None)
             from app.services.vendor.candidate_applications import withdraw_linked_employer_application
 
-            withdrawn = withdraw_linked_employer_application(db, email, app_id, target)
+            withdrawn = await asyncio.to_thread(withdraw_linked_employer_application, db, email, app_id, target)
             lst = [a for a in rows if str(a.get("id")) != app_id]
             db.setdefault("applications", {})[email] = lst
             if persistence_ready(config.database_url):
@@ -2375,7 +2481,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = {} if method == "GET" else await runtime.read_json_body(request)
             session_id = str(body.get("sessionId") or request.query_params.get("sessionId") or "")
             db = ctx.load_db()
-            session = (db.get("interviewSessions") or {}).get(session_id)
+            session = await _load_interview_session(db, session_id)
             if not session or session.get("email") != email:
                 return _json(404, {"error": "Interview not found."})
             if method == "POST":
@@ -2482,7 +2588,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             try:
                 db = ctx.load_db()
-                account = find_user(db, email=email)
+                account = await asyncio.to_thread(find_user, db, email=email)
                 pool = db_store.db_pool(config.database_url)
                 out = await rec_store.authorize_interview_recording_upload(
                     pool=pool,
@@ -2545,8 +2651,12 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 return _json(410, {"error": "This invitation has an invalid schedule. Ask for a new link."})
             db = ctx.load_db()
             org_id = row.get("organization_id")
-            job = get_org_job(db, org_id, row.get("job_id")) if org_id and row.get("job_id") else None
-            app = get_org_application(db, org_id, row.get("application_id")) if org_id and row.get("application_id") else None
+            job = await asyncio.to_thread(get_org_job, db, org_id, row.get("job_id")) if org_id and row.get("job_id") else None
+            app = (
+                await asyncio.to_thread(get_org_application, db, org_id, row.get("application_id"))
+                if org_id and row.get("application_id")
+                else None
+            )
             ctx_json = parse_invite_context(row)
             viewer_email = None
             try:
@@ -2554,6 +2664,15 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             except Exception:
                 viewer_email = None
             is_invitee = bool(viewer_email) and viewer_email == str(row.get("candidate_email") or "").strip().lower()
+            # Signed in with the invited address but not yet proven to own it: no resume or JD until it is verified.
+            email_verification_required = False
+            if is_invitee:
+                from app.services import email_verification as ev
+
+                if ev.verification_enforced() and not await asyncio.to_thread(
+                    ev.is_email_verified, config.database_url, viewer_email
+                ):
+                    email_verification_required = True
             if (is_invitee or not viewer_email) and not row.get("opened_at"):
                 # "Link opened" on the recruiter's invite status (a recruiter previewing the link does not count).
                 from app.services.vendor.invite_status import mark_invite_opened
@@ -2562,10 +2681,15 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     await asyncio.to_thread(mark_invite_opened, pool, token)
                 except Exception:
                     logger.warning("Could not record invite open", exc_info=True)
-            resume_text = ctx_json.get("resumeText") or (app or {}).get("data", {}).get("resumeText") or (db.get("profiles") or {}).get(row.get("candidate_email"), {}).get("resumeText") or ""
+            resume_text = ctx_json.get("resumeText") or (app or {}).get("data", {}).get("resumeText") or ""
+            if not resume_text:
+                invitee_profile = await asyncio.to_thread(
+                    lambda: (db.get("profiles") or {}).get(row.get("candidate_email")) or {}
+                )
+                resume_text = invitee_profile.get("resumeText") or ""
             job_description = ctx_json.get("jobDescription") or (job or {}).get("jobDescription") or (app or {}).get("data", {}).get("jobDescription") or ""
             resume_ready = len(str(resume_text or "").strip()) > 20
-            if not is_invitee:
+            if not is_invitee or email_verification_required:
                 # Anyone holding the link can see the invite details, but not the candidate's resume or the job description.
                 resume_text = ""
                 job_description = ""
@@ -2573,8 +2697,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             if is_invitee:
                 from app.dispatch.schedule_routes import reschedule_refusal
 
-                viewer = find_user(db, email=viewer_email)
-                can_reschedule = reschedule_refusal(row, viewer, db) is None
+                viewer = await asyncio.to_thread(find_user, db, email=viewer_email)
+                can_reschedule = await asyncio.to_thread(lambda: reschedule_refusal(row, viewer, db) is None)
             return _json(
                 200,
                 {
@@ -2595,6 +2719,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         "resumeText": resume_text,
                         "resumeReady": resume_ready,
                         "signedInAsInvitee": is_invitee,
+                        "emailVerificationRequired": email_verification_required,
                         "resumeName": ctx_json.get("resumeName") or (app or {}).get("data", {}).get("resumeName"),
                         "roleTrack": ctx_json.get("roleTrack") or (job or {}).get("roleTrack") or "",
                         "experienceLevel": ctx_json.get("experienceLevel") or (job or {}).get("experienceLevel") or "",

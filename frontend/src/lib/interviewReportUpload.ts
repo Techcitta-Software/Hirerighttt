@@ -7,9 +7,11 @@ export async function fetchStoredReportDownloadUrl(sessionId: string): Promise<s
   if (!sessionId || !(await ensureApiSession())) return null
   try {
     const res = await apiFetch(
-      `/api/interview/artifacts/${encodeURIComponent(sessionId)}/report/download?format=json`,
+      // Accept: JSON asks for the PDF link. `?format=json` returns the scored result instead (no link), so once an
+      // interview was scored this always came back without a URL and the download waited 45 s and failed.
+      `/api/interview/artifacts/${encodeURIComponent(sessionId)}/report/download`,
       // Polled in the background while the PDF is generated.
-      { background: true },
+      { background: true, headers: { Accept: 'application/json' } },
     )
     if (!res.ok) return null
     const data = (await res.json().catch(() => ({}))) as { downloadUrl?: string }

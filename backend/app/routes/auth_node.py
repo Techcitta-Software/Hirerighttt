@@ -464,3 +464,69 @@ async def put_profile(request: Request, body: dict) -> dict:
         except Exception:
             pass
     return {"profile": db["profiles"][email]}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Email verification (app/services/email_verification.py). Required before an interview invite can be used.
+# ---------------------------------------------------------------------------------------------------------------
+
+
+@router.get("/email/verification")
+async def email_verification_status(request: Request) -> dict:
+    from app.services import email_verification as ev
+
+    email = await runtime.require_auth_email(request)
+    required = ev.verification_enforced()
+    verified = await asyncio.to_thread(ev.is_email_verified, config.database_url or "", email) if required else True
+    return {"required": required, "verified": verified, "email": email}
+
+
+@router.post("/email/verification/send")
+async def send_email_verification(request: Request) -> dict:
+    from app.db.persistence import persistence_ready
+    from app.services import email_verification as ev
+
+    email = await runtime.require_auth_email(request)
+    if not runtime.rate_limit(f"email-verify-send:{email}", 5, 60 * 60_000, strict=True):
+        raise HTTPException(status_code=429, detail="Too many verification emails. Try again later.")
+    if not persistence_ready(config.database_url):
+        raise HTTPException(status_code=503, detail="Email verification is unavailable right now.")
+    if await asyncio.to_thread(ev.is_email_verified, config.database_url, email):
+        return {"ok": True, "alreadyVerified": True}
+    token = await asyncio.to_thread(ev.issue_token, config.database_url, email)
+    try:
+        link = f"{public_app_origin(trusted_request_origin(request))}/verify-email?token={token}"
+    except RuntimeError:
+        logger.error("Email verification requested but PUBLIC_APP_URL is not set; email not sent.")
+        raise HTTPException(status_code=503, detail="Email verification is unavailable right now.")
+    db = runtime.load_db()
+    user = await asyncio.to_thread(find_user, db, email=email)
+    subject, html, text = ev.verification_email(str((user or {}).get("name") or ""), link)
+
+    async def _deliver() -> None:
+        try:
+            if not smtp_configured():
+                logger.warning("Email not configured; dev verification link for %s: %s", email, link)
+                return
+            await send_mail(to=email, subject=subject, html=html, text=text)
+        except Exception:  # noqa: BLE001
+            logger.exception("Failed to send verification email")
+
+    background.spawn(_deliver(), "email-verification")
+    return {"ok": True, "sent": True}
+
+
+@router.post("/email/verification/confirm")
+async def confirm_email_verification(request: Request, body: dict) -> dict:
+    from app.db.persistence import persistence_ready
+    from app.services import email_verification as ev
+
+    ip = runtime.client_ip(request)
+    if not runtime.rate_limit(f"email-verify-confirm:{ip}", 20, 15 * 60_000, strict=True):
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
+    if not persistence_ready(config.database_url):
+        raise HTTPException(status_code=503, detail="Email verification is unavailable right now.")
+    email = await asyncio.to_thread(ev.consume_token, config.database_url, str(body.get("token") or ""))
+    if not email:
+        raise HTTPException(status_code=400, detail="This link is invalid or has expired. Send a new one from the invite page.")
+    return {"ok": True, "verified": True}

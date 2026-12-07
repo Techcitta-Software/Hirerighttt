@@ -50,6 +50,53 @@ class TtsUnavailable(Exception):
     """Raised when no key/model could start speaking; the caller answers 503 and the browser uses its own voice."""
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Shared cache for short lines. The acknowledgements ("Got it.", "Okay, let's move on."), the no-answer warning and
+# other fixed lines are the same for every candidate: they are generated once per voice instead of once per interview
+# (about 5 of the ~15 voice requests an interview makes). Bounded by entries and bytes; least recently used goes first.
+# ---------------------------------------------------------------------------------------------------------------
+from collections import OrderedDict  # noqa: E402
+
+CACHEABLE_MAX_CHARS = 160
+_CACHE_MAX_ENTRIES = 96
+_CACHE_MAX_BYTES = 24 * 1024 * 1024
+_speech_cache: "OrderedDict[tuple[str, str], bytes]" = OrderedDict()
+_speech_cache_bytes = 0
+
+
+def cacheable(text: str) -> bool:
+    return 0 < len(text) <= CACHEABLE_MAX_CHARS
+
+
+def cached_speech(voice: str, text: str) -> bytes | None:
+    key = (voice, text)
+    audio = _speech_cache.get(key)
+    if audio is not None:
+        _speech_cache.move_to_end(key)
+    return audio
+
+
+def remember_speech(voice: str, text: str, audio: bytes) -> None:
+    global _speech_cache_bytes
+    if not audio or not cacheable(text) or len(audio) > _CACHE_MAX_BYTES // 8:
+        return
+    key = (voice, text)
+    old = _speech_cache.pop(key, None)
+    if old is not None:
+        _speech_cache_bytes -= len(old)
+    _speech_cache[key] = audio
+    _speech_cache_bytes += len(audio)
+    while _speech_cache and (len(_speech_cache) > _CACHE_MAX_ENTRIES or _speech_cache_bytes > _CACHE_MAX_BYTES):
+        _, dropped = _speech_cache.popitem(last=False)
+        _speech_cache_bytes -= len(dropped)
+
+
+def clear_speech_cache() -> None:
+    global _speech_cache_bytes
+    _speech_cache.clear()
+    _speech_cache_bytes = 0
+
+
 def tts_enabled() -> bool:
     return os.environ.get("TTS_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"} and bool(gemini_keys())
 

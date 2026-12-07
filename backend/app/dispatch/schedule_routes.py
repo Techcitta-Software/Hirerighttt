@@ -278,18 +278,24 @@ async def try_schedule_routes(
         if start > now + MAX_AHEAD:
             return json_fn(400, {"error": "Pick a time within the next 30 days."})
         end = invite_join_window_end(start)
-        def _move() -> None:
+        def _move() -> bool:
             with pool.connection() as conn:
-                conn.execute(
+                # The limit is part of the UPDATE: two parallel reschedules could both pass the earlier check.
+                cur = conn.execute(
                     """UPDATE interview_invites
                        SET scheduled_start = %s, scheduled_end = %s, reschedule_count = COALESCE(reschedule_count, 0) + 1,
                            reminder_24h_sent_at = NULL, reminder_2h_sent_at = NULL
-                       WHERE token = %s""",
-                    (start, end, token),
+                       WHERE token = %s AND COALESCE(reschedule_count, 0) < %s""",
+                    (start, end, token, MAX_RESCHEDULES),
                 )
                 conn.commit()
+                return (cur.rowcount or 0) > 0
 
-        await asyncio.to_thread(_move)
+        if not await asyncio.to_thread(_move):
+            return json_fn(
+                409,
+                {"error": f"This slot has already been moved {MAX_RESCHEDULES} times. Book a new interview from your dashboard."},
+            )
         email_sent = False
         if smtp_configured():
             try:

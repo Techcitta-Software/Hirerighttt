@@ -59,11 +59,11 @@ const CLOSING_LINES = [
   (role: string) =>
     `Thank you for your time today — it was helpful hearing about your path toward ${role}. We will wrap up here; wishing you the best with your next steps.`,
   (role: string) =>
-    `I appreciate the detail you shared in this session. That is all from my side for this ${role} conversation — take care and good luck.`,
+    `That is all from my side for this ${role} conversation. Thank you for joining — take care and good luck.`,
   (role: string) =>
-    `Thanks for walking me through your experience. We are done with questions for this ${role} interview — hope the rest of your day goes well.`,
+    `We are done with questions for this ${role} interview. Thank you for your time — hope the rest of your day goes well.`,
   (role: string) =>
-    `Great speaking with you. This concludes our ${role} interview — thank you again for your thoughtful answers.`,
+    `This concludes our ${role} interview. Thank you again for your time.`,
 ]
 
 function hashString(input: string): number {

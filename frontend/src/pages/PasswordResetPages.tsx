@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { MarketingNavBar } from '../components/MarketingNavBar'
 import { MarketingFooter } from '../components/MarketingFooter'
@@ -6,6 +6,8 @@ import { apiRequestPasswordReset, apiResetPassword } from '../lib/api'
 import { MIN_PASSWORD_LENGTH } from '../lib/passwordRules'
 import { PasswordInput } from '../components/PasswordInput'
 import { emailFieldError } from '../lib/authFormValidation'
+import { confirmEmailVerification } from '../lib/emailVerification'
+import { readStoredInterviewInvite } from '../lib/interviewInviteGate'
 import styles from './AuthPages.module.css'
 
 
@@ -251,6 +253,60 @@ export function ResetPasswordPage() {
             </button>
           </form>
         </>
+      )}
+    </ResetShell>
+  )
+}
+
+
+/** The link from the "Confirm your email" message. */
+export function VerifyEmailPage() {
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const token = params.get('token') || ''
+  const [state, setState] = useState<'working' | 'done' | 'error'>(token ? 'working' : 'error')
+  const [error, setError] = useState(token ? '' : 'This page needs the link from your confirmation email.')
+
+  useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    confirmEmailVerification(token)
+      .then(() => {
+        if (!cancelled) setState('done')
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        setError(err instanceof Error ? err.message : 'This link is invalid or has expired.')
+        setState('error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token])
+
+  const invite = readStoredInterviewInvite()
+  return (
+    <ResetShell>
+      <h1>{state === 'done' ? 'Email confirmed' : state === 'working' ? 'Confirming your email…' : 'Link not valid'}</h1>
+      {state === 'done' ? (
+        <>
+          <p className={styles.success} role="status">
+            Thanks — your email address is confirmed.
+          </p>
+          <button
+            type="button"
+            className={`${styles.submit} ${styles.cardAction}`}
+            onClick={() => navigate(invite?.token ? `/interview/invite/${invite.token}` : '/dashboard', { replace: true })}
+          >
+            {invite?.token ? 'Continue to your interview' : 'Go to your dashboard'}
+          </button>
+        </>
+      ) : state === 'error' ? (
+        <p className={styles.errorBanner} role="alert">
+          {error} Open your interview invitation again and send a new confirmation email.
+        </p>
+      ) : (
+        <p role="status">One moment…</p>
       )}
     </ResetShell>
   )

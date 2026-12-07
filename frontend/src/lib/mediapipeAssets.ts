@@ -65,12 +65,35 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<
 
 export type FaceLandmarkerSource = { source: FaceModelSource; fileset: () => Promise<WasmFileset>; modelUrl: string }
 
+/**
+ * The 11.5 MB runtime binary, downloaded once and handed to every MediaPipe task as an in-memory copy. Each task
+ * (face landmarker, object detector) used to fetch it again. Any problem keeps the original URL.
+ */
+export async function shareWasmBinary(fileset: WasmFileset): Promise<WasmFileset> {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof fetch !== 'function') {
+    return fileset
+  }
+  try {
+    const res = await fetch(fileset.wasmBinaryPath)
+    if (!res.ok) return fileset
+    const bytes = await res.arrayBuffer()
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/wasm' }))
+    return { ...fileset, wasmBinaryPath: url }
+  } catch {
+    return fileset
+  }
+}
+
 export function faceLandmarkerSources(): FaceLandmarkerSource[] {
   return [
-    { source: 'cdn', fileset: () => FilesetResolver.forVisionTasks(CDN_WASM_BASE), modelUrl: CDN_FACE_MODEL_URL },
+    {
+      source: 'cdn',
+      fileset: async () => shareWasmBinary(await FilesetResolver.forVisionTasks(CDN_WASM_BASE)),
+      modelUrl: CDN_FACE_MODEL_URL,
+    },
     {
       source: 'local',
-      fileset: async () => ({ wasmLoaderPath: localWasmLoaderUrl, wasmBinaryPath: localWasmBinaryUrl }),
+      fileset: async () => shareWasmBinary({ wasmLoaderPath: localWasmLoaderUrl, wasmBinaryPath: localWasmBinaryUrl }),
       modelUrl: LOCAL_FACE_MODEL_URL,
     },
   ]

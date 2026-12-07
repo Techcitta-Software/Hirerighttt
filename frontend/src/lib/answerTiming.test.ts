@@ -21,14 +21,15 @@ const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).joi
 // own 0.7 s end-of-speech wait is subtracted from lastSpeechAt instead of being added on top), so the thresholds
 // are the real pause a candidate makes: 2.2 / 1.6 / 1.2 s instead of 4.5 / 3 / 2 s (+1.4 s VAD, counted twice).
 describe('silence before moving on (scales with the answer)', () => {
-  it('waits 2.2 s under 25 words (the candidate may still be thinking)', () => {
-    expect(silenceAdvanceMs(words(8))).toBe(2200)
-    expect(silenceAdvanceMs(words(24))).toBe(2200)
+  // Lengthened after testing: a 4 s thinking pause after 13 words used to end the answer.
+  it('waits 3 s under 25 words (the candidate may still be thinking)', () => {
+    expect(silenceAdvanceMs(words(8))).toBe(3000)
+    expect(silenceAdvanceMs(words(24))).toBe(3000)
   })
-  it('1.6 s for 25 through 60 words, 1.2 s after that', () => {
-    expect(silenceAdvanceMs(words(25))).toBe(1600)
-    expect(silenceAdvanceMs(words(60))).toBe(1600)
-    expect(silenceAdvanceMs(words(61))).toBe(1200)
+  it('2.4 s for 25 through 60 words, 1.8 s after that', () => {
+    expect(silenceAdvanceMs(words(25))).toBe(2400)
+    expect(silenceAdvanceMs(words(60))).toBe(2400)
+    expect(silenceAdvanceMs(words(61))).toBe(1800)
   })
   it('an answer that sounds unfinished waits longer (3 s), whatever its length', () => {
     expect(silenceAdvanceMs(`${words(70)} with the`)).toBe(UNFINISHED_SILENCE_MS)
@@ -42,16 +43,16 @@ describe('end-of-answer detection after the latency fixes', () => {
   const base = { sttPhase: 'idle' as const, answerWindowStartedAt: AT, nudged: false }
   const answer = (n: number) => Array.from({ length: n }, (_, i) => `point${i}`).join(' ') + '.'
 
-  it('a long answer advances fast: countdown 1.2 s after the last word, submit 0.6 s later', () => {
+  it('a long answer advances fast: countdown 1.8 s after the last word, submit 0.6 s later', () => {
     const spoke = AT + 30_000
     const t = answer(80)
-    expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke + 1_199 })).toBe('wait')
-    expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke + 1_200 })).toBe('start-countdown')
-    const cd = spoke + 1_200
+    expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke + 1_799 })).toBe('wait')
+    expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke + 1_800 })).toBe('start-countdown')
+    const cd = spoke + 1_800
     expect(answerTickWakeAt({ ...base, transcript: t, lastSpeechAt: spoke, now: cd, countdownStartedAt: cd })).toBe(cd + ENDING_COUNTDOWN_MS)
     expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: cd + ENDING_COUNTDOWN_MS, countdownStartedAt: cd })).toBe('submit')
-    // From the last word to submit: 1.8 s (it used to be ~5 s).
-    expect(cd + ENDING_COUNTDOWN_MS - spoke).toBe(1_800)
+    // From the last word to submit: 2.4 s (it used to be ~5 s).
+    expect(cd + ENDING_COUNTDOWN_MS - spoke).toBe(2_400)
     // The VAD anchors lastSpeechAt to the last voiced frame, not to when it noticed the silence.
     expect(lastVoicedAt(spoke + VAD_REDEMPTION_MS)).toBe(spoke)
   })
@@ -59,11 +60,11 @@ describe('end-of-answer detection after the latency fixes', () => {
   it('a short answer with a thinking pause does not advance', () => {
     const spoke = AT + 10_000
     const t = 'I would first look at the slow query plan'
-    for (const pause of [500, 1_000, 1_500, 2_000, 2_199]) {
+    for (const pause of [500, 1_000, 2_000, 2_500, 2_999]) {
       expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke + pause })).toBe('wait')
     }
     // The pause turns out to be thinking: speech resumes (VAD first frame -> capturing) and cancels any countdown.
-    const cd = spoke + 2_200
+    const cd = spoke + 3_000
     expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: cd + 100, countdownStartedAt: cd, sttPhase: 'capturing' })).toBe('cancel-countdown')
   })
 
@@ -75,19 +76,24 @@ describe('end-of-answer detection after the latency fixes', () => {
     }
   })
 
-  it('a trailing "and…" waits for the rest of the sentence', () => {
+  it('a trailing "and…" waits for the rest of the sentence, then checks in once instead of sitting in silence', () => {
     const spoke = AT + 5_000
     const t = `${answer(40).replace(/\.$/, '')} and…`
-    for (const quiet of [1_600, 5_000, 30_000]) {
+    for (const quiet of [1_600, 5_000, 7_999]) {
       expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke + quiet, nudged: true })).toBe('wait')
     }
-    expect(answerTickWakeAt({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke, nudged: true })).toBe(0)
+    expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke + 8_000, nudged: true })).toBe('continue-nudge')
+    expect(answerTickWakeAt({ ...base, transcript: t, lastSpeechAt: spoke, now: spoke, nudged: true })).toBe(spoke + 8_000)
+    // After the check-in: 5 s more of silence ends the answer.
+    const asked = spoke + 12_000
+    expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: asked + 4_999, nudged: true, continueNudgedAt: asked })).toBe('wait')
+    expect(decideAnswerTick({ ...base, transcript: t, lastSpeechAt: spoke, now: asked + 5_000, nudged: true, continueNudgedAt: asked })).toBe('start-countdown')
   })
 
   it('the event-driven loop wakes exactly when the silence window or the nudge is due', () => {
     const spoke = AT + 5_000
-    expect(answerTickWakeAt({ ...base, transcript: answer(30), lastSpeechAt: spoke, now: spoke })).toBe(spoke + 1_600)
-    expect(answerTickWakeAt({ ...base, transcript: '', lastSpeechAt: 0, now: AT })).toBe(AT + 18_000)
+    expect(answerTickWakeAt({ ...base, transcript: answer(30), lastSpeechAt: spoke, now: spoke })).toBe(spoke + 2_400)
+    expect(answerTickWakeAt({ ...base, transcript: '', lastSpeechAt: 0, now: AT })).toBe(AT + 15_000)
     expect(answerTickWakeAt({ ...base, answerWindowStartedAt: 0, transcript: answer(30), lastSpeechAt: spoke, now: spoke })).toBe(0)
     expect(answerTickWakeAt({ ...base, sttPhase: 'transcribing', transcript: answer(30), lastSpeechAt: spoke, now: spoke })).toBe(0)
   })

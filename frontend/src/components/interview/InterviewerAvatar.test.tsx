@@ -13,9 +13,12 @@ import {
   avatarMotion,
   avatarStateFromRoom,
   avatarStatusLabel,
+  createSpeechSimulator,
+  emphasisFromOpen,
   mouthOpenFromLevel,
   nextBlinkDelayMs,
   shouldReadVoiceLevel,
+  speakingWeave,
   type AvatarRoomInput,
 } from './interviewerAvatarState'
 
@@ -101,6 +104,48 @@ describe('motion', () => {
     expect(mouthOpenFromLevel(Number.NaN, 0)).toBe(0)
   })
 
+  it('the portrait leans with the phrasing, not every syllable: emphasis rises and falls slowly', () => {
+    expect(emphasisFromOpen(0, 0)).toBe(0)
+    const once = emphasisFromOpen(1, 0)
+    expect(once).toBeGreaterThan(0)
+    expect(once).toBeLessThan(0.2)
+    let e = 0
+    for (let i = 0; i < 60; i += 1) e = emphasisFromOpen(1, e)
+    expect(e).toBeGreaterThan(0.9)
+    expect(e).toBeLessThanOrEqual(1)
+    expect(emphasisFromOpen(0, e)).toBeLessThan(e)
+    expect(emphasisFromOpen(Number.NaN, 0)).toBe(0)
+    for (let t = 0; t < 60_000; t += 777) expect(Math.abs(speakingWeave(t))).toBeLessThanOrEqual(1)
+  })
+
+  it('device voice: a simulated rhythm of phrases and pauses within the voice range', () => {
+    let seed = 7
+    const random = () => {
+      seed = (seed * 16807) % 2147483647
+      return seed / 2147483647
+    }
+    const sim = createSpeechSimulator(random)
+    const levels: number[] = []
+    for (let t = 0; t < 12_000; t += 33) levels.push(sim.level(t))
+    for (const l of levels) {
+      expect(l).toBeGreaterThanOrEqual(0)
+      expect(l).toBeLessThanOrEqual(0.23)
+    }
+    // Talks most of the time, with real pauses, and varied loudness (not a fixed loop).
+    const loud = levels.filter((l) => l > 0.03).length / levels.length
+    expect(loud).toBeGreaterThan(0.3)
+    expect(levels.filter((l) => l === 0).length).toBeGreaterThan(5)
+    expect(new Set(levels.map((l) => l.toFixed(3))).size).toBeGreaterThan(50)
+    // Through the mouth smoothing it opens and closes.
+    let open = 0
+    let max = 0
+    for (const l of levels) {
+      open = mouthOpenFromLevel(l, open)
+      max = Math.max(max, open)
+    }
+    expect(max).toBeGreaterThan(0.6)
+  })
+
   it('blinks at natural, varied intervals', () => {
     expect(nextBlinkDelayMs(() => 0)).toBe(2_500)
     expect(nextBlinkDelayMs(() => 0.999)).toBeLessThan(6_500)
@@ -116,7 +161,7 @@ describe('InterviewerAvatar markup', () => {
     expect(html).toContain('data-state="listening"')
     expect(html).toContain('AI interviewer')
     expect(html).toContain('Listening')
-    expect(html).toContain('aria-label="Ava, AI interviewer"')
+    expect(html).toContain('aria-label="Ananya, AI interviewer"')
     expect(html).toContain('aria-live="polite"')
   })
 
@@ -129,6 +174,15 @@ describe('InterviewerAvatar markup', () => {
 
   it('animates by default (no reduced-motion preference on the server render)', () => {
     expect(render({ state: 'idle' })).toContain('data-motion="full"')
+  })
+
+  it('layers the live tile: halo, camera, posture, glow and ring; thinking shows the dots', () => {
+    const html = render({ state: 'speaking' })
+    for (const layer of ['stage', 'halo', 'cam', 'pose', 'glow', 'ring']) expect(html).toMatch(new RegExp(`class="_?${layer}[_ "]`))
+    expect(html).not.toMatch(/class="_?dots/)
+    const thinking = render({ state: 'thinking' })
+    expect(thinking).toMatch(/class="_?dots/)
+    expect(thinking).toContain('Thinking')
   })
 
   it('lobby badge is a static, decorative face', () => {
@@ -157,7 +211,7 @@ describe('interviewer portrait', () => {
 
   it('the call tile shows the default persona photo with alt text, sized, lazy and async', () => {
     const html = render({ state: 'speaking' })
-    expect(html).toContain('alt="Ava, your AI interviewer"')
+    expect(html).toContain('alt="Ananya, your AI interviewer"')
     expect(html).toContain(`src="${ananya.photo}"`)
     expect(html).toContain(`srcSet="${ananya.photoSmall}"`)
     expect(html).toContain('width="640"')
@@ -176,7 +230,7 @@ describe('interviewer portrait', () => {
     const html = render({ state: 'listening' })
     expect(html).not.toContain('<img')
     expect(html).toContain('<svg')
-    expect(html).toContain('aria-label="Ava, AI interviewer"')
+    expect(html).toContain('aria-label="Ananya, AI interviewer"')
 
     markInterviewerPhoto(arjun.photo, 'missing')
     const male = render({ state: 'idle', persona: arjun })

@@ -1,36 +1,56 @@
 import type { MouseEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { InterviewerPortrait } from '../../components/interview/InterviewerPortrait'
 import { defaultInterviewer } from '../../lib/interviewerPersona'
+import { useMarketingReveal } from '../../lib/useMarketingReveal'
 import styles from '../HomePage.module.css'
 
 type Props = { onStart: (e: MouseEvent<HTMLButtonElement>) => void }
 
-/** Closing CTA: a quiet bookend to the hero wash, with ava's face above the headline. */
+/** Dark #141638 closing CTA band with 72px Ava portrait and dual candidate actions. */
 export function ClosingSection({ onStart }: Props) {
+  const persona = defaultInterviewer()
+  const { ref, revealProps } = useMarketingReveal<HTMLDivElement>()
+
   return (
     <section className={styles.closing} aria-labelledby="closing-title">
-      <div className={`${styles.container} ${styles.closingInner}`}>
+      <div ref={ref} {...revealProps} className={`${styles.mkContainer} ${styles.closingInner} ${styles.reveal}`}>
         <span className={styles.closingAva}>
-          <InterviewerPortrait persona={defaultInterviewer()} px={72} alt="ava, our ai interviewer" name="ava" />
+          <InterviewerPortrait
+            persona={persona}
+            px={72}
+            alt={`Ava, our AI interviewer — guided by ${persona.name}`}
+            name="Ava"
+          />
         </span>
         <h2 id="closing-title" className={styles.closingTitle}>
-          fifteen minutes. <span className={styles.closingSoft}>a clearer next step.</span>
+          Fifteen minutes. <em className={styles.closingAccent}>A clearer next step.</em>
         </h2>
         <p className={styles.closingText}>
-          no long forms. just a conversation about what you&apos;ve done and what you want next.
+          No long forms. Upload your résumé up to 2 MB or start straight away — speak or type, and get your 360° Career
+          Report.
         </p>
-        <button type="button" className={styles.button} onClick={onStart}>
-          start my conversation{' '}
-          <span aria-hidden="true" className={styles.arrow}>
-            →
-          </span>
-        </button>
+
+        <div className={styles.closingActions}>
+          <Link to="/signup" state={{ explicitSignup: true }} className={styles.btnInverse}>
+            Start free interview{' '}
+            <span aria-hidden="true" className={styles.arrow}>
+              →
+            </span>
+          </Link>
+          <button type="button" className={styles.btnGhostDark} onClick={onStart}>
+            Try a sample question
+          </button>
+        </div>
+
         <p className={styles.closingMeta}>
-          <span>free account</span>
+          <span>₹0 first interview</span>
           <span aria-hidden="true">·</span>
-          <span>first interview included</span>
+          <span>Speak or type</span>
           <span aria-hidden="true">·</span>
-          <span>speak or type</span>
+          <Link to="/organizations" className={styles.closingOrgLink}>
+            For organisations <span aria-hidden="true">→</span>
+          </Link>
         </p>
       </div>
     </section>

@@ -169,6 +169,49 @@ def valid_signature(order_id: str, payment_id: str, signature: str, secret: str 
     return hmac.compare_digest(expected.encode(), signature.strip().encode("utf-8", "replace"))
 
 
+def razorpay_webhook_secret() -> str:
+    return (os.environ.get("RAZORPAY_WEBHOOK_SECRET") or "").strip()
+
+
+def valid_webhook_signature(raw_body: bytes, signature: str, secret: str | None = None) -> bool:
+    """Razorpay webhooks sign the raw request body with the webhook secret (set in the Razorpay dashboard)."""
+    secret = secret if secret is not None else razorpay_webhook_secret()
+    if not (secret and signature and raw_body):
+        return False
+    expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.encode(), signature.strip().encode("utf-8", "replace"))
+
+
+def record_paid_order_from_webhook(conn, order_id: str, payment_id: str, amount_paise: int | None) -> str:
+    """Mark a retake order paid from a verified webhook. Idempotent: 'recorded' | 'already' | 'unknown' | 'mismatch'.
+
+    The safety net for a payment whose browser never reached /verify (tab closed, network drop, a retry inside the
+    Checkout window after a failed attempt)."""
+    row = conn.execute(
+        "SELECT id, status, amount_paise FROM interview_retake_payments WHERE provider_order_id = %s",
+        (order_id,),
+    ).fetchone()
+    if not row:
+        return "unknown"
+    if row["status"] in ("paid", "used"):
+        return "already"
+    if amount_paise is not None and int(row.get("amount_paise") or 0) and int(amount_paise) != int(row["amount_paise"]):
+        logger.warning("Razorpay webhook amount mismatch for order %s", order_id)
+        return "mismatch"
+    import psycopg
+
+    try:
+        conn.execute(
+            """UPDATE interview_retake_payments SET status = 'paid', provider_payment_id = %s, paid_at = NOW()
+               WHERE id = %s AND status = 'created'""",
+            (payment_id, row["id"]),
+        )
+    except psycopg.errors.UniqueViolation:
+        conn.rollback()
+        return "already"
+    return "recorded"
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Database (Postgres). `conn` is a psycopg connection with dict_row.
 
@@ -216,6 +259,25 @@ def claim_free_interview(conn, email: str, session_id: str) -> bool:
         (secrets.token_hex(12), email.lower(), f"free:{email.lower()}", session_id),
     ).fetchone()
     return bool(row)
+
+
+def lock_session_billing(conn, session_id: str) -> None:
+    """Serialise billing for one interview session until the transaction ends. /enter, /answer and /score can all
+    activate a pending session at the same moment; without this each could take a credit (one interview, two
+    charges)."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"interview-billing:{session_id}",))
+
+
+def session_billing(conn, session_id: str) -> str | None:
+    """'free' / 'credit' when this session already used the free interview or a paid credit, else None."""
+    row = conn.execute(
+        "SELECT status FROM interview_retake_payments WHERE used_session_id = %s LIMIT 1",
+        (session_id,),
+    ).fetchone()
+    if not row:
+        return None
+    status = row.get("status") if isinstance(row, dict) else row[0]
+    return "free" if status == "free_used" else "credit"
 
 
 def unused_credits(conn, email: str) -> int:

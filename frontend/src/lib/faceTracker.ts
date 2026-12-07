@@ -60,6 +60,8 @@ export type FaceObservation = {
   phoneDetected?: boolean
   /** People in view (faces + person detector), for the second-person check. See multiPersonMonitor.ts. */
   people?: PeopleSignal
+  /** Inner-lip gap divided by mouth width (0 = closed, ~0.3+ wide open). Feeds lipActivity.ts. */
+  mouthOpen?: number
 }
 
 /** How often callers should sample (≈6 fps once inference time is added). */
@@ -284,6 +286,22 @@ export function irisOffsetFromLandmarks(landmarks?: ReadonlyArray<{ x: number; y
   return offsets.reduce((s, v) => s + v, 0) / offsets.length
 }
 
+/**
+ * How open the mouth is: the gap between the inner lips (landmarks 13 upper, 14 lower) over the mouth width
+ * (corners 61 and 291). Dividing by the width keeps it the same whether the candidate sits near or far.
+ */
+export function mouthOpenFromLandmarks(landmarks?: ReadonlyArray<{ x: number; y: number }>): number | undefined {
+  if (!landmarks || landmarks.length < 292) return undefined
+  const upper = landmarks[13]
+  const lower = landmarks[14]
+  const left = landmarks[61]
+  const right = landmarks[291]
+  if (!upper || !lower || !left || !right) return undefined
+  const width = Math.hypot(right.x - left.x, right.y - left.y)
+  if (!(width > 1e-4)) return undefined
+  return Math.hypot(lower.x - upper.x, lower.y - upper.y) / width
+}
+
 /** Pure: turn one FaceLandmarker result into the per-frame observation (exposed for fixture tests). */
 export function observationFromResult(result: Pick<FaceLandmarkerResult, 'faceLandmarks' | 'faceBlendshapes' | 'facialTransformationMatrixes'>): {
   observation: FaceObservation
@@ -302,7 +320,14 @@ export function observationFromResult(result: Pick<FaceLandmarkerResult, 'faceLa
   const { yawDeg, pitchDeg } = headAnglesFromMatrix(result.facialTransformationMatrixes?.[main]?.data)
   const gaze = eyeGazeFromBlendshapes(result.faceBlendshapes?.[main]?.categories)
   return {
-    observation: { faceCount: count, yawDeg, pitchDeg, ...gaze, irisX: irisOffsetFromLandmarks(faces[main]) },
+    observation: {
+      faceCount: count,
+      yawDeg,
+      pitchDeg,
+      ...gaze,
+      irisX: irisOffsetFromLandmarks(faces[main]),
+      mouthOpen: mouthOpenFromLandmarks(faces[main]),
+    },
     areas,
     boxes,
   }

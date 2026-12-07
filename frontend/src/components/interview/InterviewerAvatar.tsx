@@ -6,11 +6,15 @@ import {
   avatarAnnouncement,
   avatarMotion,
   avatarStatusLabel,
+  createSpeechSimulator,
+  emphasisFromOpen,
   mouthOpenFromLevel,
   nextBlinkDelayMs,
   shouldReadVoiceLevel,
+  speakingWeave,
   type AvatarMotion,
   type AvatarState,
+  type SpeechSimulator,
 } from './interviewerAvatarState'
 import styles from './InterviewerAvatar.module.css'
 
@@ -33,6 +37,10 @@ const REDUCED_QUERY = '(prefers-reduced-motion: reduce)'
 /** ~30 Hz: enough for lips, light next to the face tracker on the main thread. */
 const LEVEL_READ_MS = 33
 const TALKING_HOLD_MS = 1_800
+/** No voice level this long into a turn = the device voice: simulate the speaking rhythm. */
+const DEVICE_GRACE_MS = 350
+/** After a live level, a longer gap than this is no longer a pause between chunks (the device voice took over). */
+const CHUNK_GAP_MS = 1_200
 
 function subscribeReducedMotion(onChange: () => void) {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined
@@ -60,8 +68,10 @@ function useAvatarMotion(variant: 'tile' | 'badge', forced?: boolean): AvatarMot
 
 /**
  * Ava, the AI interviewer, as a video-call participant: the persona's portrait photo (an AI-generated, fictional
- * person) in the call tile, framed by a status ring driven by the room's real state; while she speaks the ring
- * glows with her real voice level. If the photo cannot load, the original illustrated portrait (inline SVG, with
+ * person) in the call tile, framed by a status ring driven by the room's real state. The tile never looks like a
+ * still: a slow camera drift and breath, a posture per turn (leans in to listen, glances aside to think), and while
+ * she speaks a halo and a gentle lean that follow her real voice level (a simulated speaking rhythm for the device
+ * voice). No warping of the face. If the photo cannot load, the original illustrated portrait (inline SVG, with
  * blinking and lip sync) stands in for the female persona, the initial for any other.
  */
 export function InterviewerAvatar({
@@ -119,8 +129,10 @@ export function InterviewerAvatar({
     if (state !== 'listening' && rootRef.current) delete rootRef.current.dataset.talking
   }, [state])
 
-  // Ava's real voice drives --mouth (the ring glow on the photo; the lips on the fallback illustration): one rAF
-  // loop, analyser read at ~30 Hz, a CSS variable write on the tile when it changes (inherited by both).
+  // While Ava speaks, her voice drives three CSS variables on the tile (one rAF loop, read at ~30 Hz, written only
+  // when they change): --mouth (fast: the voice halo / inner glow, and the lips on the fallback illustration),
+  // --emph (slow phrasing envelope) and --weave (-1..1), which lean the portrait gently with her speech. With no
+  // level to read (device voice) a natural simulated speaking rhythm stands in. Everything else is CSS.
   const readVoice = shouldReadVoiceLevel(state, motion)
   useEffect(() => {
     const root = rootRef.current
@@ -128,28 +140,50 @@ export function InterviewerAvatar({
     let raf = 0
     let lastRead = 0
     let open = 0
-    let written = -1
+    let emph = 0
+    let sawLive = false
+    let nullSince = -1
+    let sim: SpeechSimulator | null = null
+    const written = { mouth: -1, emph: -1, weave: 9 }
+    const write = (name: '--mouth' | '--emph' | '--weave', key: keyof typeof written, value: number, step: number) => {
+      if (Math.abs(value - written[key]) < step) return
+      written[key] = value
+      root.style.setProperty(name, value.toFixed(3))
+    }
     const frame = (now: number) => {
       raf = window.requestAnimationFrame(frame)
       if (now - lastRead < LEVEL_READ_MS) return
       lastRead = now
-      const level = readLevelRef.current()
-      if (level === null) {
-        // Device voice (no audio graph to read): the gentle speaking loop in CSS takes over.
-        if (root.dataset.voice !== 'device') root.dataset.voice = 'device'
-        return
+      let level = readLevelRef.current()
+      if (level !== null) {
+        sawLive = true
+        nullSince = -1
+        if (root.dataset.voice !== 'live') root.dataset.voice = 'live'
+      } else {
+        // No level: the neural voice has not started yet (it usually does within a moment) or is between chunks
+        // (silence). Past the grace it is the device voice speaking: simulate its rhythm.
+        if (nullSince < 0) nullSince = now
+        if (now - nullSince < (sawLive ? CHUNK_GAP_MS : DEVICE_GRACE_MS)) {
+          level = 0
+        } else {
+          if (root.dataset.voice !== 'device') root.dataset.voice = 'device'
+          sim ??= createSpeechSimulator()
+          level = sim.level(now)
+        }
       }
-      if (root.dataset.voice !== 'live') root.dataset.voice = 'live'
       open = mouthOpenFromLevel(level, open)
-      if (Math.abs(open - written) >= 0.015) {
-        written = open
-        root.style.setProperty('--mouth', open.toFixed(3))
-      }
+      emph = emphasisFromOpen(open, emph)
+      write('--mouth', 'mouth', open, 0.015)
+      write('--emph', 'emph', emph, 0.01)
+      write('--weave', 'weave', speakingWeave(now), 0.02)
     }
     raf = window.requestAnimationFrame(frame)
     return () => {
       window.cancelAnimationFrame(raf)
+      // Back to rest: the CSS transitions ease the halo and the lean out (no jump at the end of a sentence).
       root.style.removeProperty('--mouth')
+      root.style.removeProperty('--emph')
+      root.style.removeProperty('--weave')
       delete root.dataset.voice
     }
   }, [readVoice])
@@ -158,11 +192,11 @@ export function InterviewerAvatar({
   const [announced, setAnnounced] = useState('')
   useEffect(() => {
     if (variant === 'badge') return
-    const text = avatarAnnouncement(state)
+    const text = avatarAnnouncement(state, persona.name)
     if (!text) return
     const timer = window.setTimeout(() => setAnnounced(text), 600)
     return () => window.clearTimeout(timer)
-  }, [state, variant])
+  }, [state, variant, persona.name])
 
   const rawId = useId()
   const uid = `ava${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
@@ -191,26 +225,44 @@ export function InterviewerAvatar({
       data-motion={motion}
       data-testid="interviewer-avatar"
       role="group"
-      aria-label="Ava, AI interviewer"
+      aria-label={`${persona.name}, AI interviewer`}
     >
-      <div className={styles.frame}>
-        <InterviewerPortrait
-          persona={persona}
-          size="large"
-          smallOnPhone
-          px={640}
-          alt="Ava, your AI interviewer"
-          className={styles.photo}
-          fallback={fallback}
-        />
-        <span className={styles.ring} aria-hidden="true" />
+      <div className={styles.stage}>
+        {/* Outer halo: follows her voice while she speaks, breathes while she listens or thinks. */}
+        <span className={styles.halo} aria-hidden="true" />
+        <div className={styles.frame}>
+          {/* cam = the slow "live camera" drift and breath; pose = state posture + the lean with her speech. */}
+          <div className={styles.cam}>
+            <div className={styles.pose}>
+              <InterviewerPortrait
+                persona={persona}
+                size="large"
+                smallOnPhone
+                px={640}
+                alt={`${persona.name}, your AI interviewer`}
+                className={styles.photo}
+                fallback={fallback}
+              />
+            </div>
+          </div>
+          <span className={styles.glow} aria-hidden="true" />
+          <span className={styles.ring} aria-hidden="true" />
+        </div>
       </div>
       <div className={styles.label}>
         <span className={styles.name}>
-          Ava <span className={styles.role}>· AI interviewer</span>
+          {persona.name} <span className={styles.role}>· AI interviewer</span>
         </span>
         <em className={styles.status}>
-          <span className={styles.statusDot} aria-hidden="true" />
+          {state === 'thinking' ? (
+            <span className={styles.dots} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : (
+            <span className={styles.statusDot} aria-hidden="true" />
+          )}
           {avatarStatusLabel(state)}
         </em>
       </div>

@@ -47,7 +47,7 @@ async def ensure_interview_session_for_candidate(db: dict, pool, session_id: str
     email = str(requester_email or "").strip().lower()
     if not sid or not email:
         return None
-    cached = (db.get("interviewSessions") or {}).get(sid)
+    cached = await asyncio.to_thread(lambda: (db.get("interviewSessions") or {}).get(sid))
     if cached and str(cached.get("email") or "").lower() == email:
         return cached
     if not pool:

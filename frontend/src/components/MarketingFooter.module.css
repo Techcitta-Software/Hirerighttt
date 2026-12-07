@@ -11,9 +11,8 @@
 
 .inner {
   width: 100%;
-  max-width: 100%;
-  padding-left: clamp(1.25rem, 3.5vw, 3rem);
-  padding-right: clamp(1.25rem, 3.5vw, 3rem);
+  max-width: var(--content-max, 1280px);
+  padding-inline: var(--layout-gutter, clamp(1rem, 3.5vw, 3rem));
   margin: 0 auto;
   box-sizing: border-box;
 }
@@ -113,10 +112,6 @@
 @media (max-width: 480px) {
   .footer {
     padding: 1.15rem 0 1rem;
-  }
-
-  .inner {
-    width: min(100% - 32px, 1200px);
   }
 
   .brandBlock {

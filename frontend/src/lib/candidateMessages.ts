@@ -13,6 +13,13 @@ export const PREPARING_QUESTIONS_MESSAGE = 'Preparing your questions…'
 /** Show PREPARING_QUESTIONS_MESSAGE when starting takes longer than this. */
 export const PREPARING_AFTER_MS = 3_000
 
+/** The slow-join hint, naming what the join is actually waiting on. */
+export function joinHintMessage(phase: '' | 'session' | 'entering' | 'voice'): string {
+  if (phase === 'entering') return 'Opening your interview room…'
+  if (phase === 'voice') return 'Getting voice answers ready…'
+  return PREPARING_QUESTIONS_MESSAGE
+}
+
 const DEVELOPER_TEXT_RE =
   /GEMINI|GOOGLE_API|VITE_|API[_ ]?KEY|\bLLM\b|Gemini|client LLM|Traceback|Exception|\bstack\b|undefined|null is not|status \d{3}|\b5\d\d\b/i
 const NETWORK_ERROR_RE = /failed to fetch|networkerror|network request failed|load failed|err_internet|err_network|offline/i

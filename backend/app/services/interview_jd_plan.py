@@ -78,8 +78,12 @@ def seniority_tier(level: str, fresher: bool = False) -> str:
     if fresher:
         return "entry"
     text = str(level or "").lower()
+    if re.search(r"fresher|no full-time work", text):
+        return "entry"
     if re.search(r"\b(senior|lead|principal|staff|architect|head|manager|director)\b", text):
         return "senior"
+    if "month" in text and "year" not in text:
+        return "entry"
     nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)]
     years = max(nums) if nums else 2.0
     if years >= 6:
@@ -89,10 +93,30 @@ def seniority_tier(level: str, fresher: bool = False) -> str:
     return "entry"
 
 
+def difficulty_line(level: str, fresher: bool = False) -> str:
+    """One prompt rule that pins question difficulty to the candidate's years of experience."""
+    tier = seniority_tier(level, fresher)
+    return (
+        f"Difficulty: the candidate has {level} of experience, so EVERY question must be {tier.upper()} level. "
+        + DIFFICULTY_BY_TIER[tier]
+    )
+
+
 DIFFICULTY_BY_TIER = {
-    "entry": "Entry level: fundamentals and how the tool/skill is applied in practice; no architecture-at-scale questions.",
-    "mid": "Mid level: practical design choices, debugging, trade-offs and why one approach over another.",
-    "senior": "Senior level: architecture, scaling, failure modes, trade-offs, ownership and leading others.",
+    "entry": (
+        "Entry level (fresher to about 2 years): core concepts someone uses in their first jobs - how a common "
+        "technique or feature works, the difference between two basic options, what a standard setting does, how they "
+        "would spot a common mistake. A good answer fits in a minute. NOT internals, maths derivations, research-level "
+        "methods, performance tuning, distributed systems, scaling, or architecture decisions."
+    ),
+    "mid": (
+        "Mid level (about 2-6 years): practical design choices, debugging, trade-offs between approaches used at work, "
+        "and some internals of the tools they use. No organisation-wide architecture or leading teams."
+    ),
+    "senior": (
+        "Senior level (6+ years): architecture, scaling, failure modes, internals, trade-offs across systems, "
+        "ownership and leading others."
+    ),
 }
 
 NONTECH_DIFFICULTY_BY_TIER = {

@@ -50,7 +50,11 @@ def withdraw_linked_employer_application(
         job_id = str(record.get("jobId") or "").strip()
     ids.discard("")
     found: dict | None = None
-    for app in db.get("employerApplications") or []:
+    # Only this candidate's applications (indexed by candidate_email). Iterating db["employerApplications"] loaded
+    # every application of every employer, with its JSON, on each withdraw.
+    from app.db.finders import employer_apps_for_candidate
+
+    for app in employer_apps_for_candidate(db, owner):
         if str(app.get("candidateEmail") or "").strip().lower() != owner:
             continue
         if str(app.get("id") or "") in ids or (job_id and str(app.get("jobId") or "") == job_id):

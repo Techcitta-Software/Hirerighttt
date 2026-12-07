@@ -624,6 +624,8 @@ export function EmployerDashboard() {
     if (!openRosterJobId) return
     let cancelled = false
     const timer = window.setInterval(() => {
+      // Nobody is looking at a hidden tab: skip the refresh (it downloaded every applicant every 20 s regardless).
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       void fetchJobApplicants(openRosterJobId, { background: true })
         .then(({ applicants, total }) => {
           if (cancelled) return

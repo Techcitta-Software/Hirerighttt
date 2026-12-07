@@ -1,35 +1,38 @@
 import type { CSSProperties } from 'react'
 import { InterviewerPortrait } from '../../components/interview/InterviewerPortrait'
 import { defaultInterviewer } from '../../lib/interviewerPersona'
+import { useMarketingReveal } from '../../lib/useMarketingReveal'
 import styles from '../HomePage.module.css'
 
 /** Illustrative numbers for the static sample card. Not real results. */
 const SAMPLE_SCORE = 72
 
 const SAMPLE_AREAS: { label: string; value: number }[] = [
-  { label: 'communication', value: 78 },
-  { label: 'problem solving', value: 71 },
-  { label: 'role knowledge', value: 64 },
+  { label: 'Communication', value: 78 },
+  { label: 'Problem solving', value: 71 },
+  { label: 'Role knowledge', value: 64 },
 ]
 
 const SAMPLE_ROLES: { role: string; match: number }[] = [
-  { role: 'product analyst', match: 82 },
-  { role: 'business analyst', match: 76 },
-  { role: 'customer success lead', match: 68 },
+  { role: 'Product analyst', match: 82 },
+  { role: 'Business analyst', match: 76 },
+  { role: 'Customer success lead', match: 68 },
 ]
 
-/** Static sample of the career report: roles first, then the score, strengths and ava's note. Not interactive. */
+/** Static sample of the career report: roles first, then the score, strengths and Ava's note. Not interactive. */
 export function ReportPreview() {
+  const { ref, revealProps } = useMarketingReveal<HTMLElement>()
+
   return (
-    <figure className={styles.sample} aria-labelledby="sample-caption">
+    <figure ref={ref} {...revealProps} className={`${styles.sample} ${styles.reveal}`} aria-labelledby="sample-caption">
       <div className={styles.sampleCard}>
         <div className={styles.sampleHead}>
-          <span className={styles.sampleBrand}>career report</span>
-          <span className={styles.sampleBadge}>sample</span>
+          <span className={styles.sampleBrand}>360° Career Report</span>
+          <span className={styles.sampleBadge}>Illustrative sample</span>
         </div>
 
         <div className={styles.sampleBlock}>
-          <p className={styles.sampleLabel}>roles that fit</p>
+          <p className={styles.sampleLabel}>Roles that fit</p>
           <ul className={styles.sampleRoles}>
             {SAMPLE_ROLES.map((r) => (
               <li key={r.role}>
@@ -46,14 +49,14 @@ export function ReportPreview() {
               className={styles.sampleRing}
               style={{ '--score': SAMPLE_SCORE } as CSSProperties}
               role="img"
-              aria-label={`Sample career score ${SAMPLE_SCORE} out of 100`}
+              aria-label={`Sample Career Score ${SAMPLE_SCORE} out of 100`}
             >
               <span aria-hidden="true">{SAMPLE_SCORE}</span>
             </div>
-            <p className={styles.sampleRingLabel}>career score</p>
+            <p className={styles.sampleRingLabel}>Career Score</p>
           </div>
           <div>
-            <p className={styles.sampleLabel}>score by area</p>
+            <p className={styles.sampleLabel}>Score by area</p>
             <ul className={styles.sampleBars}>
               {SAMPLE_AREAS.map((a) => (
                 <li key={a.label}>
@@ -70,30 +73,30 @@ export function ReportPreview() {
 
         <div className={`${styles.sampleBlock} ${styles.samplePair}`}>
           <div>
-            <p className={styles.sampleLabel}>strength</p>
-            <p className={styles.sampleNote}>explains ideas simply</p>
+            <p className={styles.sampleLabel}>Strength</p>
+            <p className={styles.sampleNote}>Explains ideas simply</p>
           </div>
           <div>
-            <p className={styles.sampleLabel}>work on next</p>
-            <p className={styles.sampleNote}>back answers with results</p>
+            <p className={styles.sampleLabel}>Work on next</p>
+            <p className={styles.sampleNote}>Back answers with results</p>
           </div>
         </div>
 
         <div className={styles.sampleAva}>
-          <span className={styles.avaDot}>
-            <InterviewerPortrait persona={defaultInterviewer()} px={32} alt="" name="ava" />
+          <span className={styles.avaDot} aria-hidden="true">
+            <InterviewerPortrait persona={defaultInterviewer()} px={32} alt="" name="Ava" />
           </span>
           <div>
-            <p className={styles.sampleAvaLabel}>ava&apos;s note</p>
+            <p className={styles.sampleAvaLabel}>Ava&apos;s note</p>
             <p className={styles.sampleAvaText}>
-              your examples are strong and you explain ideas clearly. next time, add a number that shows the impact.
+              Your examples are strong and you explain ideas clearly. Next time, add a metric that shows the impact.
             </p>
           </div>
         </div>
       </div>
 
       <figcaption id="sample-caption" className={styles.caption}>
-        illustrative sample. not a real person&apos;s results.
+        Illustrative sample. Not a real person&apos;s results.
       </figcaption>
     </figure>
   )

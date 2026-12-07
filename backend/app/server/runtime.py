@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from typing import Any
 
@@ -112,7 +113,13 @@ def client_ip(request: Request) -> str:
         # Behind CloudFront: the viewer's real address ("ip:port", set by CloudFront; a client cannot forge it, and the
         # load balancer only accepts requests that came through CloudFront). The first X-Forwarded-For entry, by
         # contrast, is whatever the client sent, so per-IP rate limits could be dodged with a fake header.
-        viewer = (request.headers.get("cloudfront-viewer-address") or "").strip()
+        # Only when CloudFront is really in front (BEHIND_CLOUDFRONT=true). On Render nothing strips this header, so a
+        # client could send a random value per request and dodge every per-IP limit (signup, login, password reset).
+        viewer = (
+            (request.headers.get("cloudfront-viewer-address") or "").strip()
+            if os.environ.get("BEHIND_CLOUDFRONT", "").strip().lower() == "true"
+            else ""
+        )
         if viewer:
             return viewer.rsplit(":", 1)[0].strip("[]") or viewer
         forwarded = request.headers.get("x-forwarded-for")

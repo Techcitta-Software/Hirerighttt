@@ -443,8 +443,29 @@ LIST_SPECS: dict[str, ListSpec] = {
 # Keyed collections: one row (or one group of rows) per key
 # --------------------------------------------------------------------------------------------------------------
 
-def _upsert_profiles(conn, items: list[tuple[str, Any]]) -> None:
-    rows = [{"email": k, "data": v} for k, v in items]
+def _upsert_profiles(conn, items: list) -> None:
+    """Loaded profiles get a partial update (only changed top-level fields), so a profile autosave no longer undoes a
+    resume upload saved by a parallel request (e.g. resumeStoragePath), and vice versa."""
+    full: list[tuple[str, Any]] = []
+    for item in items:
+        key, data = item[0], item[1]
+        previous = item[2] if len(item) > 2 else None
+        if not isinstance(previous, dict) or not isinstance(data, dict):
+            full.append((key, data))
+            continue
+        changed = {k: v for k, v in data.items() if previous.get(k) != v}
+        removed = [k for k in previous if k not in data]
+        if not changed and not removed:
+            continue
+        cur = conn.execute(
+            "UPDATE profiles SET data = (data || %s::jsonb) - %s::text[], updated_at = NOW() WHERE email = %s",
+            (json.dumps(changed, default=str), removed, key),
+        )
+        if not cur.rowcount:
+            full.append((key, data))
+    if not full:
+        return
+    rows = [{"email": k, "data": v} for k, v in full]
     conn.execute(
         """INSERT INTO profiles (email, user_id, data, updated_at)
            SELECT x.email, (SELECT u.id FROM users u WHERE u.email = x.email), x.data, NOW()
@@ -475,10 +496,44 @@ def _upsert_interviews(conn, items: list[tuple[str, Any]]) -> None:
     )
 
 
-def _upsert_sessions(conn, items: list[tuple[str, Any]]) -> None:
+def _upsert_sessions(conn, items: list) -> None:
+    """Sessions this request loaded are written as a partial update: only the top-level fields it changed (and the
+    ones it removed). /answer, /integrity and review-events each change different fields of the same session; writing
+    the whole document made a parallel save undo the other one (a lost answer or lost proctoring evidence)."""
+    full: list[tuple[str, Any]] = []
+    for item in items:
+        sid, data = item[0], item[1]
+        previous = item[2] if len(item) > 2 else None
+        if not isinstance(previous, dict) or not isinstance(data, dict):
+            full.append((sid, data))
+            continue
+        changed = {k: v for k, v in data.items() if previous.get(k) != v}
+        removed = [k for k in previous if k not in data]
+        if not changed and not removed:
+            continue
+        cur = conn.execute(
+            """UPDATE interview_sessions
+               SET data = (data || %s::jsonb) - %s::text[],
+                   email = %s,
+                   organization_id = COALESCE(
+                     (SELECT o.id FROM organizations o WHERE o.id = %s), interview_sessions.organization_id),
+                   updated_at = NOW()
+               WHERE session_id = %s""",
+            (
+                json.dumps(changed, default=str),
+                removed,
+                str(data.get("email") or "").lower() or "unknown@local",
+                str(data.get("organizationId") or ""),
+                sid,
+            ),
+        )
+        if not cur.rowcount:
+            full.append((sid, data))  # the row is gone: write it whole
+    if not full:
+        return
     rows = [
         {"session_id": sid, "email": str((data or {}).get("email") or "").lower() or "unknown@local", "data": data}
-        for sid, data in items
+        for sid, data in full
     ]
     conn.execute(
         # organization_id is filled from the session's data so recruiters can list their sessions by index.
@@ -497,25 +552,35 @@ def _upsert_applications(conn, items: list[tuple[str, Any]]) -> None:
     import string
     import time
 
-    for email, lst in items:
+    def _app_id(a: dict) -> str:
+        return str(a.get("id") or a.get("jobId") or "")
+
+    for item in items:
+        email, lst = item[0], item[1]
+        previous = item[2] if len(item) > 2 else None
         apps = [a for a in (lst or []) if isinstance(a, dict)]
         rows = []
         seen = set()
         for a in apps:
-            app_id = str(a.get("id") or a.get("jobId") or "")
+            app_id = _app_id(a)
             if not app_id:
                 app_id = f"app-{int(time.time() * 1000)}-{''.join(random.choices(string.ascii_lowercase + string.digits, k=7))}"
             if app_id in seen:
                 continue
             seen.add(app_id)
             rows.append({"id": app_id, "email": email, "data": a, "created_at": a.get("appliedAt") or a.get("createdAt")})
-        # Only THIS candidate's rows are replaced (it used to wipe the whole table on every save).
-        conn.execute("DELETE FROM job_applications WHERE email = %s", (email,))
+        # Row by row: delete only applications this request had loaded and then removed (a withdraw), and upsert the
+        # rest. Replacing the whole set lost an application written by a parallel request (two tabs / a retry).
+        prev_ids = {_app_id(a) for a in (previous or []) if isinstance(a, dict) and _app_id(a)}
+        removed = sorted(prev_ids - seen)
+        if removed:
+            conn.execute("DELETE FROM job_applications WHERE email = %s AND id = ANY(%s)", (email, removed))
         if rows:
             conn.execute(
                 """INSERT INTO job_applications (id, email, data, created_at)
                    SELECT id, email, data, COALESCE(created_at::timestamptz, NOW())
-                   FROM jsonb_to_recordset(%s::jsonb) AS x(id text, email text, data jsonb, created_at timestamptz)""",
+                   FROM jsonb_to_recordset(%s::jsonb) AS x(id text, email text, data jsonb, created_at timestamptz)
+                   ON CONFLICT (email, id) DO UPDATE SET data = EXCLUDED.data""",
                 _rs(rows),
             )
 
@@ -534,7 +599,18 @@ def _kv_upsert(namespace: str) -> Callable:
 
 
 class KeyedSpec:
-    def __init__(self, name: str, select_one: str, select_all: str, decode: Callable, upsert: Callable, delete_sql: str, multi: bool = False):
+    def __init__(
+        self,
+        name: str,
+        select_one: str,
+        select_all: str,
+        decode: Callable,
+        upsert: Callable,
+        delete_sql: str,
+        multi: bool = False,
+        with_previous: bool = False,
+    ):
+        self.with_previous = with_previous or multi  # the writer gets (key, value, what this request loaded)
         self.name = name
         self.select_one = select_one  # one param: the key
         self.select_all = select_all  # rows with columns (k, v)
@@ -555,7 +631,7 @@ def _list_data(rows: list[dict]) -> Any:
 KEYED_SPECS: dict[str, KeyedSpec] = {
     "profiles": KeyedSpec(
         "profiles", "SELECT data FROM profiles WHERE email = %s", "SELECT email AS k, data FROM profiles",
-        _first_data, _upsert_profiles, "DELETE FROM profiles WHERE email = ANY(%s)",
+        _first_data, _upsert_profiles, "DELETE FROM profiles WHERE email = ANY(%s)", with_previous=True,
     ),
     "interviews": KeyedSpec(
         "interviews", "SELECT data FROM interview_results WHERE email = %s", "SELECT email AS k, data FROM interview_results",
@@ -564,7 +640,7 @@ KEYED_SPECS: dict[str, KeyedSpec] = {
     "interviewSessions": KeyedSpec(
         "interviewSessions", "SELECT data FROM interview_sessions WHERE session_id = %s",
         "SELECT session_id AS k, data FROM interview_sessions",
-        _first_data, _upsert_sessions, "DELETE FROM interview_sessions WHERE session_id = ANY(%s)",
+        _first_data, _upsert_sessions, "DELETE FROM interview_sessions WHERE session_id = ANY(%s)", with_previous=True,
     ),
     "applications": KeyedSpec(
         "applications", "SELECT data FROM job_applications WHERE email = %s ORDER BY created_at ASC",
@@ -637,6 +713,12 @@ class KeyedTable(MutableMapping):
         self._missing.discard(key)
         return value
 
+    def mark_missing(self, key: Any) -> None:
+        """A batch query found no row for this key: later reads must not query it again one by one."""
+        key = str(key)
+        if key not in self._values and key not in self._deleted:
+            self._missing.add(key)
+
     def _load_all(self) -> None:
         if self._full:
             return
@@ -694,6 +776,15 @@ class KeyedTable(MutableMapping):
 
     # Unit of work ------------------------------------------------------------------------------------------------
     def changes(self) -> tuple[list[tuple[str, Any]], list[str]]:
+        if self._spec.with_previous:
+            # Row-per-item tables (job_applications) also get what this request loaded, so the writer can delete only
+            # rows THIS request removed instead of replacing the whole set (which dropped a parallel request's row).
+            changed_multi: list = []
+            for k, v in self._values.items():
+                snap = self._snaps.get(k)
+                if _snap(v) != snap:
+                    changed_multi.append((k, v, json.loads(snap) if snap else None))
+            return changed_multi, sorted(self._deleted)
         changed = [(k, v) for k, v in self._values.items() if _snap(v) != self._snaps.get(k)]
         return changed, sorted(self._deleted)
 

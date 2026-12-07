@@ -5,6 +5,7 @@ import { JobLinkNotice } from '../components/JobLinkNotice'
 import { HeroSection } from './home/HeroSection'
 import { HowItWorksSection } from './home/HowItWorksSection'
 import { WhatYouGetSection } from './home/WhatYouGetSection'
+import { FairnessSection } from './home/FairnessSection'
 import { QuestionsSection } from './home/QuestionsSection'
 import { ClosingSection } from './home/ClosingSection'
 import { ConversationPreviewDialog } from './home/ConversationPreviewDialog'
@@ -12,8 +13,9 @@ import { SECTION_ID, scrollToSection } from './home/scrollToSection'
 import styles from './HomePage.module.css'
 
 /**
- * Public home page: hero → how it works (#how) → what you get (#report) → before you start (questions) → closing CTA.
- * Both "start" buttons open an in-page conversation preview; nothing is saved and no sign-in is needed.
+ * Public home page:
+ * Hero (7:5 split) → How it works (#how) → What you get (#report) → Built for fairness → Before you start → Dark closing CTA.
+ * Primary CTA routes directly to candidate signup; secondary CTA opens an in-page sample question preview.
  */
 export function HomePage() {
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -38,9 +40,8 @@ export function HomePage() {
 
   return (
     <div className={styles.page}>
-      {/* The shared nav has no skip link; this one lets keyboard users jump past it. */}
       <a className={styles.skipLink} href="#top">
-        skip to content
+        Skip to content
       </a>
       <MarketingNavBar />
 
@@ -49,6 +50,7 @@ export function HomePage() {
         <HeroSection onStart={openPreview} />
         <HowItWorksSection />
         <WhatYouGetSection />
+        <FairnessSection />
         <QuestionsSection />
         <ClosingSection onStart={openPreview} />
       </main>

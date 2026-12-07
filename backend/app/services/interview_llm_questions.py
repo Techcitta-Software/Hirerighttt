@@ -42,6 +42,7 @@ def _experienced_closing_turn_number() -> int:
 
 from app.services.gemini_client import generate_content_hedged  # noqa: E402
 from app.services.interviewer_persona import interviewer_name  # noqa: E402
+from app.services.interview_skill_subtopics import is_too_broad, similar_to_any  # noqa: E402
 from app.services.interview_jd_plan import (  # noqa: E402
     DIFFICULTY_BY_TIER,
     JD_INTERVIEW_DURATION_MINUTES,
@@ -58,22 +59,26 @@ from app.services.interview_jd_plan import (  # noqa: E402
 
 
 def _system_prompt(*, turn: int, total: int, role: str, level: str) -> str:
+    from app.services.interview_jd_plan import difficulty_line
+
     return f"""You are {interviewer_name()}, a professional interviewer. Generate exactly ONE interview question as JSON only.
 Turn {turn} of {total}. Role: {role}. Experience: {level}.
 Rules:
 - Sound natural, one clear idea, short sentences (at most two sentences, under 45 words).
 - Be specific, never generic: name the exact skill, tool, project or employer the question is about. "Tell me about
   yourself" or "What are your strengths" style questions are not allowed.
-- Pitch difficulty to the experience level: entry = fundamentals applied in practice; mid = design choices, debugging,
-  trade-offs; senior = architecture, scaling, failure modes, ownership.
-- Never repeat or rephrase anything in priorQuestions; cover a new angle.
-- Theory/skill turns: conceptual only (define, compare, how it works). NO scenarios, NO "tell me about a time", NO hypotheticals, NO live coding.
+- {difficulty_line(level)}
+- Never repeat or rephrase anything in priorQuestions or previouslyAsked (this candidate's earlier interviews); cover a new angle.
+- Theory/skill turns: one SPECIFIC concept inside the skill (e.g. Machine Learning -> L1 vs L2 regularisation), never
+  "what is <skill>" or "why use <skill>". NO scenarios, NO "tell me about a time", NO hypotheticals, NO live coding.
 - Experience/project turns: may reference resume context when provided.
 - Never invent employers or projects not in the payload.
 Return ONLY: {{"question":{{"text":"...","category":"Technical|Experience|Problem Solving|Communication","keywords":["..."],"hint":"...","topic":"..."}}}}"""
 
 
 def _batch_system_prompt(*, total: int, role: str, level: str, fresher: bool) -> str:
+    from app.services.interview_jd_plan import difficulty_line
+
     skip = ""
     if not fresher:
         fb = _experienced_fallback_turn_number()
@@ -89,12 +94,16 @@ Rules:
 - Ask ONE short question per turn (at most two sentences, under 45 words). Never combine two questions.
 - category must be exactly one of: Technical, Experience, Problem Solving, Communication.
 - {skip}
-- Each question must be distinct (no two on the same concept). Theory turns: conceptual only. Project turns: use resume context only.
+- Each question must be distinct (no two on the same concept). Project turns: use resume context only.
+- Theory turns: choose the sub-topic yourself, one narrow concept inside the skill, at the depth of "L1 vs L2
+  regularisation" for Machine Learning. Vary your choice using varietySeed. Never a broad overview such as
+  "what is machine learning" or "why would you use machine learning". Return the chosen sub-topic in "subtopic".
+- "previouslyAsked" lists questions from this candidate's earlier interviews: never repeat, rephrase or reuse their concept.
+  This includes the opening and project turns: ask about a different part of their work, project or responsibility.
 - Be specific, never generic: every question names the exact skill, tool, project or employer it is about.
-- Pitch difficulty to the experience level: entry = fundamentals applied in practice; mid = design choices, debugging,
-  trade-offs; senior = architecture, scaling, failure modes, ownership.
+- {difficulty_line(level)}
 - If the payload has "alreadyAsked", those questions are already in the session: never repeat or rephrase them.
-Return ONLY: {{"questions":[{{"turnNumber":1,"question":{{"text":"...","category":"...","keywords":["..."],"hint":"...","topic":"..."}}}}, ...]}}"""
+Return ONLY: {{"questions":[{{"turnNumber":1,"question":{{"text":"...","category":"...","keywords":["..."],"hint":"...","topic":"...","subtopic":"..."}}}}, ...]}}"""
 
 
 def _parse_question(raw: str, prior: list[str] | None = None) -> dict[str, Any] | None:
@@ -121,14 +130,16 @@ def _parse_question(raw: str, prior: list[str] | None = None) -> dict[str, Any] 
         "hint": q.get("hint") or "Answer clearly and stay on topic.",
         "topic": q.get("topic") or q.get("category") or "Interview",
         "focus": "adaptive-llm",
+        **({"subtopic": str(q.get("subtopic")).strip()[:80]} if str(q.get("subtopic") or "").strip() else {}),
     }
 
 
 CLOSING_LINES = [
-    "Thank you for your time today. It was helpful hearing about your experience. That is all from my side for this {role} interview. Wishing you the best with your next steps.",
-    "I appreciate the detail you shared in this session. That brings us to the end of the {role} interview. Take care, and good luck.",
-    "Thanks for walking me through your experience. We will wrap up here for this {role} conversation. Best wishes for what comes next.",
-    "That is everything I had for today. Thank you for the thoughtful answers, and good luck with your {role} journey.",
+    # Neutral on purpose: the same line follows a strong interview and one with skipped questions.
+    "Thank you for your time today. That is all from my side for this {role} interview. Wishing you the best with your next steps.",
+    "That brings us to the end of the {role} interview. Thank you for joining, and good luck.",
+    "We will wrap up here for this {role} conversation. Thank you for your time, and best wishes for what comes next.",
+    "That is everything I had for today. Thank you for taking the time, and good luck with your {role} journey.",
 ]
 
 
@@ -146,6 +157,20 @@ def closing_statement(role: str, seed: str = "") -> dict[str, Any]:
     }
 
 
+_SKILL_FILLER = {"programming", "fundamentals", "basics", "development", "language", "concepts", "core", "advanced", "and"}
+
+
+def _skill_core(name: str) -> set[str]:
+    words = set(re.sub(r"[^a-z0-9+#]+", " ", str(name or "").lower()).split())
+    return (words - _SKILL_FILLER) or words
+
+
+def _same_skill(a: str, b: str) -> bool:
+    """"Python Programming" and "Python" are one skill: two theory turns on it asked Python twice."""
+    ca, cb = _skill_core(a), _skill_core(b)
+    return bool(ca and cb) and (ca <= cb or cb <= ca)
+
+
 def _resume_grounded_role_skills(role: str, profile: dict[str, Any], ctx: dict[str, Any]) -> list[str]:
     """The skills the three theory turns ask about: the role's standard skills that the candidate actually has,
     topped up with the candidate's own skills. (Using the role catalog alone asked a Java engineer about Node.js and
@@ -154,38 +179,117 @@ def _resume_grounded_role_skills(role: str, profile: dict[str, Any], ctx: dict[s
     from app.services.role_skills_fit_scoring import skill_evidence_on_resume
 
     catalog = _load_required_role_skills(role, profile)
-    chosen = [s for s in catalog if skill_evidence_on_resume(s, ctx)]
+    chosen: list[str] = []
+    for s in catalog:
+        if skill_evidence_on_resume(s, ctx) and not any(_same_skill(s, c) for c in chosen):
+            chosen.append(s)
     for s in ctx.get("skills") or []:
         if len(chosen) >= MAX_ROLE_SKILLS:
             break
         name = str(s).strip()
-        if name and all(name.lower() != c.lower() for c in chosen):
+        if name and not any(_same_skill(name, c) for c in chosen):
             chosen.append(name)
     return chosen[:MAX_ROLE_SKILLS] or catalog[:MAX_ROLE_SKILLS]
 
 
-def _turn_plan(*, total: int, fresher: bool, role_skills: list[str], from_job: bool = False) -> dict[int, str]:
+def _resume_level(profile: Any, level: str, ctx: dict[str, Any] | None = None, *, fresher: bool | None = None) -> str:
+    from app.services.interview_api import _is_fresher
+    from app.services.interview_experience import candidate_years, experience_label
+
+    if fresher is None:
+        fresher = _is_fresher(profile if isinstance(profile, dict) else {}, level, ctx)
+    return experience_label(candidate_years(profile if isinstance(profile, dict) else {}, level, fresher))
+
+
+def _theory_purpose(skill: str, *, fresher: bool, job_note: str) -> str:
+    level = "beginner-level " if fresher else ""
+    return (
+        f"Specific {level}technical question on {skill}. YOU choose ONE narrow sub-topic inside {skill} (a named "
+        "algorithm, technique, internal mechanism, API, parameter or configuration) and ask how it works, how two "
+        "options differ, or when to choose one over the other. Put that sub-topic in \"subtopic\". "
+        f"Do NOT ask what {skill} is, why anyone uses it, or its general benefits. Do NOT reuse a sub-topic from "
+        f"previousSubtopics. No scenario, no story, no live coding.{job_note}"
+    )
+
+
+# The first question is about the candidate's BACKGROUND, from one of several angles chosen per interview (it was
+# "roles and responsibilities at your most recent employer" for everyone). The AI words it with a concrete detail
+# from the resume.
+OPENING_ANGLES_EXPERIENCED = (
+    "their career journey so far: how they got into this field and how their work grew into their current or most recent role",
+    "their current or most recent role: the team, what the product or business does, and the part they personally look after",
+    "the background behind the work they are proudest of on the resume: what it was, why it mattered and their part in it",
+    "what drew them to this kind of work and which experience most shaped how they work today",
+    "how their responsibilities and skills have changed from their earlier roles to their most recent one",
+)
+OPENING_ANGLES_FRESHER = (
+    "their education and what made them choose this field",
+    "the project or internship on the resume that best shows who they are, and the part they played in it",
+    "how they have been building skills for this kind of role outside the classroom",
+    "what they enjoyed most in their studies and how it connects to the role they want",
+)
+
+
+def _seed_index(seed: str, n: int, salt: str = "") -> int:
+    import hashlib
+
+    return int(hashlib.sha256(f"{seed}|{salt}".encode()).hexdigest(), 16) % max(1, n)
+
+
+# How the first question starts, also chosen per interview (one fixed example made every opening sound the same).
+OPENING_STYLES = ("How did you", "Walk me through", "Tell me about", "I'd love to hear", "I noticed", "Take me back to")
+
+
+def opening_style(seed: str) -> str:
+    return OPENING_STYLES[_seed_index(seed or "default", len(OPENING_STYLES), "opening-style")]
+
+
+def opening_angle(seed: str, fresher: bool) -> str:
+    angles = OPENING_ANGLES_FRESHER if fresher else OPENING_ANGLES_EXPERIENCED
+    return angles[_seed_index(seed or "default", len(angles), "opening")]
+
+
+def _opening_purpose(seed: str, fresher: bool) -> str:
+    return (
+        "Opening — the candidate's BACKGROUND. Angle for this interview: "
+        f"{opening_angle(seed, fresher)}. Personalise it with one concrete detail from candidateSummary (an employer, "
+        "project, degree, college or skill that is really there). Warm and conversational, one question, under 35 words. "
+        "The interviewer has already greeted them, so do not say hello again. Never generic: no 'tell me about "
+        "yourself', no 'describe your roles and responsibilities'. Sound like a person opening a conversation, and "
+        f"start the question with \"{opening_style(seed)}\"."
+    )
+
+
+def _turn_plan(
+    *,
+    total: int,
+    fresher: bool,
+    role_skills: list[str],
+    from_job: bool = False,
+    subtopics: object = None,  # kept for old callers; the AI chooses sub-topics now
+    seed: str = "",
+) -> dict[int, str]:
     """What each turn is for, so the model stops guessing (theory vs project vs opening)."""
     skills = (role_skills + ["your core stack"] * 3)[:3]
     plan: dict[int, str] = {}
     job_note = " This skill is required by the job description and appears in the candidate's resume." if from_job else ""
     if fresher:
-        plan[1] = "Opening: ask the candidate to introduce themselves and their background. The interviewer has already greeted them, so do not say hello again."
+        plan[1] = _opening_purpose(seed, fresher=True)
         for i, s in enumerate(skills):
-            plan[2 + i] = f"Conceptual beginner question on {s} (definition, comparison or how it works). No scenario, no story.{job_note}"
+            plan[2 + i] = _theory_purpose(s, fresher=True, job_note=job_note)
         plan[5] = "Ask what the candidate built in a real academic or personal project from the resume (do not assume employment)."
         plan[6] = "Technical follow-up on that same project: how it was built, tested or debugged."
         return plan
-    plan[1] = "Opening: roles, responsibilities and exposure at the candidate's most recent employer from the resume."
+    plan[1] = _opening_purpose(seed, fresher=False)
     for i, s in enumerate(skills):
-        plan[2 + i] = f"Conceptual question on {s} (define, compare, how it works, trade-offs). Pitch the difficulty to the experience level. No scenario, no story, no live coding.{job_note}"
+        plan[2 + i] = _theory_purpose(s, fresher=False, job_note=job_note) + " Match the difficulty to the candidate's years of experience (see the difficulty rule)."
     plan[5] = "A real project or achievement from the resume: how it was designed and implemented. Use only tools evidenced in the resume."
     plan[6] = "Technical follow-up on that same project: testing, debugging or design trade-offs."
     return plan
 
 
 _BANNED_NONTECH_QUESTION = re.compile(
-    r"tell me about yourself|what are your strengths|your strengths|why should we hire|why should i hire|why hire you",
+    r"tell me about yourself|what are your strengths|\byour strengths\b|why should we hire|why should i hire|why hire you",
     re.I,
 )
 
@@ -211,6 +315,38 @@ def _turn_plan_non_technical(
     from app.services.interview_nontech_questions import build_plan
 
     return build_plan(anchors, seed=seed, fresher=fresher, family=family)
+
+
+def _nontech_plan_overlap(plan: dict[int, dict[str, Any]], previous: list[str]) -> int:
+    """How many of the plan's scenario / competency turns were already covered in earlier interviews."""
+    seen = re.sub(r"[^a-z0-9]+", " ", " ".join(previous).lower())
+    hits = 0
+    for meta in plan.values():
+        if meta.get("kind") not in ("knowledge", "scenario", "star"):
+            continue
+        anchor = re.sub(r"[^a-z0-9]+", " ", str(meta.get("anchor") or "").lower()).strip()
+        if anchor and re.search(rf"\b{re.escape(anchor)}", seen):
+            hits += 1
+    return hits
+
+
+def _fresh_nontech_plan(anchors: dict[str, str], seed: str, previous: list[str]) -> dict[int, dict[str, Any]]:
+    """The interview's own seed picks the scenarios and competencies (it used to be the employer and title, so every
+    interview with the same resume got the same ones). With earlier interviews, try a few seeds and keep the plan
+    that repeats the fewest of them."""
+    seed = seed or "default"
+    best = _turn_plan_non_technical(anchors, seed=seed)
+    if not previous:
+        return best
+    best_overlap = _nontech_plan_overlap(best, previous)
+    for attempt in range(1, 24):
+        if best_overlap == 0:
+            break
+        cand = _turn_plan_non_technical(anchors, seed=f"{seed}-{attempt}")
+        overlap = _nontech_plan_overlap(cand, previous)
+        if overlap < best_overlap:
+            best, best_overlap = cand, overlap
+    return best
 
 
 def _nontech_fallback_meta(anchors: dict[str, str], history: list | None = None) -> dict[str, Any]:
@@ -273,28 +409,72 @@ def _batch_system_prompt_non_technical(*, total: int, role: str, level: str, fre
     return batch_system_prompt(total=total, role=role, level=level, fresher=fresher, skip=skip, family=family)
 
 
+def _latest_employer(ctx: dict[str, Any] | None) -> str:
+    """The most recent employer in the summarised resume ("Engineer @ Acme" / "Engineer at Acme" -> "Acme"), or ""."""
+    for job in (ctx or {}).get("jobs") or []:
+        text = str(job or "").strip()
+        m = re.search(r"(?:@|\bat\b)\s*([A-Z][\w&.,' -]{1,60})", text)
+        if m:
+            return m.group(1).strip(" ,.-")
+    return ""
+
+
 def _technical_fallback_question(
-    *, turn: int, purpose: str, role: str, prior: list[str], fresher: bool = False
+    *,
+    turn: int,
+    purpose: str,
+    role: str,
+    prior: list[str],
+    fresher: bool = False,
+    skill_name: str = "",
+    seed: str = "",
+    ctx: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A concrete question when Gemini returns nothing, so the interview still advances."""
-    skill = "your main skill"
-    match = re.search(r"\bon ([^(]+)", purpose or "", re.I)
+    skill = skill_name or "your main skill"
+    match = None if skill_name else re.search(r"\bon ([^(:,]+?)(?:[:,(]|\.\s|$)", purpose or "", re.I)
     if match:
         skill = match.group(1).strip().rstrip(".") or skill
     if turn <= 1:
-        if fresher:
-            text = f"Tell me about your studies and the kind of {role} work you want to do."
-        else:
-            text = f"In your most recent role as a {role}, what did you own day to day?"
+        where = _latest_employer(ctx)
+        at = f" at {where}" if where else ""
+        options = (
+            [
+                f"What got you interested in {role} work, and what have you studied or built so far to get there?",
+                f"Which project on your resume best shows who you are, and what was your part in it?",
+                f"How have you been building your skills for {role} work outside the classroom?",
+                f"What did you enjoy most in your studies, and how does it connect to the {role} role you want?",
+            ]
+            if fresher
+            else [
+                f"Walk me through your journey so far — how did you get into this field and arrive at your role{at}?",
+                f"Tell me a bit about your work{at}: the team, what it builds, and the part you look after.",
+                f"What drew you to {role} work, and which experience has shaped how you work today?",
+                f"How have your responsibilities grown from your earlier roles to your work{at}?",
+            ]
+        )
+        # Per interview, not the same first question for everyone.
+        start = _seed_index(seed or role, len(options), "opening-fallback")
+        options = options[start:] + options[:start]
         category = "Experience"
     elif turn >= 5 or "project" in (purpose or "").lower():
-        text = f"Walk me through one project where you used {skill}. What did you build, and what was your part?"
+        options = [
+            f"Walk me through one project where you used {skill}. What did you build, and what was your part?",
+            f"Tell me about the hardest problem you solved with {skill}. What was wrong, and how did you find it?",
+            f"In a project that used {skill}, how did you test that your part worked before it shipped?",
+            f"Describe one design decision you made in a {skill} project and what you chose against.",
+        ]
         category = "Experience"
     else:
-        text = f"How does {skill} work in practice, and when would you choose it over a simpler option?"
+        options = [
+            f"Pick one specific technique or internal mechanism in {skill} that you have used. How does it work, and what alternative did you weigh it against?",
+            f"What is one trade-off you accept when you use {skill} on a real piece of work?",
+            f"Name one common mistake people make with {skill}. How would you spot it, and how would you fix it?",
+            f"Choose two options or settings in {skill} that you have had to pick between. How do they differ?",
+        ]
         category = "Technical"
-    if any(text.lower() == (p or "").strip().lower() for p in prior):
-        text = f"What is one trade-off you accept when you use {skill} on a real piece of work?"
+    # The first wording not asked in this interview or an earlier one; past every option, the least similar one.
+    text = next((o for o in options if not similar_to_any(o, prior)), options[-1])
     return {
         "text": text,
         "category": category,
@@ -369,11 +549,13 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
     role = str(input.get("role") or "Full Stack Engineer")
     level = str(input.get("level") or "1–3 years")
     ctx = input.get("ctx") or summarize_profile(input.get("profile"), input.get("accountName") or "Candidate")
+    level = _resume_level(input.get("profile"), level, ctx)
     experienced_flow = total == EXPERIENCED_INTERVIEW_TURN_COUNT
     if experienced_flow and turn == _experienced_closing_turn_number():
         return closing_statement(role, str(input.get("varietySeed") or ""))
     is_fallback_turn = experienced_flow and turn == _experienced_fallback_turn_number()
     prior = [str((h.get("question") or {}).get("text") or h.get("question") or "") for h in history]
+    previous_questions = [str(x).strip() for x in (input.get("previousQuestions") or []) if str(x or "").strip()][-60:]
     nontech = str(input.get("questionModel") or "") == "non_technical"
     nt_meta: dict[str, Any] | None = None
     anchors: dict[str, str] = {}
@@ -390,6 +572,7 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
             "resumeSnippet": (ctx.get("resumeSnippet") or "")[:2800],
         },
         "priorQuestions": prior,
+        "previouslyAsked": previous_questions[-30:] or None,
         "lastAnswer": (input.get("lastAnswer") or "").strip() or None,
     }
     if nontech:
@@ -428,13 +611,15 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
             break
         raw = await _gemini_generate(system, user, temperature=temperature)
         q = _parse_question(raw, prior)
+        if q and previous_questions and similar_to_any(str(q.get("text") or ""), previous_questions):
+            q = None
         if q and nontech and nt_meta is not None and not _nontech_text_ok(q["text"], str(nt_meta.get("anchor") or "")):
             q = None
         if q and nontech and nt_meta is not None:
             q = _stamp_nontech_question(q, nt_meta, anchors)
         if q:
             return q
-    prior_texts = [p for p in prior if p]
+    prior_texts = [p for p in prior if p] + previous_questions
     if nontech and nt_meta is not None:
         _log.warning("Live interview question: local fallback for turn %s (Gemini produced nothing usable)", turn)
         return _nontech_fallback_for_turn(nt_meta, anchors, prior_texts, str(input.get("varietySeed") or ""))
@@ -445,10 +630,13 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
     role_skills = [str(s) for s in (input.get("skillFocus") or []) if str(s).strip()]
     if not role_skills:
         role_skills = _resume_grounded_role_skills(role, profile, ctx)
-    plan = _turn_plan(total=total, fresher=fresher, role_skills=role_skills, from_job=bool(input.get("skillFocus")))
+    seed = str(input.get("varietySeed") or "")
+    plan = _turn_plan(
+        total=total, fresher=fresher, role_skills=role_skills, from_job=bool(input.get("skillFocus")), seed=seed
+    )
     _log.warning("Live interview question: local fallback for turn %s (Gemini produced nothing usable)", turn)
     return _technical_fallback_question(
-        turn=turn, purpose=str(plan.get(turn) or ""), role=role, prior=prior_texts, fresher=fresher
+        turn=turn, purpose=str(plan.get(turn) or ""), role=role, prior=prior_texts, fresher=fresher, seed=seed, ctx=ctx
     )
 
 
@@ -464,6 +652,8 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
     level = str(input.get("level") or "1–3 years")
     ctx = input.get("ctx") or summarize_profile(profile, input.get("accountName") or "Candidate")
     fresher = bool(input.get("fresher")) if "fresher" in input else _is_fresher(profile, level, ctx)
+    # Difficulty follows the years on the resume ("1 year"), not the experience band ("1–3 years" read as 3).
+    level = _resume_level(profile, level, ctx, fresher=fresher)
     if input.get("jdFirst") and len(str(input.get("jobDescription") or "").strip()) >= MIN_JD_CHARS:
         # Recruiter job link / invite: JD-first question mix (interview_jd_plan).
         return await _generate_jd_first_batch(input, profile=profile, level=level, ctx=ctx, fresher=fresher)
@@ -472,6 +662,11 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
     fallback_turn = None if fresher else _experienced_fallback_turn_number()
     closing_turn = None if fresher else _experienced_closing_turn_number()
     from app.services.interview_agent import _load_required_role_skills
+
+    # Questions from this candidate's earlier interviews: a retake with the same resume must not get them again.
+    previous_questions = [str(x).strip() for x in (input.get("previousQuestions") or []) if str(x or "").strip()][-60:]
+    previous_subtopics = [str(x).strip() for x in (input.get("previousSubtopics") or []) if str(x or "").strip()][-30:]
+    theory_skills: list[str] = []
 
     # Vendor job interviews pass skillFocus (skills shared by the JD and the resume); everyone else gets the
     # role's standard skills. Every other turn (opening, projects, follow-up, closing) is identical.
@@ -484,11 +679,18 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
         from app.services.interview_question_model import resume_question_anchors
 
         anchors = resume_question_anchors(profile if isinstance(profile, dict) else {}, fresher=fresher)
-        nt_plan = _turn_plan_non_technical(anchors)
+        nt_plan = _fresh_nontech_plan(anchors, str(input.get("varietySeed") or ""), previous_questions)
         plan = {turn: str(meta["purpose"]) for turn, meta in nt_plan.items()}
     else:
         role_skills = skill_focus or _resume_grounded_role_skills(role, profile or {}, ctx)
-        plan = _turn_plan(total=total, fresher=fresher, role_skills=role_skills, from_job=bool(skill_focus))
+        theory_skills = (role_skills + ["your core stack"] * 3)[:3]
+        plan = _turn_plan(
+            total=total,
+            fresher=fresher,
+            role_skills=role_skills,
+            from_job=bool(skill_focus),
+            seed=str(input.get("varietySeed") or ""),
+        )
     fresher_closing_turn = total if fresher else None
     turn_numbers = [
         t
@@ -510,6 +712,10 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
     }
     if nontech:
         batch_payload["anchors"] = anchors
+    if previous_questions:
+        batch_payload["previouslyAsked"] = previous_questions[-45:]
+    if previous_subtopics:
+        batch_payload["previousSubtopics"] = previous_subtopics
     user = json.dumps(batch_payload)
     system = (
         _batch_system_prompt_non_technical(total=total, role=role, level=level, fresher=fresher)
@@ -556,6 +762,19 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
                 continue
             prior = [str(q.get("text") or "") for q in ordered if q and q.get("text")]
             q = _parse_question(json.dumps({"question": item["question"]}), prior)
+            # The opening and result turns are always about the same job, so only a near-copy counts as a repeat there.
+            same_job_turn = turn == 1 or (nontech and str((nt_plan.get(turn) or {}).get("kind") or "") == "result")
+            if q and previous_questions and similar_to_any(
+                str(q.get("text") or ""), previous_questions, threshold=0.7 if same_job_turn else 0.6
+            ):
+                q = None
+            if q and not nontech and 2 <= turn <= 4 and theory_skills:
+                sub = str(q.get("subtopic") or "")
+                if is_too_broad(str(q.get("text") or ""), theory_skills[turn - 2], sub):
+                    _log.info("Interview plan: turn %s rejected as too broad: %s", turn, str(q.get("text") or "")[:120])
+                    q = None
+                elif previous_subtopics and sub and sub.strip().lower() in {x.lower() for x in previous_subtopics}:
+                    q = None
             if q and nontech:
                 meta = nt_plan.get(turn)
                 if not meta or not _nontech_text_ok(str(q.get("text") or ""), str(meta.get("anchor") or "")):
@@ -590,15 +809,23 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
             (status_snapshot().get("lastError") or "no usable output")[:200],
         )
         for turn in missing_turns():
-            prior = [str(q.get("text") or "") for q in ordered if q and q.get("text")]
+            prior = [str(q.get("text") or "") for q in ordered if q and q.get("text")] + previous_questions
             if nontech:
                 meta = nt_plan.get(turn) or {}
                 ordered[turn - 1] = _nontech_fallback_for_turn(
                     meta, anchors, prior, str(input.get("varietySeed") or "")
                 )
             else:
+                idx = turn - 2
                 ordered[turn - 1] = _technical_fallback_question(
-                    turn=turn, purpose=str(plan.get(turn) or ""), role=role, prior=prior, fresher=fresher
+                    turn=turn,
+                    purpose=str(plan.get(turn) or ""),
+                    role=role,
+                    prior=prior,
+                    fresher=fresher,
+                    skill_name=theory_skills[idx] if 0 <= idx < len(theory_skills) else (theory_skills[0] if theory_skills else ""),
+                    seed=str(input.get("varietySeed") or ""),
+                    ctx=ctx,
                 )
     return {
         "questions": ordered,
@@ -635,7 +862,7 @@ Rules:
 - No generic questions ("tell me about yourself", "what are your strengths", "why should we hire you").
 - Every question distinct: different concept and angle. Never repeat or rephrase anything in "alreadyAsked".
 - category must be one of: Technical, Experience, Problem Solving, Communication.
-Return ONLY: {{"questions":[{{"turnNumber":1,"question":{{"text":"...","category":"...","keywords":["..."],"hint":"...","topic":"..."}}}}, ...]}}"""
+Return ONLY: {{"questions":[{{"turnNumber":1,"question":{{"text":"...","category":"...","keywords":["..."],"hint":"...","topic":"...","subtopic":"..."}}}}, ...]}}"""
 
 
 async def _generate_jd_first_batch(
@@ -682,7 +909,11 @@ async def _generate_jd_first_batch(
             "resumeSnippet": (ctx.get("resumeSnippet") or "")[:2800],
         },
     }
+    previous_questions = [str(x).strip() for x in (input.get("previousQuestions") or []) if str(x or "").strip()][-60:]
+    if previous_questions:
+        base_payload["previouslyAsked"] = previous_questions[-45:]
     system = _jd_batch_system_prompt(total=total, role=role, level=level, tier=tier, question_model=question_model)
+    system += "\n- \"previouslyAsked\" lists questions from this candidate's earlier interviews: never repeat or rephrase them."
 
     def missing() -> list[int]:
         return [p["turnNumber"] for p in plan if ordered[p["turnNumber"] - 1] is None]
@@ -705,6 +936,8 @@ async def _generate_jd_first_batch(
                 continue
             prior = [str(q.get("text") or "") for q in ordered[:-1] if q and q.get("text")]
             q = _parse_question(json.dumps({"question": item["question"]}), prior)
+            if q and previous_questions and similar_to_any(str(q.get("text") or ""), previous_questions):
+                q = None
             if q and validate_slot_question(q, by_turn[turn], prior, jd):
                 stamped = annotate_slot_question(q, by_turn[turn])
                 if question_model == "non_technical":

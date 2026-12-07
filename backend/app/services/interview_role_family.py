@@ -86,11 +86,17 @@ _FAMILY_SIGNALS: dict[str, dict[str, tuple[str, ...]]] = {
     "data": {
         "titles": (
             "data analyst", "data scientist", "data engineer", "machine learning engineer", "ml engineer",
+            "ai engineer", "ai ml engineer", "ai associate", "ai developer", "artificial intelligence engineer",
+            "nlp engineer", "deep learning engineer", "computer vision engineer", "llm engineer",
+            "generative ai engineer", "mlops engineer", "research scientist", "applied scientist",
             "bi analyst", "business intelligence", "analytics engineer", "mis analyst", "research analyst",
         ),
         "terms": (
             "sql", "power bi", "tableau", "pandas", "numpy", "statistics", "machine learning", "etl",
             "data visualization", "data visualisation", "spark", "hadoop", "looker", "dashboards", "regression",
+            "deep learning", "nlp", "natural language processing", "computer vision", "llm", "llms",
+            "generative ai", "langchain", "scikit learn", "tensorflow", "pytorch", "keras", "hugging face",
+            "artificial intelligence", "data science",
         ),
         "education": ("data science", "statistics"),
     },

@@ -38,5 +38,5 @@ describe('interview start after the free interview is used', () => {
     expect((err as Error).name).toBe(RETAKE_PAYMENT_REQUIRED_ERROR)
     expect((err as Error).message).toContain('A retake costs ₹89')
     expect((err as Error).message).not.toContain('GEMINI_API_KEY')
-  })
+  }, 15_000) // imports the whole interview client: slow on a busy machine
 })

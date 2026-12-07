@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { HrIcon } from '../components/HrIcon'
 import { ensureApiSession } from '../lib/apiSession'
-import { fetchRetakeStatus, payForRetake, retakeActionFor, type RetakeStatus } from '../lib/retakePayment'
+import {
+  fetchRetakeStatus,
+  payForRetake,
+  resumePendingRetakeVerification,
+  retakeActionFor,
+  type RetakeStatus,
+} from '../lib/retakePayment'
 import { accountDisplayName, getUser } from '../lib/store'
 import styles from './InterviewRetakePricingPage.module.css'
 
@@ -20,6 +26,8 @@ export function InterviewRetakePricingPage() {
     void (async () => {
       try {
         await ensureApiSession()
+        // A payment that succeeded last time but was never confirmed (page closed): confirm it before showing status.
+        await resumePendingRetakeVerification()
         const next = await fetchRetakeStatus()
         if (!cancelled) setStatus(next)
       } catch {

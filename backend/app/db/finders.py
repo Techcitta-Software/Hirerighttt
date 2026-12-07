@@ -408,6 +408,46 @@ def sessions_for_org(db: Any, org_id: Any, limit: int = 2000) -> list[dict]:
     return [table.prime(r["session_id"], r["data"]) for r in rows]
 
 
+def latest_session_status_for_emails(db: Any, org_id: Any, emails: list[str]) -> dict[str, str]:
+    """email -> status of that candidate's latest interview session with this organisation. Only the few fields
+    needed, and only for the given emails (it used to load up to 2000 full session documents per page view)."""
+    oid = str(org_id or "")
+    wanted = sorted({str(e or "").strip().lower() for e in emails if e})
+    if not wanted:
+        return {}
+    uow = _uow(db)
+    rows: list[dict]
+    if uow is None:
+        rows = [
+            {
+                "email": str(s.get("email") or "").strip().lower(),
+                "status": str(s.get("status") or ""),
+                "stamp": max(str(s.get(k) or "") for k in ("lastActivityAt", "completedAt", "startedAt", "createdAt")),
+            }
+            for s in (db.get("interviewSessions") or {}).values()
+            if isinstance(s, dict) and str(s.get("organizationId") or "") == oid
+        ]
+    else:
+        rows = uow.query(
+            """SELECT lower(email) AS email, data->>'status' AS status,
+                      GREATEST(COALESCE(data->>'lastActivityAt', ''), COALESCE(data->>'completedAt', ''),
+                               COALESCE(data->>'startedAt', ''), COALESCE(data->>'createdAt', '')) AS stamp
+               FROM interview_sessions
+               WHERE organization_id = %s AND lower(email) = ANY(%s)""",
+            (oid, wanted),
+        )
+    latest: dict[str, tuple[str, str]] = {}
+    for r in rows:
+        em = str(r.get("email") or "")
+        status = str(r.get("status") or "").strip()
+        if em not in wanted or not status:
+            continue
+        stamp = str(r.get("stamp") or "")
+        if em not in latest or stamp > latest[em][0]:
+            latest[em] = (stamp, status)
+    return {em: v[1] for em, v in latest.items()}
+
+
 def recruiter_member_user_ids(db: Any, user_ids: list[Any]) -> set[str]:
     """Which of these users belong to an organization's hiring team (owner / admin / recruiter)."""
     wanted = [str(i) for i in user_ids if i]

@@ -8,6 +8,7 @@ import {
   clearNeuralSpeechCache,
   duckNeuralSpeech,
   isNeuralSpeechReady,
+  isNeuralVoiceEnabled,
   prefetchNeuralSpeech,
   restoreNeuralSpeech,
   setNeuralVoiceSession,
@@ -406,6 +407,49 @@ export function classifySpokenSegment(segment: string, spokenLine: string): Spok
     return 'echo'
   }
   return 'clear'
+}
+
+function echoTokens(text: string): string[] {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .split(/[^a-z0-9+#]+/)
+    .filter(Boolean)
+}
+
+/** Same word, allowing the recogniser's split / partial words ("drop" for "dropout"). */
+function sameEchoWord(a: string, b: string): boolean {
+  if (a === b) return true
+  return a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))
+}
+
+/**
+ * The interviewer's own line coming back through the speakers, as the recogniser heard it (garbled: "I'm going to
+ * drop out … why is it switched off every amount of time"). Echo when the segment repeats a run of 4+ words of the
+ * line, or when most of its words come from the line. Only applied to speech that started while the interviewer was
+ * talking (or just after), so a real answer that quotes the question later is unaffected.
+ */
+export function looksLikeEchoOf(segment: string, line: string): boolean {
+  const seg = echoTokens(segment)
+  const said = echoTokens(line)
+  if (seg.length < 2 || said.length < 2) return false
+  let longest = 0
+  for (let i = 0; i < seg.length; i++) {
+    for (let j = 0; j < said.length; j++) {
+      let k = 0
+      while (i + k < seg.length && j + k < said.length && sameEchoWord(seg[i + k], said[j + k])) k++
+      if (k > longest) longest = k
+    }
+  }
+  if (longest >= 4) return true
+  const shared = seg.filter((w) => w.length > 2 && said.some((x) => sameEchoWord(w, x))).length
+  const meaningful = seg.filter((w) => w.length > 2).length
+  return meaningful >= 4 && shared / meaningful >= 0.6
+}
+
+/** The interviewer is speaking with the streamed neural voice (which can be ducked and told apart from echo). */
+export function usingNeuralVoice(): boolean {
+  return isNeuralVoiceEnabled()
 }
 
 /** Final result strong enough to interrupt the interviewer (ignore fan hum / one-word noise). */

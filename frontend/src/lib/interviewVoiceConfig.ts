@@ -35,7 +35,9 @@ export function prepareTextForInterviewSpeech(text: string): string {
     .replace(/…/g, '. ')
     .replace(/[^\S\r\n]+/g, ' ')
     .replace(/\s+([,.?!;:])/g, '$1')
-  t = t.replace(/([a-z])([A-Z])/g, '$1. $2')
+  // A sentence run into the next one ("…done.Next") gets its space back. Never split inside a word: the old
+  // lower→upper rule read "JavaScript" as "Java. Script" and "GitHub" as "Git. Hub".
+  t = t.replace(/([a-z0-9][.?!])([A-Z][a-z])/g, '$1 $2')
   t = t.replace(/\?\s+/g, '? ')
   t = t.replace(/;\s*/g, '. ')
   return t.trim()

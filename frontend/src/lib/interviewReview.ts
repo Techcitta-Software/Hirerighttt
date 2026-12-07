@@ -10,3 +10,10 @@ export async function saveReviewEvents(sessionId: string, events: IntegrityLogEv
   })
   if (!response.ok) throw new Error('Camera review events have not synced. Please retry.')
 }
+
+/** Cheap change check for the periodic sync: count, and the id + span of every event (spans grow while open). */
+export function reviewEventsFingerprint(events: readonly IntegrityLogEvent[]): string {
+  let out = String(events.length)
+  for (const e of events) out += `|${e.id}:${e.startOffsetSec ?? ''}:${e.durationSec ?? ''}:${e.severity}`
+  return out
+}

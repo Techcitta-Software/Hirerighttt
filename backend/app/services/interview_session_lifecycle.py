@@ -105,6 +105,51 @@ def find_reusable_session(items: list[tuple[str, dict]], context_key: str) -> tu
     return best
 
 
+_NOT_REAL_QUESTION_FOCUS = {"pending", "pending-fallback", "pending-closing", "structured-closing"}
+
+
+def previous_question_texts(items: list[tuple[str, dict]], limit: int = 60) -> list[str]:
+    """Question text from the candidate's earlier interviews, oldest first, so a new interview with the same resume
+    can avoid repeating them. Unused prepared sessions, placeholders and the spoken closing are left out."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for _sid, s in items:
+        if not isinstance(s, dict) or s.get("status") in (STATUS_PENDING, STATUS_EXPIRED):
+            continue
+        for q in s.get("questions") or []:
+            if not isinstance(q, dict) or str(q.get("focus") or "") in _NOT_REAL_QUESTION_FOCUS:
+                continue
+            text = str(q.get("text") or "").strip()
+            key = text.lower()
+            if len(text) >= 24 and key not in seen:
+                seen.add(key)
+                out.append(text)
+    return out[-limit:]
+
+
+def previous_subtopics(items: list[tuple[str, dict]], limit: int = 30) -> list[str]:
+    """Sub-topics the AI chose in the candidate's earlier interviews (stored on each technical question)."""
+    out: list[str] = []
+    for _sid, s in items:
+        if not isinstance(s, dict) or s.get("status") in (STATUS_PENDING, STATUS_EXPIRED):
+            continue
+        for q in s.get("questions") or []:
+            sub = str((q or {}).get("subtopic") or "").strip() if isinstance(q, dict) else ""
+            if sub and sub.lower() not in {x.lower() for x in out}:
+                out.append(sub)
+    return out[-limit:]
+
+
+def completed_job_interview_exists(items: list[tuple[str, dict]], *, context_key: str, application_id: str) -> bool:
+    """The candidate already finished the interview for this job application (any path: application or invite)."""
+    for _sid, s in items:
+        if not isinstance(s, dict) or s.get("status") != "completed":
+            continue
+        if s.get("contextKey") == context_key or (application_id and str(s.get("applicationId") or "") == application_id):
+            return True
+    return False
+
+
 def last_abandoned(items: list[tuple[str, dict]], context_key: str) -> dict | None:
     for _sid, s in reversed(items):
         if isinstance(s, dict) and s.get("contextKey") == context_key and s.get("status") == STATUS_ABANDONED:
@@ -142,7 +187,7 @@ def _q_text(q: Any) -> str:
     return str(q or "").strip()
 
 
-ADVANCE_REASONS = frozenset({"submit", "voice-complete", "said-next", "skip", "time-up", "end"})
+ADVANCE_REASONS = frozenset({"submit", "voice-complete", "said-next", "skip", "time-up", "no-answer", "end"})
 
 
 def record_answer(

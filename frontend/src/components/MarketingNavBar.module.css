@@ -22,9 +22,9 @@
 
 .navInner {
   width: 100%;
-  max-width: 100%;
-  margin: 0;
-  padding: 0 var(--layout-gutter-wide);
+  max-width: var(--content-max, 1280px);
+  margin: 0 auto;
+  padding: 0 var(--layout-gutter, clamp(1rem, 3.5vw, 3rem));
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -1,87 +1,120 @@
-/** Home page copy that is rendered from lists. One-off headlines stay inline in each section. */
+import type { HrIconName } from '../../components/HrIcon'
 
-export type Step = { title: string; text: string }
+/** Home page copy rendered from structured lists. One-off headlines stay inline in each section. */
+
+export type Step = { num: string; title: string; text: string }
 
 export const STEPS: readonly Step[] = [
   {
-    title: 'tell us about you',
-    text: 'sign up and add your resume. we fill in the details for you, or you can add them yourself in a few minutes.',
+    num: '01',
+    title: 'Add your background',
+    text: 'Create a free account and upload your résumé (PDF, DOCX, or TXT up to 2 MB), or fill in your details in a few minutes.',
   },
   {
-    title: 'talk it through with ava',
-    text: 'a 15-minute interview, now or at a time you book. her questions follow your background, and you can speak or type.',
+    num: '02',
+    title: 'Talk it through with Ava',
+    text: 'A 15-minute interview now or at a time you book. Ava follows what you have done, and you can speak or switch to keyboard anytime.',
   },
   {
-    title: 'get your career report',
-    text: 'when you finish: a career score, the roles that fit you, your strengths, and what to work on next.',
+    num: '03',
+    title: 'Get your 360° Report',
+    text: 'Finish with a Career Score, the roles that fit you, top strengths, growth areas, and clear coach notes you can revisit.',
   },
 ]
 
-/** Short answers to what candidates ask before they start. Each one matches how the product works today. */
+export type FairnessPoint = { icon: HrIconName; title: string; text: string }
+
+export const FAIRNESS_POINTS: readonly FairnessPoint[] = [
+  {
+    icon: 'shield-check',
+    title: 'Résumé-grounded follow-ups',
+    text: 'Ava asks follow-ups shaped by your real projects rather than generic trivia. AI signals are advisory — people always make hiring decisions.',
+  },
+  {
+    icon: 'message',
+    title: 'Speak or type equality',
+    text: 'Answer aloud through your microphone, or switch to the keyboard and type anytime without penalty.',
+  },
+  {
+    icon: 'eye',
+    title: 'Single-person camera check',
+    text: 'Presence checks confirm one person is in view and facing the screen during the session — never biometric facial recognition.',
+  },
+  {
+    icon: 'lock',
+    title: 'Visibility on your terms',
+    text: 'Choose whether your profile appears in the employer talent marketplace or stays private to you. Switch or export your data anytime.',
+  },
+]
+
+/** Short answers to what candidates ask before they start. Each item matches how the product works today. */
 export type Question = { q: string; a: string }
 
 export const QUESTIONS: readonly Question[] = [
   {
-    q: 'is it free?',
-    a: 'creating an account is free, and your first interview is included. if you want a fresh report later, a retake is ₹89.',
+    q: 'Is it free to start?',
+    a: 'Creating an account is ₹0, and your first 15-minute career interview and 360° Report are included free. Employer-invited job interviews are always ₹0. If you want a fresh career report later, an optional retake is ₹89.',
   },
   {
-    q: 'what do i need?',
-    a: 'a device with a camera and microphone, and a quiet spot where you can talk on your own for about 15 minutes. nothing to study.',
+    q: 'What do I need to take the interview?',
+    a: 'A device with a camera and microphone, a quiet spot for about 15 minutes, and optionally a résumé (PDF, DOCX, or TXT up to 2 MB). Nothing to study beforehand.',
   },
   {
-    q: 'what if i’d rather not speak?',
-    a: 'speaking is easiest, but you can switch to the keyboard and type any answer instead.',
+    q: 'Who is Ava, and what if I’d rather type?',
+    a: 'Ava is HireRighttt’s AI interviewer, guided by one of two consistent session voices and portraits — Ananya or Arjun. Speaking is quickest, or you can switch to the keyboard and type any answer instead.',
   },
   {
-    q: 'why does it need my camera?',
-    a: 'to keep it fair. face tracking checks that one person is in view and facing the screen. it doesn’t identify who you are.',
+    q: 'Why does the interview need my camera?',
+    a: 'To keep sessions fair. A single-person camera check confirms one person is in view and facing the screen — it does not run facial recognition or identify who you are.',
   },
   {
-    q: 'what is recorded?',
-    a: 'nothing starts until you agree. video and audio are recorded, and ai scores your answers to build your report.',
+    q: 'What is recorded?',
+    a: 'Nothing starts until you give consent. Audio and video are recorded during your session so AI can transcribe and score your answers into your 360° Career Report.',
   },
   {
-    q: 'who can see my profile?',
-    a: 'companies hiring on hirerighttt can find your profile unless you make it private. you can switch that any time, and download your data whenever you like.',
+    q: 'Who can see my profile?',
+    a: 'You control visibility anytime: share your profile in the employer talent marketplace or keep it private to you. Switch your setting or download your data whenever you like.',
   },
 ]
 
 export const REPORT_INCLUDES: readonly string[] = [
-  'a career score, plus a score for each area',
-  'roles that fit you, with a match for each',
-  'your top strengths and growth areas',
-  'what to work on next, with coach notes',
-  'resume suggestions, if you added a resume',
+  'A Career Score, plus a score for each skill area',
+  'Roles that fit you, with a match percentage for each',
+  'Your top strengths and clear growth areas',
+  'What to work on next, with Ava’s coach notes',
+  'Résumé suggestions, if you added a résumé',
 ]
 
-/** One option in the conversation preview dialog and the follow-up ava would ask. */
+/** One option in the conversation preview dialog and the follow-up Ava would ask. */
 export type DemoAnswer = { id: string; label: string; lead: string; follow: string }
 
 export const DEMO_ANSWERS: readonly DemoAnswer[] = [
   {
     id: 'direction',
-    label: "i'm not sure which career is right for me",
-    lead: 'let’s look at what you enjoy doing.',
-    follow: 'what’s one thing you’ve done, at college, at work or just for yourself, that you genuinely enjoyed?',
+    label: "I'm not sure which career is right for me",
+    lead: 'Let’s look at what you enjoy doing.',
+    follow:
+      'What’s one thing you’ve done — at college, at work, or on your own — that you genuinely enjoyed?',
   },
   {
     id: 'interviews',
-    label: "i'm applying but not getting interviews",
-    lead: 'let’s look at the roles you want.',
+    label: "I'm applying but not getting interviews",
+    lead: 'Let’s look at the roles you want.',
     follow:
-      'what sort of jobs have you been applying for? and is there one part of your experience you wish stood out more?',
+      'What sort of jobs have you been applying for, and is there one part of your experience you wish stood out more?',
   },
   {
     id: 'growth',
-    label: "i'm ready for a bigger opportunity",
-    lead: 'what would you like to change?',
-    follow: 'more responsibility, a new kind of work, a different pace? what’s the change you’re hoping for?',
+    label: "I'm ready for a bigger opportunity",
+    lead: 'What would you like to change?',
+    follow:
+      'More responsibility, a new kind of work, or a different pace? What’s the change you’re hoping for?',
   },
   {
     id: 'change',
-    label: 'i want to switch careers',
-    lead: 'let’s look at the skills you could bring with you.',
-    follow: 'which parts of your work would you happily keep doing, even in a completely different job?',
+    label: 'I want to switch careers',
+    lead: 'Let’s look at the skills you could bring with you.',
+    follow:
+      'Which parts of your work would you happily keep doing, even in a completely different job?',
   },
 ]

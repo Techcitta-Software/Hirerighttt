@@ -4,7 +4,7 @@ import { ReportPreview } from './ReportPreview'
 import { SECTION_ID } from './scrollToSection'
 import styles from '../HomePage.module.css'
 
-/** What the career report contains, next to a static sample of it. Target of "see a sample report". */
+/** What the career report contains, next to a static sample of it. Target of "See sample 360° Report". */
 export function WhatYouGetSection() {
   return (
     <section
@@ -13,15 +13,15 @@ export function WhatYouGetSection() {
       tabIndex={-1}
       aria-labelledby="report-title"
     >
-      <div className={`${styles.container} ${styles.split}`}>
+      <div className={`${styles.mkContainer} ${styles.split}`}>
         <div className={styles.reportCopy}>
-          <p className={styles.eyebrow}>what you get</p>
+          <p className={styles.eyebrow}>What you get</p>
           <h2 id="report-title" className={styles.sectionTitle}>
-            a clear report, not a pass or fail.
+            A clear report, not a pass or fail.
           </h2>
           <p className={styles.sectionLead}>
-            every interview ends with a career report you can come back to. a starting point for your next move, not a
-            final verdict.
+            Every interview ends with a 360° Career Report you can come back to — a starting point for your next move,
+            not a final verdict.
           </p>
           <ul className={styles.checkList}>
             {REPORT_INCLUDES.map((item) => (
@@ -29,7 +29,7 @@ export function WhatYouGetSection() {
             ))}
           </ul>
           <Link to="/career-view" className={styles.textLink}>
-            more about the 360° report{' '}
+            Explore full 360° Report{' '}
             <span aria-hidden="true" className={styles.arrow}>
               →
             </span>

@@ -82,6 +82,8 @@ const EVENT_CATEGORY: Record<IntegrityLogEvent['eventType'], DeviationCategory> 
   MULTIPLE_FACES_DETECTED: 'multi_face',
   EXCESSIVE_MOVEMENT: 'movement',
   PHONE_DETECTED: 'phone',
+  // Speech heard while the candidate's lips were still: possibly another person, shown with the multi-person marks.
+  VOICE_WITHOUT_LIP_MOVEMENT: 'multi_face',
   TAB_OR_WINDOW_LEFT: 'tab',
   FULLSCREEN_EXITED: 'tab',
   MULTIPLE_MONITORS: 'tab',

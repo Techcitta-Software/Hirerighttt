@@ -1,3 +1,4 @@
+import { isClosingStatement } from './answerTiming'
 import type { Question } from './interviewEngine'
 
 export type InterviewHistoryTurn = { question: Question; answer: string }
@@ -31,7 +32,8 @@ export function collectInterviewPairs(
   for (let i = 0; i < Math.max(questions.length, finalAnswers.length); i++) {
     const q = questions[i]
     const text = q?.text?.trim()
-    if (!text || seen.has(text)) continue
+    // The closing line is a goodbye, not a question: never scored as an unanswered one.
+    if (!text || seen.has(text) || isClosingStatement(q)) continue
     seen.add(text)
     qOut.push(q)
     aOut.push(normalizeInterviewAnswerForReport(finalAnswers[i]))

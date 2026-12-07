@@ -107,10 +107,25 @@ class _Req:
 def test_client_ip_prefers_the_address_cloudfront_saw(monkeypatch, headers, expected):
     from app.server import runtime
 
+    monkeypatch.setenv("BEHIND_CLOUDFRONT", "true")
     original = runtime.config.trust_proxy
     object.__setattr__(runtime.config, "trust_proxy", True)  # frozen dataclass
     try:
         assert runtime.client_ip(_Req(headers)) == expected
+    finally:
+        object.__setattr__(runtime.config, "trust_proxy", original)
+
+
+def test_without_cloudfront_a_forged_viewer_header_is_ignored(monkeypatch):
+    """On Render nothing strips CloudFront-Viewer-Address: a client could send any value and dodge per-IP limits."""
+    from app.server import runtime
+
+    monkeypatch.delenv("BEHIND_CLOUDFRONT", raising=False)
+    original = runtime.config.trust_proxy
+    object.__setattr__(runtime.config, "trust_proxy", True)
+    try:
+        req = _Req({"cloudfront-viewer-address": "9.9.9.9:1", "x-forwarded-for": "9.9.9.9, 49.37.12.8"})
+        assert runtime.client_ip(req) == "49.37.12.8"
     finally:
         object.__setattr__(runtime.config, "trust_proxy", original)
 

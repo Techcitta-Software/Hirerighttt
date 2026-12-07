@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 
 from app.db.finders import find_job, find_users_by_emails, profiles_for_emails
 from app.services.vendor.job_role_match import resolve_candidate_role_hints, score_job_role_alignment
@@ -31,12 +32,34 @@ def _alert_candidates(db: dict, job: dict) -> list[dict]:
     return list(find_users_by_emails(db, emails).values())
 
 
+def _prime_alert_lists(db: Any, emails: list[str]) -> None:
+    """Every candidate's alert list in one query (it was one SELECT per matching candidate, up to 2000 per job)."""
+    from app.db.uow import UnitOfWork
+
+    if not isinstance(db, UnitOfWork) or not emails:
+        return
+    table = db["candidateJobAlerts"]
+    rows = db.query(
+        "SELECT key AS k, data FROM app_kv WHERE namespace = 'candidate_alerts' AND key = ANY(%s)",
+        (emails,),
+    )
+    found = set()
+    for r in rows:
+        found.add(str(r["k"]))
+        table.prime(str(r["k"]), r["data"])
+    for em in emails:
+        if em not in found:
+            table.mark_missing(em)
+
+
 def queue_candidate_job_alerts(db: dict, job: dict) -> list[str]:
     if not job.get("id"):
         return []
     db.setdefault("candidateJobAlerts", {})
     alerted: list[str] = []
-    for user in _alert_candidates(db, job):
+    candidates = _alert_candidates(db, job)
+    _prime_alert_lists(db, [str(u.get("email") or "").lower() for u in candidates if u.get("email")])
+    for user in candidates:
         if user.get("role") == "employer" or user.get("status") == "disabled":
             continue
         email = str(user.get("email") or "").lower()

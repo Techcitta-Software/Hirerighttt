@@ -44,7 +44,25 @@ def parse_resume_upload_body(body: dict) -> dict[str, Any]:
         err = ValueError("Resume must be between 1 byte and 2 MB.")
         err.status = 400  # type: ignore[attr-defined]
         raise err
+    if not resume_bytes_match_extension(filename, buf):
+        err = ValueError("That file is not a real PDF, DOCX, DOC or TXT resume. Export it again and upload it.")
+        err.status = 400  # type: ignore[attr-defined]
+        raise err
     return {"filename": filename, "buffer": buf, "contentType": body.get("contentType")}
+
+
+def resume_bytes_match_extension(filename: str, buf: bytes) -> bool:
+    """The file's first bytes must match its extension (a renamed .exe / .html was stored as a "resume")."""
+    name = filename.lower()
+    if name.endswith(".pdf"):
+        return buf[:1024].lstrip().startswith(b"%PDF")
+    if name.endswith(".docx"):
+        return buf.startswith(b"PK\x03\x04")
+    if name.endswith(".doc"):
+        return buf.startswith(bytes.fromhex("D0CF11E0A1B11AE1")) or buf.startswith(b"PK\x03\x04")
+    if name.endswith(".txt"):
+        return b"\x00" not in buf[:4096]
+    return True
 
 
 _PDF_TYPE = "application/pdf"

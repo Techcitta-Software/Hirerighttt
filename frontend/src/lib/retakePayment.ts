@@ -71,15 +71,76 @@ export function loadRazorpayCheckout(): Promise<RazorpayCtor> {
   return checkoutScript
 }
 
+/** A successful Checkout result not yet confirmed by /verify (tab closed, network drop): retried on the next visit. */
+const PENDING_VERIFY_KEY = 'hireright.pendingRetakeVerify'
+
+function savePending(paid: RazorpaySuccess) {
+  try {
+    localStorage.setItem(PENDING_VERIFY_KEY, JSON.stringify(paid))
+  } catch {
+    // storage blocked: the server's Razorpay webhook still records the credit
+  }
+}
+
+function clearPending() {
+  try {
+    localStorage.removeItem(PENDING_VERIFY_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+async function verifyWithRetry(paid: RazorpaySuccess): Promise<RetakeStatus> {
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const status = await call<RetakeStatus>('/api/payments/retake/verify', { method: 'POST', body: JSON.stringify(paid) })
+      clearPending()
+      return status
+    } catch (err) {
+      lastError = err
+      await new Promise((r) => setTimeout(r, 1_000 * (attempt + 1)))
+    }
+  }
+  throw lastError instanceof Error
+    ? new Error(`${lastError.message} Your payment is safe — we will confirm it automatically.`)
+    : new Error('We could not confirm your payment yet. Your payment is safe — we will confirm it automatically.')
+}
+
+/**
+ * A payment that succeeded but was never confirmed (the page closed before /verify): confirm it now. Call on pages
+ * the candidate returns to (dashboard, retake page). Resolves null when nothing was pending or it still failed.
+ */
+export async function resumePendingRetakeVerification(): Promise<RetakeStatus | null> {
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem(PENDING_VERIFY_KEY)
+  } catch {
+    return null
+  }
+  if (!raw) return null
+  try {
+    const paid = JSON.parse(raw) as RazorpaySuccess
+    if (!paid?.razorpay_order_id || !paid?.razorpay_payment_id) {
+      clearPending()
+      return null
+    }
+    return await verifyWithRetry(paid)
+  } catch {
+    return null
+  }
+}
+
 /**
  * Creates the order on the server, opens Razorpay Checkout and verifies the payment on the server.
  * Resolves with the new status (one unused credit) or rejects with a readable error; closing the window rejects
- * with "Payment cancelled."
+ * with "Payment cancelled." (or the last failure's message).
  */
 export async function payForRetake(prefill: { name?: string; email?: string; contact?: string }): Promise<RetakeStatus> {
   const order = await call<RetakeOrder>('/api/payments/retake/order', { method: 'POST', body: '{}' })
   const Razorpay = await loadRazorpayCheckout()
   const paid = await new Promise<RazorpaySuccess>((resolve, reject) => {
+    let lastFailure = ''
     const checkout = new Razorpay({
       key: order.keyId,
       order_id: order.orderId,
@@ -89,10 +150,15 @@ export async function payForRetake(prefill: { name?: string; email?: string; con
       description: 'AI interview retake',
       prefill,
       handler: (resp: RazorpaySuccess) => resolve(resp),
-      modal: { ondismiss: () => reject(new Error('Payment cancelled.')) },
+      // A failed attempt keeps the Checkout window open for another try: only closing it ends the payment. (Rejecting
+      // on the failure lost a successful retry: no /verify, no credit.)
+      modal: { ondismiss: () => reject(new Error(lastFailure || 'Payment cancelled.')) },
     })
-    checkout.on('payment.failed', () => reject(new Error('The payment failed. You were not charged; try again.')))
+    checkout.on('payment.failed', () => {
+      lastFailure = 'The payment failed. You were not charged; try again.'
+    })
     checkout.open()
   })
-  return call<RetakeStatus>('/api/payments/retake/verify', { method: 'POST', body: JSON.stringify(paid) })
+  savePending(paid)
+  return verifyWithRetry(paid)
 }

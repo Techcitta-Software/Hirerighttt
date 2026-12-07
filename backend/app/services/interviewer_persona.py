@@ -34,13 +34,24 @@ def persona_mode(env: dict[str, str] | None = None) -> str:
     return raw if raw in ("random", "male", "female") else "random"
 
 
-def choose_persona_id(*, env: dict[str, str] | None = None, rand: Callable[[], float] | None = None) -> str:
-    """A new session's persona: the env override when set, otherwise 50/50."""
+def choose_persona_id(
+    *,
+    env: dict[str, str] | None = None,
+    rand: Callable[[], float] | None = None,
+    avoid_name: str | None = None,
+) -> str:
+    """A new session's persona: the env override when set, otherwise 50/50. Never the candidate's own first name
+    ("Hi Arjun, meet your interviewer Arjun"): then the other persona is used, whatever the override says."""
     mode = persona_mode(env)
     if mode in PERSONAS:
-        return mode
-    roll = (rand or random.random)()
-    return "male" if roll < 0.5 else "female"
+        chosen = mode
+    else:
+        roll = (rand or random.random)()
+        chosen = "male" if roll < 0.5 else "female"
+    first = str(avoid_name or "").strip().split(" ")[0].lower()
+    if first and PERSONAS[chosen]["name"].lower() == first:
+        chosen = next(pid for pid in PERSONAS if pid != chosen)
+    return chosen
 
 
 def get_persona(persona_id: Any) -> dict[str, str]:

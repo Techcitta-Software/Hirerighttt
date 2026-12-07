@@ -132,7 +132,7 @@ describe('End-to-End User Acceptance Testing (UAT) Flow', () => {
       const silenceMs = silenceAdvanceMs(answer)
       // 22 words is under 25: the candidate gets the longest pause (2.2 s after the real last word) before it can
       // end by itself (was 4.5 s on top of the VAD's 1.4 s; see the latency plan, step 1).
-      expect(silenceMs).toBe(2200)
+      expect(silenceMs).toBe(3000) // under 25 words: 3 s (a 4 s thinking pause used to end the answer)
 
       // Spoken voice command: "...and that concludes my thoughts, next question please"
       const commandAnswer = `${answer} next question`

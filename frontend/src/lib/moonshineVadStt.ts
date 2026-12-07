@@ -18,6 +18,8 @@ const ORT_WASM_VERSION = '1.30.0'
 /** Match moonshineStt / Silero VAD output (16 kHz). */
 const MIN_VAD_SAMPLES = 4000
 /** Normal VAD thresholds (library defaults), and the raised ones used while Ava speaks (echo gate, B3). */
+/** No audio frame within this long after start(): the VAD is re-armed. */
+export const VAD_FRAME_WATCHDOG_MS = 1_500
 const SPEECH_THRESHOLDS = { positiveSpeechThreshold: 0.3, negativeSpeechThreshold: 0.25 }
 const AI_SPEAKING_THRESHOLDS = { positiveSpeechThreshold: AI_SPEAKING_SPEECH_PROB, negativeSpeechThreshold: 0.65 }
 /** Silero legacy model: 1536 samples per frame at 16 kHz. */
@@ -33,6 +35,8 @@ export type MoonshineVadSttHandlers = {
   onSpeechCaptureEnd?: () => void
   onTranscribing?: (active: boolean) => void
   onSpeechStart?: () => void
+  /** A speech segment ended that was not the interviewer's echo (whether or not it transcribes to text). */
+  onVoiceActivity?: (endedAt: number) => void
   /** The VAD's first voiced frame turned out to be noise (shorter than minSpeechMs). */
   onSpeechMisfire?: () => void
   /** Used for the echo gate: while true, the VAD needs louder, more certain speech and drops echo-only segments. */
@@ -67,6 +71,7 @@ export async function createMoonshineVadSttController(
     let aiSpeakingMode = false
     let speaking = false
     let positiveThreshold = SPEECH_THRESHOLDS.positiveSpeechThreshold
+    let lastFrameAt = 0
     // Assigned right after MicVAD.new resolves; frames only arrive after start().
     let setThresholds: (update: typeof SPEECH_THRESHOLDS) => void = () => undefined
     const vad = await MicVAD.new({
@@ -85,6 +90,7 @@ export async function createMoonshineVadSttController(
       redemptionMs: VAD_REDEMPTION_MS,
       ...SPEECH_THRESHOLDS,
       onFrameProcessed: (probs: { isSpeech: number }, frame: Float32Array) => {
+        lastFrameAt = Date.now()
         const aiSpeaking = Boolean(handlers.isAiSpeaking())
         if (aiSpeaking !== aiSpeakingMode) {
           aiSpeakingMode = aiSpeaking
@@ -121,6 +127,9 @@ export async function createMoonshineVadSttController(
           handlers.onEchoDropped?.()
           return
         }
+        // The candidate made a sound worth noting, even if it is too short to transcribe or comes back empty
+        // ("I'm not sure", "skip"): the no-answer clock restarts instead of telling them it heard nothing.
+        handlers.onVoiceActivity?.(captureEndedAt)
         // Too short to transcribe: do not keep a promise, and do not leave the phase on "capturing".
         if (!audio?.length || audio.length < MIN_VAD_SAMPLES) {
           handlers.onTranscribing?.(false)
@@ -160,10 +169,42 @@ export async function createMoonshineVadSttController(
       }
     }
     let destroyed = false
+    // start/stop are serialised. vad-web's pause() finishes asynchronously: a start() that ran in between was undone
+    // by the late pause, leaving the VAD "listening" with its frame processor off, so every later start() was a
+    // no-op and the microphone stayed deaf (after a failed save, Retry, or a failed next-question load).
+    let chain: Promise<unknown> = Promise.resolve()
+    const enqueue = <T,>(fn: () => Promise<T>): Promise<T> => {
+      const run = chain.then(fn, fn)
+      chain = run.catch(() => undefined)
+      return run
+    }
+    let wantListening = false
+    let watchdog: ReturnType<typeof setTimeout> | undefined
+    // Frames stopped arriving although the VAD should be listening: pause and start it again.
+    const armWatchdog = () => {
+      clearTimeout(watchdog)
+      const startedAt = Date.now()
+      watchdog = setTimeout(() => {
+        if (destroyed || !wantListening || lastFrameAt >= startedAt) return
+        void enqueue(async () => {
+          if (destroyed || !wantListening) return
+          try {
+            await vad.pause()
+          } catch {
+            // already paused
+          }
+          await vad.start()
+          armWatchdog()
+        }).catch(() => undefined)
+      }, VAD_FRAME_WATCHDOG_MS)
+    }
     return {
-      start: async () => {
-        await vad.start()
-      },
+      start: () =>
+        enqueue(async () => {
+          wantListening = true
+          await vad.start()
+          armWatchdog()
+        }),
       joinTranscript: (maxMs: number) => {
         const deadline = Date.now() + Math.max(0, maxMs)
         const wait = async () => {
@@ -193,22 +234,27 @@ export async function createMoonshineVadSttController(
       // pause/destroy throw "MicVAD has null stream, audio context, or processor adapter" when the stream or audio
       // context is already gone (leaving the room). Nothing is left to stop then, so swallow it.
       // stop does not abort or forget an in-flight transcribeAudio promise.
-      stop: async () => {
-        if (destroyed) return
-        try {
-          speaking = false
-          // A segment cut off by the pause never reaches onSpeechEnd: forget its echo / barge-in state so it
-          // cannot decide whether the next segment (after the mic reopens) was "only Ava".
-          echo.end()
-          gate.reset()
-          await vad.pause()
-        } catch {
-          // already torn down
-        }
-      },
+      stop: () =>
+        enqueue(async () => {
+          wantListening = false
+          clearTimeout(watchdog)
+          if (destroyed) return
+          try {
+            speaking = false
+            // A segment cut off by the pause never reaches onSpeechEnd: forget its echo / barge-in state so it
+            // cannot decide whether the next segment (after the mic reopens) was "only Ava".
+            echo.end()
+            gate.reset()
+            await vad.pause()
+          } catch {
+            // already torn down
+          }
+        }),
       dispose: async () => {
         if (destroyed) return
         destroyed = true
+        wantListening = false
+        clearTimeout(watchdog)
         try {
           await vad.destroy()
         } catch {

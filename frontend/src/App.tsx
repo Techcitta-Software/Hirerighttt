@@ -45,6 +45,7 @@ const ProfileWizard = lazyPage('onboarding', (m) => m.ProfileWizard)
 const ContactPage = lazyPage('contact', (m) => m.ContactPage)
 const ForgotPasswordPage = lazyPage('passwordReset', (m) => m.ForgotPasswordPage)
 const ResetPasswordPage = lazyPage('passwordReset', (m) => m.ResetPasswordPage)
+const VerifyEmailPage = lazyPage('passwordReset', (m) => m.VerifyEmailPage)
 const PrivacyPolicyPage = lazyPage('legal', (m) => m.PrivacyPolicyPage)
 const TermsPage = lazyPage('legal', (m) => m.TermsPage)
 const CookiePolicyPage = lazyPage('legal', (m) => m.CookiePolicyPage)
@@ -130,6 +131,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/logout': 'Signing out',
   '/forgot-password': 'Reset your password',
   '/reset-password': 'Choose a new password',
+  '/verify-email': 'Confirm your email',
   '/privacy': 'Privacy Policy',
   '/terms': 'Terms & Conditions',
   '/cookies': 'Cookie Policy',
@@ -243,6 +245,7 @@ function AnimatedRoutes() {
           <Route path="/logout" element={<LogoutPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/apply/:companySlug/:code" element={<CandidateApplyPage />} />
           <Route path="/apply/:code" element={<CandidateApplyPage />} />
           <Route path="/jobs/:companySlug/:code" element={<JobInviteEntryPage />} />

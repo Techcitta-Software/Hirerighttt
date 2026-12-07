@@ -1,0 +1,39 @@
+/* Live microphone level beside the call status. --level (0..1) is set per frame by MicLevelMeter.tsx. */
+.meter {
+  --level: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  margin-right: var(--space-2, 8px);
+  vertical-align: middle;
+  opacity: 0.35;
+  transition: opacity var(--ds-duration-fast, 150ms) var(--ds-ease-out, ease-out);
+}
+
+.meter[data-active='true'] {
+  opacity: 1;
+}
+
+.bar {
+  width: 3px;
+  height: 18px;
+  border-radius: 2px;
+  background: var(--ds-text-muted, #8a94a6);
+  transform-origin: center;
+  /* Middle bars move most: a voice-like shape rather than a flat block. */
+  transform: scaleY(
+    max(0.18, min(1, calc(var(--level) * (1.25 - (var(--i) - 2) * (var(--i) - 2) * 0.12))))
+  );
+  transition: transform 60ms linear, background-color var(--ds-duration-fast, 150ms) var(--ds-ease-out, ease-out);
+}
+
+.meter[data-hearing='true'] .bar {
+  background: var(--ds-brand, #2563eb);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    transition: none;
+  }
+}

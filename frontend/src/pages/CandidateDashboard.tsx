@@ -251,6 +251,21 @@ export function DashboardPage() {
           icon: 'document' as const,
         }
 
+  /* The interview is the next step: start downloading the on-device voice model now (idle time, not on data-saver
+     or slow connections), so the waiting room does not have to. */
+  // A retake payment that succeeded but was never confirmed (page closed mid-way): confirm it now.
+  useEffect(() => {
+    void import('../lib/retakePayment').then(({ resumePendingRetakeVerification }) => resumePendingRetakeVerification())
+  }, [])
+  const interviewIsNext = !loading && nextStep.to === '/interview'
+  useEffect(() => {
+    if (!interviewIsNext) return
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })
+      .connection
+    if (connection?.saveData || /(^|-)2g$|^3g$/.test(connection?.effectiveType ?? '')) return
+    void import('../lib/moonshineStt').then(({ moonshineStt }) => moonshineStt.preloadWhenIdle(2500))
+  }, [interviewIsNext])
+
   const bandBarClass = (band: string) =>
     band === 'strong' ? styles.barStrong : band === 'steady' ? styles.barSteady : styles.barGrowth
 

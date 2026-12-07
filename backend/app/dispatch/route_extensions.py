@@ -54,6 +54,12 @@ MAIL_SEND_FAILED = "The email could not be sent. Share the link manually."
 _APPLICANT_STATUSES = ("applied", "interviewed", "shortlisted", "rejected")
 
 
+
+def _candidate_linked_to_org(db: Any, email: str, org_id: Any) -> bool:
+    from app.db.finders import employer_apps_for_candidate
+
+    return any(str(a.get("organizationId") or "") == str(org_id or "") for a in employer_apps_for_candidate(db, email))
+
 def _invite_daily_recipient_limit() -> int:
     """V-10: interview emails an organization may send per day (employer signup is unverified, so the mailbox could
     otherwise be used as a spam / phishing relay)."""
@@ -408,8 +414,13 @@ async def try_extended_routes(
                 continue
             seen.add(em)
             given_name = str(item.get("name") or "").strip()[:120]
-            # A candidate who already has a resume on file is addressed by the name on that resume.
-            resolved_name = candidate_display_name(db, em, given=given_name)
+            # The resume name is used only for someone already linked to this employer (applied to one of its jobs).
+            # For anyone else the response echoed the name from their private resume, so a recruiter could type an
+            # email and learn whether the account exists and the person's real name.
+            if await asyncio.to_thread(_candidate_linked_to_org, db, em, invite_org_id):
+                resolved_name = candidate_display_name(db, em, given=given_name)
+            else:
+                resolved_name = given_name
             people.append((em, "" if resolved_name == em else resolved_name))
         if not people:
             return json_fn(400, {"error": "Provide at least one valid candidate email."})
@@ -826,7 +837,10 @@ async def try_extended_routes(
             result = session.get("result") if isinstance(session, dict) else None
             owner = str(session.get("email") or "").strip().lower()
             if owner == str(email or "").strip().lower() and isinstance(result, dict) and result:
-                return json_fn(200, result)
+                # Same view as every other candidate path: no proctoring internals (flags, logs, raw scores).
+                from app.proctoring.strip_proctoring import strip_interview_result_for_candidate
+
+                return json_fn(200, strip_interview_result_for_candidate(result) or {})
         try:
             pool = db_store.db_pool(config.database_url)
             signed = await art_store.resolve_interview_artifact_download(

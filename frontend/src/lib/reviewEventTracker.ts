@@ -105,6 +105,35 @@ export class ReviewEventTracker {
   }
 
   /**
+   * Speech was heard while the candidate's face was clearly visible and their lips did not move. The words stay in
+   * the answer (a quiet speaker or a poor camera must never lose their answer); the reviewer sees the moment on the
+   * timeline. Segments within 10 s of each other are one event. Review only: never scored.
+   */
+  recordVoiceWithoutLips(startSec: number, endSec: number, now = Date.now()) {
+    const last = this.events[this.events.length - 1]
+    if (
+      last &&
+      last.eventType === 'VOICE_WITHOUT_LIP_MOVEMENT' &&
+      startSec - ((last.startOffsetSec ?? 0) + (last.durationSec ?? 0)) <= 10
+    ) {
+      last.durationSec = Math.max(0, endSec - (last.startOffsetSec ?? startSec))
+      return
+    }
+    if (this.events.length >= MAX_REVIEW_EVENTS) return
+    this.events.push({
+      id: crypto.randomUUID(),
+      eventType: 'VOICE_WITHOUT_LIP_MOVEMENT',
+      severity: 'warn',
+      message: 'A voice was heard while the candidate’s lips were not moving — another person may have spoken.',
+      timestamp: new Date(now - Math.max(0, (endSec - startSec) * 1000)).toISOString(),
+      formattedTime: clock(startSec),
+      startOffsetSec: startSec,
+      durationSec: Math.max(0, endSec - startSec),
+      reviewOnly: true,
+    })
+  }
+
+  /**
    * One sampled frame. `elapsed` = seconds since the recording started. `observation` is the FaceLandmarker
    * measurement for this frame; null means the frame could not be analysed (the status label says why). Without an
    * observation argument the face status alone is used.

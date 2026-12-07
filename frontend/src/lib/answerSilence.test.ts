@@ -1,6 +1,6 @@
 /**
- * Owner rule: the interview never jumps to the next question until the answer is said. Silence only nudges; a
- * question moves on after an answer, a skip, or the full answer time (which starts after Ava finishes asking).
+ * A question moves on after an answer, a skip, the full answer time (which starts after Ava finishes asking), or
+ * no answer at all: 15 s of silence, a warning, then 5 s more silence after the warning.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -8,6 +8,7 @@ import {
   ENDING_COUNTDOWN_LABEL,
   ENDING_COUNTDOWN_MS,
   MIN_ANSWER_WORDS,
+  NO_ANSWER_GRACE_MS,
   SILENCE_NUDGE_SPOKEN,
   countWords,
   endsWithConnector,
@@ -27,7 +28,6 @@ import {
 } from './answerTiming'
 
 const ASKED_AT = 1_000_000
-const ADVANCES = new Set(['submit', 'submit-now'])
 
 function tick(over: Partial<AnswerTickInput>): ReturnType<typeof decideAnswerTick> {
   return decideAnswerTick({
@@ -41,28 +41,44 @@ function tick(over: Partial<AnswerTickInput>): ReturnType<typeof decideAnswerTic
   })
 }
 
-describe('silence never advances the question', () => {
-  it('waits quietly, then nudges once after ~18 s and keeps listening', () => {
-    expect(SILENCE_NUDGE_MS).toBeGreaterThanOrEqual(15_000)
+describe('no answer: warn at 15 s, skip 5 s after the warning', () => {
+  it('waits 15 s, then warns that it will move on in 5 seconds', () => {
+    expect(SILENCE_NUDGE_MS).toBe(15_000)
+    expect(NO_ANSWER_GRACE_MS).toBe(5_000)
     expect(tick({ now: ASKED_AT + 10_000 })).toBe('wait')
     expect(tick({ now: ASKED_AT + SILENCE_NUDGE_MS - 1 })).toBe('wait')
     expect(tick({ now: ASKED_AT + SILENCE_NUDGE_MS })).toBe('nudge')
-    expect(SILENCE_NUDGE_PROMPT).toMatch(/take your time/i)
-    expect(SILENCE_NUDGE_PROMPT).toMatch(/next question/i)
-    expect(SILENCE_NUDGE_PROMPT).toMatch(/skip/i)
+    expect(SILENCE_NUDGE_PROMPT).toMatch(/5 seconds/i)
+    expect(SILENCE_NUDGE_SPOKEN).toMatch(/five seconds/i)
   })
 
-  it('after the nudge, even minutes of silence never submit', () => {
-    for (const after of [20_000, 60_000, 120_000, 179_000]) {
-      const d = tick({ now: ASKED_AT + after, nudged: true, timeNudged: true, secondsLeft: 1 })
-      expect(ADVANCES.has(d)).toBe(false)
-    }
+  it('skips 5 s after Ava has FINISHED the warning, not while she is saying it', () => {
+    const warnedAt = ASKED_AT + SILENCE_NUDGE_MS + 4_000 // her warning takes ~4 s to say
+    expect(tick({ now: warnedAt, nudged: true, nudgeEndedAt: 0 })).toBe('wait') // still speaking
+    expect(tick({ now: warnedAt + NO_ANSWER_GRACE_MS - 1, nudged: true, nudgeEndedAt: warnedAt })).toBe('wait')
+    expect(tick({ now: warnedAt + NO_ANSWER_GRACE_MS, nudged: true, nudgeEndedAt: warnedAt })).toBe('no-answer-skip')
+  })
+
+  it('speaking after the warning cancels the skip', () => {
+    const warnedAt = ASKED_AT + 20_000
+    // They start answering: a real answer is never skipped.
+    const answer = 'I would cache the results in Redis and expire them hourly'
+    expect(tick({ transcript: answer, lastSpeechAt: warnedAt + 2_000, now: warnedAt + 3_000, nudged: true, nudgeEndedAt: warnedAt })).not.toBe('no-answer-skip')
+    // "Let me think" is not an answer yet: a full 15 s quiet window again before skipping.
+    const t = { transcript: 'let me think', lastSpeechAt: warnedAt + 2_000, nudged: true, nudgeEndedAt: warnedAt }
+    expect(tick({ ...t, now: warnedAt + 2_000 + NO_ANSWER_GRACE_MS })).toBe('wait')
+    expect(tick({ ...t, now: warnedAt + 2_000 + SILENCE_NUDGE_MS })).toBe('no-answer-skip')
+  })
+
+  it('never skips while the candidate is speaking, or while their lips are moving', () => {
+    const warnedAt = ASKED_AT + 20_000
+    expect(tick({ now: warnedAt + 9_000, nudged: true, nudgeEndedAt: warnedAt, sttPhase: 'capturing' })).toBe('wait')
+    expect(tick({ now: warnedAt + 9_000, nudged: true, nudgeEndedAt: warnedAt, lipsMoving: true })).toBe('wait')
   })
 
   it('a short false start ("um okay") followed by silence is not treated as an answer', () => {
     const d = tick({ transcript: 'um okay', lastSpeechAt: ASKED_AT + 2_000, now: ASKED_AT + 2_000 + SILENCE_NUDGE_MS })
     expect(d).toBe('nudge')
-    expect(tick({ transcript: 'um okay', lastSpeechAt: ASKED_AT + 2_000, now: ASKED_AT + 60_000, nudged: true })).toBe('wait')
   })
 
   it('gives at most one "about 30 seconds left" nudge near the end of the time limit', () => {
@@ -90,9 +106,9 @@ describe('a question advances only on an answer, a skip, or the time running out
     const transcript = 'I would start by profiling the slow query and then add an index on the filter column'
     const spoke = ASKED_AT + 20_000
     expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 1_000 })).toBe('wait')
-    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 2_100 })).toBe('wait') // under 25 words: 2.2 s
-    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 2_200 })).toBe('start-countdown')
-    const cd = spoke + 2_200
+    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 2_900 })).toBe('wait') // under 25 words: 3 s
+    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 3_000 })).toBe('start-countdown')
+    const cd = spoke + 3_000
     expect(tick({ transcript, lastSpeechAt: spoke, now: cd + ENDING_COUNTDOWN_MS - 1, countdownStartedAt: cd })).toBe('wait')
     expect(tick({ transcript, lastSpeechAt: spoke, now: cd + ENDING_COUNTDOWN_MS, countdownStartedAt: cd })).toBe('submit')
     // Any speech during the countdown cancels it.
@@ -115,14 +131,14 @@ describe('a question advances only on an answer, a skip, or the time running out
     expect(ENDING_COUNTDOWN_LABEL).toMatch(/keep talking/i)
   })
 
-  it('long answers end sooner (1.2 s) and medium ones after 1.6 s', () => {
+  it('long answers end sooner (1.8 s) and medium ones after 2.4 s', () => {
     const long = Array.from({ length: 70 }, (_, i) => `w${i}`).join(' ')
     const medium = Array.from({ length: 30 }, (_, i) => `w${i}`).join(' ')
     const spoke = ASKED_AT + 5_000
-    expect(tick({ transcript: long, lastSpeechAt: spoke, now: spoke + 1_100 })).toBe('wait')
-    expect(tick({ transcript: long, lastSpeechAt: spoke, now: spoke + 1_200 })).toBe('start-countdown')
-    expect(tick({ transcript: medium, lastSpeechAt: spoke, now: spoke + 1_500 })).toBe('wait')
-    expect(tick({ transcript: medium, lastSpeechAt: spoke, now: spoke + 1_600 })).toBe('start-countdown')
+    expect(tick({ transcript: long, lastSpeechAt: spoke, now: spoke + 1_700 })).toBe('wait')
+    expect(tick({ transcript: long, lastSpeechAt: spoke, now: spoke + 1_800 })).toBe('start-countdown')
+    expect(tick({ transcript: medium, lastSpeechAt: spoke, now: spoke + 2_300 })).toBe('wait')
+    expect(tick({ transcript: medium, lastSpeechAt: spoke, now: spoke + 2_400 })).toBe('start-countdown')
   })
 
   it('Ava saying a nudge can never trigger a spoken command (mic stays on during the nudge)', () => {
@@ -142,7 +158,7 @@ describe('a question advances only on an answer, a skip, or the time running out
       await saveAnswerBeforeAdvance(async () => { throw new TypeError('Failed to fetch') }, { retryDelayMs: 0 }),
     ).toBe(false)
     expect(await saveAnswerBeforeAdvance(() => new Promise<boolean>(() => {}), { timeoutMs: 20, attempts: 1 })).toBe(false)
-    expect(ADVANCE_REASONS).toEqual(['submit', 'voice-complete', 'said-next', 'skip', 'time-up', 'end'])
+    expect(ADVANCE_REASONS).toEqual(['submit', 'voice-complete', 'said-next', 'skip', 'time-up', 'no-answer', 'end'])
   })
 
   it('never while the candidate is speaking or within SPEECH_SETTLE_MS (1.2 s) of their last words', () => {
@@ -231,5 +247,23 @@ describe('the 3:00 answer clock', () => {
     expect(isClosingStatement({ focus: 'pending-closing' })).toBe(true)
     expect(isClosingStatement({ focus: 'structured-theory-2' })).toBe(false)
     expect(isClosingStatement(undefined)).toBe(false)
+  })
+})
+
+describe('lips must stop too before an answer ends', () => {
+  const transcript = 'I would start by profiling the slow query and then add an index on the filter column'
+  it('holds the end while the lips still move, for at most 1.5 s past the normal silence wait', () => {
+    const spoke = ASKED_AT + 20_000
+    // Under 25 words the normal wait is 3 s.
+    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 3_000, lipsMoving: true })).toBe('wait')
+    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 3_000, lipsMoving: false })).toBe('start-countdown')
+    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 4_400, lipsMoving: true })).toBe('wait')
+    // Lips moving without any voice cannot hold the answer for ever (smiling, chewing).
+    expect(tick({ transcript, lastSpeechAt: spoke, now: spoke + 4_500, lipsMoving: true })).toBe('start-countdown')
+  })
+  it('lips moving during the countdown cancel it', () => {
+    const spoke = ASKED_AT + 20_000
+    const cd = spoke + 3_000
+    expect(tick({ transcript, lastSpeechAt: spoke, now: cd + 300, countdownStartedAt: cd, lipsMoving: true })).toBe('cancel-countdown')
   })
 })

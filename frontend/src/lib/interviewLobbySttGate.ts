@@ -29,6 +29,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * requested in parallel; past this cap the room opens with the browser's speech recognition instead.
  */
 export const LOBBY_STT_WAIT_CAP_MS = 12_000
+/**
+ * At "Enter interview room", when the browser has its own speech recognition: wait at most this long for the
+ * on-device model. The room then opens on browser speech and switches to the on-device model at the next question.
+ */
+export const JOIN_STT_WAIT_WITH_WEB_SPEECH_MS = 1_500
 
 /**
  * Wait until Moonshine + Silero VAD are ready in the lobby (candidate stays on setup stage).

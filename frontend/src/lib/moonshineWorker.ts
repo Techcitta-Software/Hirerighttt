@@ -29,8 +29,6 @@ const GRADUAL_FILES = [
 let transcriber: any = null
 let initPromise: Promise<void> | null = null
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
 async function cacheFileGradually(
   cache: Cache,
   fileUrl: string,
@@ -42,7 +40,8 @@ async function cacheFileGradually(
     return
   }
 
-  const response = await fetch(fileUrl, { priority: 'low' } as RequestInit)
+  // Normal priority: the model is fetched while the candidate is in the lobby and waits on it.
+  const response = await fetch(fileUrl)
   if (!response.ok || !response.body) {
     onChunkProgress(1)
     return
@@ -94,21 +93,21 @@ async function initMoonshineTiny(): Promise<void> {
   try {
     if (typeof caches !== 'undefined') {
       const cache = await caches.open('transformers-cache')
-      let completedWeight = 0
-
-      for (const file of GRADUAL_FILES) {
-        const url = `${HF_BASE_URL}/${file.path}`
-        await cacheFileGradually(cache, url, (fileRatio) => {
-          const totalPercent = Math.min(95, Math.round(completedWeight + file.weight * fileRatio))
-          self.postMessage({
-            type: 'PROGRESS',
-            percent: totalPercent,
-            stage: `Caching ${file.path.split('/').pop()}`,
-          })
-        })
-        completedWeight += file.weight
-        await sleep(350)
+      // All files at once (they used to download one by one with a 350 ms pause after each, which cost 2.45 s
+      // even when every file was already cached). Progress is the weighted sum over the files.
+      const ratios = GRADUAL_FILES.map(() => 0)
+      const report = () => {
+        const done = GRADUAL_FILES.reduce((sum, f, i) => sum + f.weight * ratios[i], 0)
+        self.postMessage({ type: 'PROGRESS', percent: Math.min(95, Math.round(done)), stage: 'Downloading voice model' })
       }
+      await Promise.all(
+        GRADUAL_FILES.map((file, i) =>
+          cacheFileGradually(cache, `${HF_BASE_URL}/${file.path}`, (fileRatio) => {
+            ratios[i] = fileRatio
+            report()
+          }),
+        ),
+      )
     }
 
     transcriber = await pipeline('automatic-speech-recognition', MODEL_ID, {

@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { decideAnswerTick } from './answerTiming'
-import {
+import { openingGreeting,
   ACK_LINES,
   advanceAfterAnswer,
   answerToSend,
@@ -141,8 +141,13 @@ describe('what is prefetched', () => {
     expect(nextPrefetchText(questions, 2, 'Priya')).toBe(questions[3].text)
     expect(nextPrefetchText(questions, 3, 'Priya')).toBeNull()
     // The introduction uses the session interviewer's name (default persona until a session has started).
-    expect(questionSpokenText(questions[0], 0, 'Priya')).toBe(`Hello Priya. I am Ananya. ${questions[0].text}`)
-    expect(questionSpokenText(questions[0], 0, 'Priya', 'Arjun')).toBe(`Hello Priya. I am Arjun. ${questions[0].text}`)
+    // The first question opens with the session's greeting (varies per interview; no seed -> the first greeting).
+    expect(questionSpokenText(questions[0], 0, 'Priya')).toBe(`${openingGreeting('Priya', 'Ananya')} ${questions[0].text}`)
+    const a = questionSpokenText(questions[0], 0, 'Priya', 'Ananya', { seed: 'session-a' })
+    expect(a).toBe(questionSpokenText(questions[0], 0, 'Priya', 'Ananya', { seed: 'session-a' })) // stable: prefetch matches
+    const greetings = new Set(['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'].map((seed) => openingGreeting('Priya', 'Ananya', seed)))
+    expect(greetings.size).toBeGreaterThan(1)
+    expect(questionSpokenText(questions[0], 0, 'Priya', 'Arjun')).toBe(`${openingGreeting('Priya', 'Arjun')} ${questions[0].text}`)
   })
 })
 
@@ -329,14 +334,57 @@ describe('neural voice: prefetch cache and fallback timing', () => {
     expect(fetchCalls.length).toBe(before)
   })
 
-  it('the lobby picks the device voice once when the neural voice fails there', async () => {
+  it('the lobby picks the device voice when the neural voice fails twice there', async () => {
     stubTts('fail')
     const n = await neural()
-    expect(await n.chooseNeuralVoicePath(ACK_LINES)).toBe('device')
+    const decided = n.chooseNeuralVoicePath(ACK_LINES)
+    await vi.advanceTimersByTimeAsync(1_000) // past the one quick retry
+    expect(await decided).toBe('device')
+    expect(fetchCalls.filter((t) => t === ACK_LINES[0]).length).toBe(2) // first try + one retry
     expect(n.isNeuralVoiceEnabled()).toBe(false)
     const calls = fetchCalls.length
     expect(await n.speakNeural('Question one?')).toBe(false)
     expect(fetchCalls.length).toBe(calls)
+  })
+
+  it('one failed request in the lobby is retried, not a device voice for the whole interview', async () => {
+    let failures = 1
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input).includes('/api/interview/tts')) return new Response('{"ok":true}', { status: 200 })
+        fetchCalls.push(JSON.parse(String(init?.body || '{}')).text)
+        if (failures-- > 0) return new Response('{}', { status: 503 })
+        const stream = new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(new Uint8Array(24_000))
+            c.close()
+          },
+        })
+        return new Response(stream, { status: 200 })
+      }),
+    )
+    const n = await neural()
+    const decided = n.chooseNeuralVoicePath(ACK_LINES)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await decided).toBe('neural')
+  })
+
+  it('on the device voice, a background probe brings the neural voice back once it works again', async () => {
+    stubTts('fail')
+    const n = await neural()
+    const decided = n.chooseNeuralVoicePath(ACK_LINES)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await decided).toBe('device')
+    stubTts('audio')
+    n.prefetchNeuralSpeech('Question two?') // too soon: no probe yet
+    await vi.advanceTimersByTimeAsync(10)
+    expect(n.neuralVoicePath()).toBe('device')
+    await vi.advanceTimersByTimeAsync(n.NEURAL_PROBE_INTERVAL_MS)
+    n.prefetchNeuralSpeech('Question three?')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(n.neuralVoicePath()).toBe('neural')
+    expect(n.isNeuralVoiceEnabled()).toBe(true)
   })
 
   it('the lobby keeps the acknowledgements in memory when the neural voice works', async () => {

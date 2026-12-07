@@ -11,6 +11,9 @@ import { activeInterviewerOrDefault } from './interviewerPersona'
 /** Short acknowledgements, downloaded once in the lobby and played from memory. */
 export const ACK_LINES = ['Thank you.', 'Got it.', 'Okay, thanks.'] as const
 
+/** Said instead of "Thank you." when the question was skipped or nothing was said: never thank an empty answer. */
+export const MOVE_ON_LINE = 'Okay, let’s move on.'
+
 /** A different acknowledgement from the previous one (so the interviewer does not repeat it every turn). */
 export function pickAckLine(previous: string | null | undefined, rand: () => number = Math.random): string {
   const choices = ACK_LINES.filter((line) => line !== previous)
@@ -63,10 +66,26 @@ export function questionSpokenText(
   index: number,
   firstName: string,
   interviewerName: string = activeInterviewerOrDefault().name,
+  options: { resumed?: boolean; seed?: string } = {},
 ): string {
   const text = String(question?.text ?? '').trim()
   if (!text) return ''
-  return index === 0 ? `Hello ${firstName}. I am ${interviewerName}. ${text}` : text
+  // Back after a reload / crash: say where we are instead of starting cold on question N.
+  if (options.resumed && index > 0) return `Welcome back, ${firstName}. Let’s pick up from question ${index + 1}. ${text}`
+  return index === 0 ? `${openingGreeting(firstName, interviewerName, options.seed)} ${text}` : text
+}
+
+/** How the interviewer opens the call: one of a few natural greetings, fixed per interview (seed = session id). */
+export function openingGreeting(firstName: string, interviewerName: string, seed = ''): string {
+  const greetings = [
+    `Hello ${firstName}, I’m ${interviewerName}. Thanks for joining me today.`,
+    `Hi ${firstName}, I’m ${interviewerName}, and I’ll be your interviewer today.`,
+    `Welcome, ${firstName}. I’m ${interviewerName} — it’s good to meet you.`,
+    `Hi ${firstName}, ${interviewerName} here. Let’s start with a little about you.`,
+  ]
+  let h = 0
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0
+  return greetings[seed ? h % greetings.length : 0]
 }
 
 function isDeferred(q: SpokenQuestion): boolean {

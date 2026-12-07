@@ -1,11 +1,25 @@
 /*
- * Ava's call tile: her portrait photo, a status ring, and a name chip. Everything that moves is a transform,
- * opacity or shadow; motion runs only when data-motion="full" (not reduced motion), and freezes while the tab is
- * hidden (data-motion="paused"). The SVG face layers below only apply to the fallback illustration.
+ * Ava's call tile: her portrait photo as a live video participant (slow camera drift and breath, a posture per
+ * turn, a gentle lean and a halo that follow her voice), a status ring, and a name chip. Everything that moves per
+ * frame is translate / rotate / scale / opacity; motion runs only when data-motion="full" (not reduced motion), and
+ * freezes while the tab is hidden (data-motion="paused"). The SVG face layers below only apply to the fallback
+ * illustration.
  */
 
-/* Registered so the device-voice glow can animate it smoothly (an unregistered property would jump). */
+/* Voice-driven values written by the component while Ava speaks (registered so they are numbers that transition). */
 @property --mouth {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --emph {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --weave {
   syntax: '<number>';
   inherits: true;
   initial-value: 0;
@@ -14,10 +28,20 @@
 .tile {
   --ava-ring: transparent;
   --ava-dot: var(--ds-border-strong, #94a3b8);
+  --ava-halo: transparent;
+  --ava-glow: transparent;
+  --ava-radius: var(--radius-md, 12px);
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+}
+
+/* The frame plus its outer halo (the halo sits outside the frame's clipping). */
+.stage {
+  position: relative;
+  width: 100%;
+  border-radius: var(--ava-radius);
 }
 
 .frame {
@@ -26,10 +50,33 @@
   aspect-ratio: 4 / 3;
   overflow: hidden;
   border: 1px solid var(--ds-border, rgba(255, 255, 255, 0.2));
-  border-radius: var(--radius-md, 12px);
+  border-radius: var(--ava-radius);
   background: #cdd5df;
   box-shadow: var(--shadow-lg, 0 12px 32px rgba(15, 23, 42, 0.28));
   isolation: isolate;
+}
+
+/* Layers that move the portrait: cam (slow camera drift + breath, a little overscan so edges never show) and
+   pose (posture per state, and the lean with her voice). Individual transform properties compose, so the
+   drift, the posture and the voice lean never fight over one transform. */
+.cam,
+.pose {
+  position: absolute;
+  inset: 0;
+}
+
+.cam {
+  scale: 1.05;
+  transition: translate 1s ease, rotate 1s ease;
+}
+
+.pose {
+  transform-origin: 50% 40%;
+  transition:
+    translate 1.1s cubic-bezier(0.33, 1, 0.68, 1),
+    rotate 1.1s cubic-bezier(0.33, 1, 0.68, 1),
+    scale 1.1s cubic-bezier(0.33, 1, 0.68, 1),
+    transform 700ms ease;
 }
 
 .svg,
@@ -44,8 +91,34 @@
 .photo {
   object-fit: cover;
   object-position: 50% 32%;
-  transform-origin: 50% 45%;
   user-select: none;
+}
+
+/* Outer halo: a pre-drawn soft ring whose opacity / scale change (no repaint per frame). */
+.halo {
+  position: absolute;
+  inset: -3px;
+  border-radius: calc(var(--ava-radius) + 3px);
+  border: 2px solid var(--ava-halo);
+  box-shadow: 0 0 18px 2px var(--ava-halo);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 450ms ease,
+    scale 450ms ease,
+    border-color 500ms ease,
+    box-shadow 500ms ease;
+}
+
+/* Inner glow: the same idea inside the frame, over the photo's edges. */
+.glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 24px 3px var(--ava-glow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 450ms ease, box-shadow 500ms ease;
 }
 
 /* Fallback for a persona without an illustration: the name's initial. */
@@ -60,33 +133,47 @@
   font-weight: 800;
 }
 
-/* Status ring: the one cue that still changes with reduced motion. While Ava speaks, her voice level (--mouth,
-   0..1, written by the component) adds a soft inner glow; with no level it stays a plain ring. */
+/* Status ring: the one cue that still changes with reduced motion (colour per state). */
 .ring {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 3px var(--ava-ring),
-    inset 0 0 calc(var(--mouth, 0) * 22px) calc(var(--mouth, 0) * 2px) var(--ava-glow, transparent);
+  box-shadow: inset 0 0 0 3px var(--ava-ring);
   pointer-events: none;
-  transition: box-shadow 120ms ease-out;
+  transition: box-shadow 400ms ease;
 }
 
 .tile[data-state='speaking'] {
   --ava-ring: var(--ds-brand, #2563eb);
   --ava-dot: var(--ds-brand-border, #93c5fd);
+  --ava-halo: rgba(99, 91, 255, 0.75);
   --ava-glow: rgba(80, 70, 229, 0.55);
 }
 
 .tile[data-state='listening'] {
   --ava-ring: var(--ds-success-border, #4ade80);
   --ava-dot: var(--ds-success-border, #4ade80);
+  --ava-halo: rgba(74, 222, 128, 0.6);
+  --ava-glow: rgba(74, 222, 128, 0.4);
 }
 
 .tile[data-state='thinking'] {
   --ava-ring: rgba(255, 255, 255, 0.55);
   --ava-dot: var(--ds-warning-border, #fbbf24);
+  --ava-halo: rgba(251, 191, 36, 0.55);
+}
+
+/* Static cues (also what reduced motion sees): the halo is simply on in an active turn. */
+.tile[data-state='speaking'] .halo {
+  opacity: 0.55;
+}
+
+.tile[data-state='listening'] .halo {
+  opacity: 0.45;
+}
+
+.tile[data-state='thinking'] .halo {
+  opacity: 0.35;
 }
 
 .tile[data-state='paused'] .svg,
@@ -141,6 +228,20 @@
 .statusDot {
   width: 6px;
   height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Thinking: three small dots instead of the status dot. */
+.dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.dots i {
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: currentColor;
 }
@@ -232,14 +333,87 @@
   animation: avaBreathe 5.2s ease-in-out infinite;
 }
 
-/* The photo: a barely-there breath so the call does not look frozen. */
-.tile:not([data-motion='static']):not([data-state='ended']) .photo {
-  animation: avaPhotoBreathe 6s ease-in-out infinite;
+/* A live camera, never a still: slow drift, a tiny sway and a breath, at incommensurate periods so the combined
+   motion does not visibly loop. Compositor-only (translate / rotate / scale). */
+.tile:not([data-motion='static']):not([data-state='ended']) .cam {
+  animation:
+    avaDrift 19s ease-in-out infinite,
+    avaSway 11.3s ease-in-out infinite,
+    avaBreath 5.7s ease-in-out infinite;
 }
 
-/* Device voice (no level to read): the glow pulses gently instead of following the voice. */
-.tile:not([data-motion='static'])[data-state='speaking'][data-voice='device'] .ring {
-  animation: avaGlowTalk 1.6s ease-in-out infinite;
+/* Posture per state (eased by the .pose transitions, so turns blend instead of snapping). */
+.tile:not([data-motion='static'])[data-state='speaking'] .pose {
+  scale: 1.012;
+  /* Lean with her phrasing (--emph, --weave come from the voice loop); short transition smooths the 30 Hz writes. */
+  transform: translateY(calc(var(--emph) * -0.9%)) rotate(calc(var(--weave) * var(--emph) * 0.55deg));
+  transition:
+    translate 1.1s cubic-bezier(0.33, 1, 0.68, 1),
+    rotate 1.1s cubic-bezier(0.33, 1, 0.68, 1),
+    scale 1.1s cubic-bezier(0.33, 1, 0.68, 1),
+    transform 160ms linear;
+}
+
+/* Listening: leans in a touch, attentive. */
+.tile:not([data-motion='static'])[data-state='listening'] .pose {
+  scale: 1.022;
+  translate: 0 -0.5%;
+}
+
+/* Thinking: glances aside, as people do while they gather a thought. */
+.tile:not([data-motion='static'])[data-state='thinking'] .pose {
+  translate: -0.8% 0.25%;
+  rotate: -0.45deg;
+}
+
+/* Speaking: the halo and inner glow follow her voice (live level, or the simulated rhythm for the device voice). */
+.tile:not([data-motion='static'])[data-state='speaking'] .halo {
+  opacity: calc(0.22 + var(--mouth) * 0.78);
+  scale: calc(1 + var(--mouth) * 0.018);
+  transition:
+    opacity 90ms linear,
+    scale 90ms linear,
+    border-color 500ms ease,
+    box-shadow 500ms ease;
+}
+
+.tile:not([data-motion='static'])[data-state='speaking'] .glow {
+  opacity: calc(var(--mouth) * 0.9);
+  transition: opacity 90ms linear, box-shadow 500ms ease;
+}
+
+/* Listening: a calm breathing halo; brighter, with a small nod, while the candidate's words are arriving. */
+.tile:not([data-motion='static'])[data-state='listening'] .halo {
+  animation: avaListen 3.4s ease-in-out infinite;
+}
+
+.tile:not([data-motion='static'])[data-state='listening'][data-talking='true'] .glow {
+  opacity: 0.6;
+}
+
+.tile:not([data-motion='static'])[data-state='listening'][data-talking='true'] .halo {
+  scale: 1.012;
+}
+
+.tile:not([data-motion='static'])[data-state='listening'][data-talking='true'] .pose {
+  animation: avaPhotoNod 3.4s ease-in-out infinite;
+}
+
+/* Thinking: a slower, dimmer amber breath and the three status dots. */
+.tile:not([data-motion='static'])[data-state='thinking'] .halo {
+  animation: avaThink 2.6s ease-in-out infinite;
+}
+
+.tile:not([data-motion='static'])[data-state='thinking'] .dots i {
+  animation: avaDots 1.2s ease-in-out infinite;
+}
+
+.tile:not([data-motion='static'])[data-state='thinking'] .dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.tile:not([data-motion='static'])[data-state='thinking'] .dots i:nth-child(3) {
+  animation-delay: 0.3s;
 }
 
 .tile:not([data-motion='static'])[data-state='speaking'] .head {
@@ -248,23 +422,6 @@
 
 .tile:not([data-motion='static'])[data-state='listening'][data-talking='true'] .head {
   animation: avaNod 3.4s ease-in-out infinite;
-}
-
-.tile:not([data-motion='static'])[data-state='listening'] .ring {
-  animation: avaRingPulse 2.6s ease-in-out infinite;
-}
-
-.tile:not([data-motion='static'])[data-state='thinking'] .statusDot {
-  animation: avaDotPulse 1.2s ease-in-out infinite;
-}
-
-/* Device voice (no level to read): a gentle, irregular speaking loop instead of real lip sync. */
-.tile:not([data-motion='static'])[data-state='speaking'][data-voice='device'] .mouthOpen {
-  animation: avaMouthTalk 1.35s linear infinite;
-}
-
-.tile:not([data-motion='static'])[data-state='speaking'][data-voice='device'] .lowerLip {
-  animation: avaLipTalk 1.35s linear infinite;
 }
 
 /* Tab hidden: freeze instead of animating off screen. */
@@ -286,23 +443,42 @@
   }
 }
 
-@keyframes avaPhotoBreathe {
+@keyframes avaDrift {
   0%,
   100% {
-    transform: scale(1);
+    translate: 0 0;
   }
-  50% {
-    transform: scale(1.012) translateY(-0.4%);
+  23% {
+    translate: 0.7% -0.45%;
+  }
+  51% {
+    translate: -0.25% 0.4%;
+  }
+  77% {
+    translate: -0.7% -0.25%;
   }
 }
 
-@keyframes avaGlowTalk {
+@keyframes avaSway {
   0%,
   100% {
-    --mouth: 0.15;
+    rotate: 0deg;
   }
-  50% {
-    --mouth: 0.6;
+  31% {
+    rotate: 0.35deg;
+  }
+  69% {
+    rotate: -0.3deg;
+  }
+}
+
+@keyframes avaBreath {
+  0%,
+  100% {
+    scale: 1.05;
+  }
+  45% {
+    scale: 1.059;
   }
 }
 
@@ -333,79 +509,50 @@
   }
 }
 
-@keyframes avaRingPulse {
+@keyframes avaPhotoNod {
   0%,
+  45%,
   100% {
-    opacity: 1;
+    transform: translateY(0);
   }
-  50% {
-    opacity: 0.45;
+  14% {
+    transform: translateY(0.7%);
+  }
+  28% {
+    transform: translateY(-0.15%);
   }
 }
 
-@keyframes avaDotPulse {
+@keyframes avaListen {
   0%,
   100% {
-    opacity: 1;
-  }
-  50% {
     opacity: 0.3;
   }
-}
-
-@keyframes avaMouthTalk {
-  0%,
-  100% {
-    transform: scaleY(0.05);
-  }
-  12% {
-    transform: scaleY(0.6);
-  }
-  22% {
-    transform: scaleY(0.25);
-  }
-  36% {
-    transform: scaleY(0.75);
-  }
-  48% {
-    transform: scaleY(0.1);
-  }
-  60% {
-    transform: scaleY(0.5);
-  }
-  74% {
-    transform: scaleY(0.35);
-  }
-  86% {
-    transform: scaleY(0.65);
+  50% {
+    opacity: 0.7;
   }
 }
 
-@keyframes avaLipTalk {
+@keyframes avaThink {
   0%,
   100% {
-    transform: translateY(0.2px);
+    opacity: 0.15;
   }
-  12% {
-    transform: translateY(2.2px);
+  50% {
+    opacity: 0.5;
   }
-  22% {
-    transform: translateY(0.9px);
+}
+
+@keyframes avaDots {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
   }
-  36% {
-    transform: translateY(2.7px);
-  }
-  48% {
-    transform: translateY(0.4px);
-  }
-  60% {
-    transform: translateY(1.8px);
-  }
-  74% {
-    transform: translateY(1.3px);
-  }
-  86% {
-    transform: translateY(2.3px);
+  30% {
+    opacity: 1;
+    transform: translateY(-1.5px);
   }
 }
 
@@ -421,15 +568,20 @@
 
 @media (max-width: 640px) {
   .tile {
+    --ava-radius: 50%;
     align-items: center;
     gap: var(--space-1, 4px);
+  }
+
+  .stage {
+    width: 76px;
+    height: 76px;
   }
 
   .frame {
     width: 76px;
     height: 76px;
     aspect-ratio: 1;
-    border-radius: 50%;
   }
 
   .svg {

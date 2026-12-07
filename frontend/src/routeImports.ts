@@ -43,10 +43,44 @@ const loaded = new Map<RouteChunk, unknown>()
 
 /** Loads (once) and remembers a page module. */
 export function loadRouteChunk<K extends RouteChunk>(chunk: K): Promise<ModuleOf<K>> {
-  return (routeImports[chunk]() as Promise<ModuleOf<K>>).then((mod) => {
-    loaded.set(chunk, mod)
-    return mod
-  })
+  return (routeImports[chunk]() as Promise<ModuleOf<K>>).then(
+    (mod) => {
+      loaded.set(chunk, mod)
+      return mod
+    },
+    (err: unknown) => {
+      // The page's code could not be fetched: a tab left open across a deploy (old chunk names are gone), or the dev
+      // server re-bundling its dependencies ("Outdated Optimize Dep"). Reload once to get the current build; this
+      // used to leave a plain white page.
+      if (reloadOnceForStaleChunk(err)) return new Promise<ModuleOf<K>>(() => undefined)
+      throw err
+    },
+  )
+}
+
+const CHUNK_RELOAD_KEY = 'hireright.chunkReloadAt'
+/** At most one automatic reload in this window, so a page that is really broken can never loop. */
+const CHUNK_RELOAD_COOLDOWN_MS = 30_000
+
+export function isStaleChunkError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '')
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Outdated Optimize Dep|ChunkLoadError|Loading chunk \S+ failed/i.test(
+    message,
+  )
+}
+
+/** Reload the page once for a stale-chunk error. Returns true when a reload was started. */
+export function reloadOnceForStaleChunk(err: unknown): boolean {
+  if (typeof window === 'undefined' || !isStaleChunkError(err)) return false
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
+    if (Date.now() - last < CHUNK_RELOAD_COOLDOWN_MS) return false
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+  } catch {
+    return false
+  }
+  window.location.reload()
+  return true
 }
 
 /**
@@ -101,7 +135,7 @@ export function routeChunkForPath(pathname: string): RouteChunk | null {
     return 'resumes'
   if (path === '/onboarding') return 'onboarding'
   if (path === '/contact') return 'contact'
-  if (path === '/forgot-password' || path === '/reset-password') return 'passwordReset'
+  if (path === '/forgot-password' || path === '/reset-password' || path === '/verify-email') return 'passwordReset'
   if (LEGAL_PATHS.has(path)) return 'legal'
   return null
 }

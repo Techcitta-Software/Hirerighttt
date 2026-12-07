@@ -190,6 +190,7 @@ def fake_tts(monkeypatch):
 
     monkeypatch.setattr(tts, "tts_enabled", lambda: True)
     monkeypatch.setattr(tts, "open_speech", fake_open)
+    tts.clear_speech_cache()
     return voices
 
 
@@ -214,10 +215,10 @@ def test_tts_without_a_usable_session_uses_the_default_voice(env, named_batch, f
     monkeypatch.setenv("INTERVIEWER_PERSONA", "male")
     sid = _start(client).json()["sessionId"]
     persona_mod.clear_session_cache()
-    client.post("/api/interview/tts", headers=_auth("tok-cand"), json={"text": "Hi.", "voice": "Charon"})
-    client.post("/api/interview/tts", headers=_auth("tok-cand"), json={"text": "Hi.", "sessionId": "nope"})
+    client.post("/api/interview/tts", headers=_auth("tok-cand"), json={"text": "Hi one.", "voice": "Charon"})
+    client.post("/api/interview/tts", headers=_auth("tok-cand"), json={"text": "Hi two.", "sessionId": "nope"})
     # Someone else's session never lends its voice.
-    client.post("/api/interview/tts", headers=_auth("tok-emp"), json={"text": "Hi.", "sessionId": sid})
+    client.post("/api/interview/tts", headers=_auth("tok-emp"), json={"text": "Hi three.", "sessionId": sid})
     assert fake_tts == ["Erinome", "Erinome", "Erinome"]
 
 
@@ -228,3 +229,19 @@ def test_session_voice_helper_cache_is_per_owner():
     assert persona_mod.cached_session_persona("s1", "b@x.test") is None
     assert asyncio.run(tts_node.session_voice("s1", "a@x.test")) == "Charon"
     persona_mod.clear_session_cache()
+
+
+def test_short_fixed_lines_are_generated_once_per_voice(env, named_batch, fake_tts, monkeypatch):
+    """"Got it." is the same for every candidate: the second request is served from the shared cache."""
+    client, db, _ = env
+    monkeypatch.delenv("TTS_VOICE", raising=False)
+    first = client.post("/api/interview/tts", headers=_auth("tok-cand"), json={"text": "Got it."})
+    second = client.post("/api/interview/tts", headers=_auth("tok-cand"), json={"text": "Got it."})
+    assert first.status_code == second.status_code == 200
+    assert first.content == second.content and first.content
+    assert fake_tts == ["Erinome"]  # generated once
+    # A long, unique line (a question) is never cached.
+    long_line = "Walk me through how you would design a rate limiter for a public API used by many tenants. " * 2
+    client.post("/api/interview/tts", headers=_auth("tok-cand"), json={"text": long_line})
+    client.post("/api/interview/tts", headers=_auth("tok-cand"), json={"text": long_line})
+    assert fake_tts == ["Erinome", "Erinome", "Erinome"]

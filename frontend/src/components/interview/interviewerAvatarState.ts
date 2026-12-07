@@ -60,12 +60,12 @@ export function avatarStatusLabel(state: AvatarState): string {
  * What a screen reader hears. Only the turn changes are announced (the room's call status already narrates the
  * details), so brief "thinking" / idle flickers between turns stay silent.
  */
-export function avatarAnnouncement(state: AvatarState): string {
+export function avatarAnnouncement(state: AvatarState, name = 'Ava'): string {
   switch (state) {
     case 'speaking':
-      return 'Ava is speaking'
+      return `${name} is speaking`
     case 'listening':
-      return 'Ava is listening'
+      return `${name} is listening`
     case 'ended':
       return 'The interview has ended'
     default:
@@ -101,6 +101,65 @@ export function mouthOpenFromLevel(rms: number, previous: number): number {
   const rate = target > previous ? 0.6 : 0.28
   const next = previous + (target - previous) * rate
   return next < 0.02 ? 0 : Math.min(1, next)
+}
+
+/**
+ * The slow "emphasis" behind the voice (0..1): a low-passed mouth opening (~0.4 s), so the portrait leans with the
+ * phrasing of her speech instead of pumping on every syllable (no fake lip sync on the photo).
+ */
+export function emphasisFromOpen(open: number, previous: number): number {
+  const target = Number.isFinite(open) ? Math.max(0, Math.min(1, open)) : 0
+  const rate = target > previous ? 0.09 : 0.05
+  const next = previous + (target - previous) * rate
+  return next < 0.005 ? 0 : Math.min(1, next)
+}
+
+/** A slow side-to-side weave (-1..1) for the speaking lean: two incommensurate sines, so it never visibly loops. */
+export function speakingWeave(nowMs: number): number {
+  const t = nowMs / 1000
+  return 0.65 * Math.sin(t * 0.83) + 0.35 * Math.sin(t * 2.17 + 1.3)
+}
+
+export type SpeechSimulator = {
+  /** A voice-like level (RMS units, 0..~0.22) for this moment; call with increasing timestamps. */
+  level(nowMs: number): number
+}
+
+/**
+ * For the device voice (no audio graph to read): a natural speaking rhythm instead of a fixed loop. Phrases of
+ * 0.9-2.6 s separated by short pauses; inside a phrase, syllables of 140-260 ms with varied stress.
+ */
+export function createSpeechSimulator(random: () => number = Math.random): SpeechSimulator {
+  let phraseEnd = -1
+  let pauseEnd = -1
+  let sylStart = 0
+  let sylLen = 200
+  let sylPeak = 0.1
+  const newSyllable = (now: number) => {
+    sylStart = now
+    sylLen = 140 + random() * 120
+    // Most syllables are light; every few is stressed.
+    sylPeak = random() < 0.25 ? 0.15 + random() * 0.07 : 0.05 + random() * 0.08
+  }
+  return {
+    level(now: number) {
+      if (phraseEnd < 0) {
+        phraseEnd = now + 900 + random() * 1_700
+        newSyllable(now)
+      }
+      if (now < pauseEnd) return 0
+      if (now >= phraseEnd) {
+        // Breath between phrases, then the next phrase.
+        pauseEnd = now + 180 + random() * 340
+        phraseEnd = pauseEnd + 900 + random() * 1_700
+        newSyllable(pauseEnd)
+        return 0
+      }
+      if (now - sylStart >= sylLen) newSyllable(now)
+      const phase = Math.max(0, Math.min(1, (now - sylStart) / sylLen))
+      return sylPeak * Math.pow(Math.sin(Math.PI * phase), 1.5)
+    },
+  }
 }
 
 /** Natural blink spacing: 2.5-6.5 s, occasionally a quick double blink. */
