@@ -1,33 +1,25 @@
 import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { InterviewerPortrait } from '../../components/interview/InterviewerPortrait'
-import { defaultInterviewer } from '../../lib/interviewerPersona'
 import { SECTION_ID, onSectionLinkClick } from './scrollToSection'
 import styles from '../HomePage.module.css'
 
 type Props = { onStart: (e: MouseEvent<HTMLButtonElement>) => void }
 
-const HERO_ROLES = [
-  { role: 'Product analyst', match: '82%' },
-  { role: 'Business analyst', match: '76%' },
-] as const
-
-/** Unclipped 7:5 product-led split hero rendered immediately at full opacity. */
+/** Single-column centered editorial hero rendered immediately at full opacity. */
 export function HeroSection({ onStart }: Props) {
   return (
     <section className={styles.hero} aria-labelledby="hero-title">
       <div className={styles.heroBackdrop} aria-hidden="true" />
 
-      <div className={`${styles.mkContainer} ${styles.heroGrid}`}>
-        <div className={styles.heroCopy}>
-          <p className={styles.eyebrow}>AI career interviews</p>
+      <div className={styles.mkContainer}>
+        <div className={styles.heroInner}>
           <h1 id="hero-title" className={styles.heroTitle}>
             There are plenty of jobs.
             <br />
             Which ones <em className={styles.serif}>fit you?</em>
           </h1>
           <p className={styles.heroLead}>
-            Have a calm 15-minute conversation with Ava by voice or keyboard, then get an instant 360° Career Report.
+            Have a calm 15-minute conversation with Ava by voice or keyboard, then get your 360° Career Report.
           </p>
 
           <div className={styles.heroActions}>
@@ -63,53 +55,6 @@ export function HeroSection({ onStart }: Props) {
             </span>
           </p>
         </div>
-
-        <figure className={styles.heroFigure} aria-labelledby="hero-showcase-caption">
-          <div className={styles.heroShowcase}>
-            <div className={styles.showcaseHead}>
-              <div className={styles.showcaseIdentity}>
-                <span className={styles.avaDot} aria-hidden="true">
-                  <InterviewerPortrait persona={defaultInterviewer()} px={32} alt="" name="Ava" eager />
-                </span>
-                <span className={styles.showcaseTitle}>Ava · Career preview</span>
-              </div>
-              <span className={styles.showcasePill}>Illustrative sample</span>
-            </div>
-
-            <div className={styles.showcaseTop}>
-              <div className={styles.showcaseRolesWrap}>
-                <p className={styles.sampleLabel}>Roles that fit</p>
-                <ul className={styles.showcaseRoles}>
-                  {HERO_ROLES.map((item) => (
-                    <li key={item.role} className={styles.showcaseRoleRow}>
-                      <span className={styles.showcaseRoleName}>{item.role}</span>
-                      <span className={styles.showcaseRoleMatch}>{item.match}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className={styles.scoreChip}>
-                <span className={styles.scoreChipLabel}>Career Score</span>
-                <span className={styles.scoreChipValue}>72</span>
-              </div>
-            </div>
-
-            <div className={styles.showcaseDialogue}>
-              <div className={styles.dialogueMeta}>
-                <span className={styles.dialogueSpeaker}>Ava asks</span>
-                <span className={styles.dialogueMode}>Voice or keyboard · 3:00 per question</span>
-              </div>
-              <p className={styles.dialogueQuote}>
-                &ldquo;Tell me about one project you owned — and what you&apos;d change if you built it again.&rdquo;
-              </p>
-            </div>
-          </div>
-
-          <figcaption id="hero-showcase-caption" className={styles.caption}>
-            Illustrative sample of matching roles, score snapshot, and AI follow-up.
-          </figcaption>
-        </figure>
       </div>
     </section>
   )

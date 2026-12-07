@@ -20,8 +20,7 @@ export function HowItWorksSection() {
             </h2>
           </div>
           <p className={styles.sectionAside}>
-            Nothing to prepare. Ava asks about what you&apos;ve already done, one question at a time, and waits for
-            your answer.
+            Nothing to prepare. Ava asks about your real work, one question at a time.
           </p>
         </div>
 

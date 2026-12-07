@@ -67,22 +67,22 @@ const WORKFLOW_STEPS = [
   {
     n: '01',
     t: 'Post your JD',
-    d: 'Add role details (30–20,000 chars or upload a JD PDF/DOCX) and publish a shareable /apply/:code link.',
+    d: 'Add or upload your job description and publish a shareable apply link.',
   },
   {
     n: '02',
     t: 'Invite at scale',
-    d: 'Send up to 50 email invites/day with open windows (1–30 days) or scheduled slots (24h/2h reminders; 3 self-reschedules). Always ₹0 for applicants.',
+    d: 'Send up to 50 email invites a day with open windows or scheduled slots. Always ₹0 for applicants.',
   },
   {
     n: '03',
     t: '20-min JD interview',
-    d: 'Applicants complete 9 scored questions plus 1 closing turn (10 turns; 80% JD depth / 20% career alignment) by voice or keyboard.',
+    d: 'Applicants complete role-grounded questions by voice or keyboard.',
   },
   {
     n: '04',
     t: 'Review & shortlist',
-    d: 'Inspect recordings, transcripts, ATS fit, and employer integrity markers, then make your own call.',
+    d: 'Inspect recordings, transcripts, and proctor markers, then make your own call.',
   },
 ] as const
 
@@ -96,17 +96,17 @@ const CAPABILITIES: readonly { icon: HrIconName; title: string; text: string }[]
   {
     icon: 'chart',
     title: 'Balanced 65/35 ranking',
-    text: 'Combines 65% interview depth with 35% ATS fit (70% skill match / 30% JD overlap) alongside transcripts, S3 recordings, and employer-only review markers.',
+    text: 'Combines 65% interview score with 35% ATS fit alongside transcripts, recordings, and employer proctor timelines.',
   },
   {
     icon: 'search',
     title: 'Boolean filtering & undo shortlist',
-    text: 'Filter applicants with Boolean search across résumés and interview skills, shortlist or reject with instant undo, and retain 730-day audit logs.',
+    text: 'Filter applicants by skills or résumé keywords, then shortlist or reject with instant undo.',
   },
   {
     icon: 'download',
     title: 'CSV & 25-résumé ZIP exports',
-    text: 'Export structured candidate scorecards as CSV or bundle up to 25 applicant résumés into a ZIP whenever your team reviews offline.',
+    text: 'Export candidate scorecards as CSV or bundle up to 25 applicant résumés into a single ZIP.',
   },
 ]
 
@@ -154,11 +154,6 @@ function HeroFilm() {
       <div className={styles.filmTop}>
         <span className={styles.filmBrand}>HireRighttt · Employer preview</span>
         <span className={styles.filmSampleTag}>Illustrative</span>
-      </div>
-
-      <div className={styles.filmStrip}>
-        <span className={styles.filmChip}>65% Interview · 35% ATS</span>
-        <span className={styles.filmChip}>Proctor timeline · Employer review only</span>
       </div>
 
       <div className={styles.filmBody}>
@@ -244,8 +239,8 @@ export function RecruiterPage() {
                 A résumé can’t answer your <em className={styles.italic}>follow-up question.</em>
               </h1>
               <p className={styles.heroLead}>
-                Ava runs 20-minute job-description-first interviews — led by consistent voices and portraits (Ananya or
-                Arjun) — so your team hears how candidates actually reason before deciding who to meet.
+                Ava runs 20-minute role interviews so your team hears how candidates actually reason before your first
+                call.
               </p>
 
               <div className={styles.heroActions}>
@@ -267,7 +262,7 @@ export function RecruiterPage() {
               </p>
 
               <p className={styles.heroFacts}>
-                <span>20-min JD interviews</span>
+                <span>20-min role interviews</span>
                 <span aria-hidden="true">·</span>
                 <span>Always ₹0 for applicants</span>
                 <span aria-hidden="true">·</span>
@@ -291,8 +286,7 @@ export function RecruiterPage() {
                 </h2>
               </div>
               <p className={styles.storyAside}>
-                Someone writes “led a project.” Another writes “strong problem solving.” Pick a role to follow one
-                bullet from résumé claim to Ava’s follow-up and your team’s review.
+                Pick a role to follow one résumé claim through Ava’s follow-up and your team’s review.
               </p>
             </div>
 
@@ -411,8 +405,7 @@ export function RecruiterPage() {
                 </h2>
               </div>
               <p className={styles.sectionAside}>
-                Keep your own hiring bar and final decisions. HireRighttt adds structured depth between application and
-                your live interview.
+                Keep your own hiring bar. HireRighttt adds structured depth before your live interview.
               </p>
             </div>
 
@@ -455,7 +448,7 @@ export function RecruiterPage() {
                     <span className={styles.compositeAts} />
                   </div>
                   <p className={styles.compositeSub}>
-                    ATS fit weights 70% skill match and 30% JD overlap. Advisory composite — never auto-rejects.
+                    Advisory composite combining interview depth and résumé fit — never auto-rejects.
                   </p>
                 </div>
 
@@ -508,8 +501,8 @@ export function RecruiterPage() {
               </ul>
 
               <p className={styles.pledgeNote}>
-                <strong>Human reviewers decide:</strong> AI never auto-rejects applicants, and proctoring timelines are
-                employer review tools that always require human context.
+                <strong>Human reviewers decide:</strong> AI never auto-rejects applicants, and proctor timelines always
+                require human context.
               </p>
             </div>
           </div>
@@ -529,8 +522,7 @@ export function RecruiterPage() {
                   What could a structured first screen <em className={styles.italic}>free up?</em>
                 </h2>
                 <p className={styles.estimateLead}>
-                  Every hiring workflow is different. Adjust the sliders using your team’s own numbers to estimate
-                  monthly hours redirected to live interviews.
+                  Adjust the sliders with your numbers to estimate monthly hours freed up for live interviews.
                 </p>
 
                 <div className={styles.estimateActions}>
@@ -609,7 +601,7 @@ export function RecruiterPage() {
                     <span>{hours.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</span> hours / month
                   </div>
                   <p className={styles.fine}>
-                    Illustrative estimate = applicants × (current − review) ÷ 60. Not a benchmark or guarantee.
+                    Illustrative estimate = applicants × (current − review) ÷ 60.
                   </p>
                 </div>
               </div>

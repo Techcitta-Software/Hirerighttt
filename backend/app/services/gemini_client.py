@@ -4,8 +4,8 @@ Configure in the repo-root .env (all optional except the first key):
 
     GEMINI_API_KEY=...            primary key
     GEMINI_API_KEY_2=...          backup key (also GEMINI_API_KEY_3, ... or GEMINI_API_KEYS=a,b,c)
-    PRIMARY_MODEL=gemini-3.1-flash-lite
-    GEMINI_FALLBACK_MODELS=gemini-flash-lite-latest,gemini-3.5-flash-lite
+    PRIMARY_MODEL=gemini-3.5-flash-lite
+    GEMINI_FALLBACK_MODELS=gemini-flash-lite-latest,gemini-3.1-flash-lite
 
 How a request is tried: for each model (primary first, then the fallbacks) it tries each key that is not currently
 cooling down. A key that is invalid / disabled is skipped for 15 minutes, a rate-limited key for about a minute, and a
@@ -93,7 +93,7 @@ _no_thinking_config: set[str] = set()
 
 
 def _thinking_config(model: str, level: str | None) -> dict[str, Any] | None:
-    if not level or model in _no_thinking_config:
+    if not level or model in _no_thinking_config or model.endswith("-latest"):
         return None
     if model.startswith("gemini-2."):
         return {"thinkingBudget": 0} if level == "minimal" else {"thinkingBudget": 1024}
@@ -102,8 +102,8 @@ def _thinking_config(model: str, level: str | None) -> dict[str, Any] | None:
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
 # Aliases that always point at a live model, so a retired model name can never break the fallback.
-DEFAULT_FALLBACK_MODELS = ("gemini-flash-lite-latest", "gemini-3.5-flash-lite")
-DEFAULT_PRIMARY_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_FALLBACK_MODELS = ("gemini-flash-lite-latest", "gemini-3.1-flash-lite")
+DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash-lite"
 
 KEY_DEAD_SECONDS = 15 * 60
 KEY_RATE_LIMIT_SECONDS = 60
@@ -217,6 +217,8 @@ async def generate_content(
     total_budget: float | None = None,
     client: Any = None,
     thinking: str | None = None,
+    user_parts: list[dict[str, Any]] | None = None,
+    models: list[str] | tuple[str, ...] | None = None,
 ) -> GeminiResult | None:
     """Call Gemini with failover. Returns None only if every key and model failed (or the time budget ran out).
 
@@ -229,14 +231,14 @@ async def generate_content(
     if not keys:
         _health.last_error = "No Gemini API key configured."
         return None
-    models = model_chain(primary_model)
+    model_list = [str(m).strip() for m in models if str(m).strip()] if models else model_chain(primary_model)
     now = time.time()
 
     # Same rotation as hedged interview calls: this request starts on the next key, then walks the rest.
     start = _rotate_start(len(keys))
     key_order = list(range(start, len(keys))) + list(range(0, start))
     combos: list[tuple[str, int]] = []
-    for model in models:
+    for model in model_list:
         for idx in key_order:
             combos.append((model, idx))
     ready = [
@@ -252,9 +254,10 @@ async def generate_content(
     generation: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": max_tokens}
     if json_mode:
         generation["responseMimeType"] = "application/json"
+    parts = user_parts if user_parts is not None else [{"text": user}]
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [{"role": "user", "parts": [{"text": user}]}],
+        "contents": [{"role": "user", "parts": parts}],
         "generationConfig": generation,
     }
 
@@ -291,16 +294,18 @@ async def generate_content(
                         ),
                         timeout=max(2.0, min(timeout, remaining)),  # never outlive the call's total budget
                     )
-                    if thinking_cfg and res.status_code == 400 and "thinking" in res.text.lower():
-                        # This model does not accept the thinking setting: remember that and resend without it.
-                        _no_thinking_config.add(model)
-                        logger.info("Model %s rejected thinkingConfig; calling it without", model)
-                        res = await http.post(
-                            f"{API_ROOT}/{model}:generateContent",
-                            headers={"Content-Type": "application/json", "x-goog-api-key": keys[idx]},
-                            json=body,
-                            **per_request,
-                        )
+                    if thinking_cfg and res.status_code == 400:
+                        err_text = str(getattr(res, "text", "") or "").lower()
+                        if "thinking" in err_text or "invalid argument" in err_text:
+                            # This model does not accept the thinking setting: remember that and resend without it.
+                            _no_thinking_config.add(model)
+                            logger.info("Model %s rejected thinkingConfig; calling it without", model)
+                            res = await http.post(
+                                f"{API_ROOT}/{model}:generateContent",
+                                headers={"Content-Type": "application/json", "x-goog-api-key": keys[idx]},
+                                json=body,
+                                **per_request,
+                            )
             except Exception as err:  # network error / timeout: try the next combination
                 _health.last_error = f"key {idx + 1} / {model}: {type(err).__name__}"
                 logger.warning("Gemini request failed (%s): key %d, model %s", type(err).__name__, idx + 1, model)
@@ -441,15 +446,17 @@ async def _hedge_attempt(
                 ),
                 timeout=max(0.05, timeout),
             )
-            if thinking_cfg and res.status_code == 400 and "thinking" in getattr(res, "text", "").lower():
-                _no_thinking_config.add(model)
-                logger.info("Model %s rejected thinkingConfig; calling it without", model)
-                res = await http.post(
-                    f"{API_ROOT}/{model}:generateContent",
-                    headers={"Content-Type": "application/json", "x-goog-api-key": keys[key_index]},
-                    json=body,
-                    **per_request,
-                )
+            if thinking_cfg and res.status_code == 400:
+                err_text = str(getattr(res, "text", "") or "").lower()
+                if "thinking" in err_text or "invalid argument" in err_text:
+                    _no_thinking_config.add(model)
+                    logger.info("Model %s rejected thinkingConfig; calling it without", model)
+                    res = await http.post(
+                        f"{API_ROOT}/{model}:generateContent",
+                        headers={"Content-Type": "application/json", "x-goog-api-key": keys[key_index]},
+                        json=body,
+                        **per_request,
+                    )
     except Exception as err:
         _health.last_error = f"key {key_index + 1} / {model}: {type(err).__name__}"
         logger.warning("Gemini request failed (%s): key %d, model %s", type(err).__name__, key_index + 1, model)
@@ -502,6 +509,7 @@ async def generate_content_hedged(
     cap: float = 6.5,
     client: Any = None,
     thinking: str | None = None,
+    user_parts: list[dict[str, Any]] | None = None,
 ) -> GeminiResult | None:
     """Call the model chain with a staggered start. If the current model has not returned a valid result within
     `hedge_after` seconds, the next model starts while the earlier one is still running. The first non-empty
@@ -523,9 +531,10 @@ async def generate_content_hedged(
     generation: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": max_tokens}
     if json_mode:
         generation["responseMimeType"] = "application/json"
+    parts = user_parts if user_parts is not None else [{"text": user}]
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [{"role": "user", "parts": [{"text": user}]}],
+        "contents": [{"role": "user", "parts": parts}],
         "generationConfig": generation,
     }
     http = client or shared_http_client()

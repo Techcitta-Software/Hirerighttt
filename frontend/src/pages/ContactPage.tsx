@@ -148,8 +148,7 @@ export function ContactPage() {
               Let&apos;s talk about your <em className={styles.serif}>next step.</em>
             </h1>
             <p className={styles.heroLead}>
-              Book a live walkthrough for your hiring team, or send a question about your interview, 360° Career
-              Report, or ₹89 retake.
+              Book a live team walkthrough, or ask about your interview, 360° Report, or ₹89 retake.
             </p>
 
             <div className={styles.modeSwitcher} role="tablist" aria-label="Enquiry type">
@@ -200,8 +199,8 @@ export function ContactPage() {
                 </h2>
                 <p className={styles.formSub}>
                   {isDemo
-                    ? 'Tell us about your team and the roles you hire for. We will arrange a tailored walkthrough.'
-                    : 'Have a question about your AI interview, 360° Career Report, ₹89 retake, or account data? Send a note below.'}
+                    ? 'Tell us about your team and the roles you hire for, and we will arrange a walkthrough.'
+                    : 'Ask about your interview, 360° Career Report, ₹89 retake, or account data.'}
                 </p>
               </div>
 
@@ -408,7 +407,7 @@ export function ContactPage() {
                   </div>
                 </div>
                 <p className={styles.railNote}>
-                  Messages sent through the form are stored in our support queue and reviewed during IST business hours.
+                  Form enquiries go straight to our support queue for review during IST business hours.
                 </p>
               </div>
 
@@ -421,9 +420,9 @@ export function ContactPage() {
                     <h2 className={styles.railTitle}>What we cover in a walkthrough</h2>
                   </div>
                   <ol className={styles.agendaList}>
-                    <li>Posting a JD (30–20,000 chars) &amp; generating shareable /apply/:code links</li>
-                    <li>Running 20-minute JD-first AI interviews (always ₹0 for applicants)</li>
-                    <li>Reviewing 65/35 rankings, transcripts, and employer-only VideoProctorTimeline markers</li>
+                    <li>Posting a role &amp; sharing apply links</li>
+                    <li>20-min role interviews (always ₹0 for applicants)</li>
+                    <li>Reviewing rankings, transcripts &amp; proctor markers</li>
                   </ol>
                   <p className={styles.railShortcut}>
                     Want to explore right away?{' '}
@@ -481,8 +480,8 @@ export function ContactPage() {
                 </span>
                 <h3 className={styles.quickTitle}>Pricing &amp; ₹89 optional retakes</h3>
                 <p className={styles.quickText}>
-                  Creating an account, taking your first 15-minute career interview, and completing employer-invited job
-                  interviews are ₹0. An optional career retake is ₹89 via Razorpay INR.
+                  Your first 15-minute career interview and all employer-invited interviews are ₹0. An optional career
+                  retake is ₹89.
                 </p>
                 <Link to="/pricing" className={styles.inlineLink}>
                   See Pricing &amp; FAQ <span aria-hidden="true">→</span>
@@ -495,8 +494,8 @@ export function ContactPage() {
                 </span>
                 <h3 className={styles.quickTitle}>Hiring team workflow &amp; 360° scorecard</h3>
                 <p className={styles.quickText}>
-                  Open a free organisation workspace, post a JD (30–20,000 chars), invite up to 50 candidates a day,
-                  and inspect recordings with transcripts alongside 65/35 rankings.
+                  Open a free workspace, post your role, send up to 50 invites a day, and review 65/35 rankings with
+                  transcripts and recordings.
                 </p>
                 <Link to="/organizations" className={styles.inlineLink}>
                   Explore Organisations <span aria-hidden="true">→</span>
@@ -509,8 +508,8 @@ export function ContactPage() {
                 </span>
                 <h3 className={styles.quickTitle}>AI fairness &amp; data privacy</h3>
                 <p className={styles.quickText}>
-                  Interviews start only with consent, single-person camera checks avoid biometric facial recognition, and
-                  candidates switch marketplace or private visibility anytime.
+                  Interviews start only with consent, single-person camera checks avoid facial recognition, and you
+                  control profile visibility.
                 </p>
                 <p className={styles.quickLinksRow}>
                   <Link to="/why" className={styles.inlineLink}>

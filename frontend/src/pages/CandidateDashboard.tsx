@@ -263,7 +263,17 @@ export function DashboardPage() {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })
       .connection
     if (connection?.saveData || /(^|-)2g$|^3g$/.test(connection?.effectiveType ?? '')) return
-    void import('../lib/moonshineStt').then(({ moonshineStt }) => moonshineStt.preloadWhenIdle(2500))
+    let active = true
+    void import('../lib/geminiStt')
+      .then(({ chooseGeminiSttPath }) => chooseGeminiSttPath())
+      .then((path) => {
+        if (!active || path === 'gemini') return
+        void import('../lib/moonshineStt').then(({ moonshineStt }) => moonshineStt.preloadWhenIdle(2500))
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
   }, [interviewIsNext])
 
   const bandBarClass = (band: string) =>

@@ -914,6 +914,56 @@
   color: var(--ds-text-muted, var(--ds-text));
 }
 
+.liveAnswer {
+  margin-top: var(--space-3);
+  padding: var(--space-2-5, 0.625rem) var(--space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-md);
+  background: var(--ds-surface-subtle, #f6f6fb);
+}
+
+.liveAnswerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.liveAnswerLabel {
+  font-size: var(--fs-2xs, 0.75rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ds-text-muted);
+}
+
+.liveAnswerState {
+  font-size: var(--fs-2xs, 0.75rem);
+  font-weight: 600;
+  color: var(--ds-brand);
+}
+
+.ccBox p.liveAnswerText,
+.ccBox p.liveAnswerPlaceholder {
+  margin: 0;
+  max-height: 96px;
+  overflow-y: auto;
+  font-size: var(--fs-sm, 0.9375rem);
+  font-weight: 400;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ccBox p.liveAnswerText {
+  color: var(--ds-text);
+}
+
+.ccBox p.liveAnswerPlaceholder {
+  color: var(--ds-text-muted);
+  font-style: italic;
+}
+
 .youLabel {
   position: absolute;
   left: var(--space-4);

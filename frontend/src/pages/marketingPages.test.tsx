@@ -48,6 +48,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const homeCss = readFileSync(join(__dirname, 'HomePage.module.css'), 'utf8')
 const whyCss = readFileSync(join(__dirname, 'WhyPage.module.css'), 'utf8')
+const whyTsx = readFileSync(join(__dirname, 'WhyPage.tsx'), 'utf8')
 const recruiterCss = readFileSync(join(__dirname, 'RecruiterPage.module.css'), 'utf8')
 const recruiterTsx = readFileSync(join(__dirname, 'RecruiterPage.tsx'), 'utf8')
 const pricingCss = readFileSync(join(__dirname, 'PricingPage.module.css'), 'utf8')
@@ -133,23 +134,38 @@ describe('HomePage hero', () => {
     const out = html(createElement(HomePage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     const figures = main.match(/<figure[\s\S]*?<\/figure>/g) ?? []
-    expect(figures).toHaveLength(2)
-    for (const figure of figures) {
-      expect(figure).toContain('Illustrative sample')
-      expect(figure).not.toMatch(/<button|<a |tabindex="0"/)
-    }
+    expect(figures).toHaveLength(1)
+    expect(figures[0]).toContain('Illustrative sample')
+    expect(figures[0]).not.toMatch(/<button|<a |tabindex="0"/)
   })
 
-  it('orders roles that fit before career score in the hero showcase and bridges to /organizations', () => {
+  it('uses a centered single-column hero without Ava · Career preview or eyebrow and preserves CTAs, fairness points, 6 FAQs & tight rhythm tokens', () => {
     const out = html(createElement(HomePage))
+    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     const hero = out.slice(out.indexOf('id="hero-title"'), out.indexOf('id="how"'))
-    const heroFigure = hero.slice(hero.indexOf('<figure'), hero.indexOf('</figure>'))
+    expect(hero).not.toContain('Ava · Career preview')
+    expect(hero).not.toContain('AI career interviews')
+    expect(hero).not.toContain('<figure')
     expect(hero).toContain('Start free interview')
     expect(hero).toContain('Try a sample question')
+    expect(hero).toContain('href="#report"')
     expect(hero).toContain('href="/organizations"')
-    expect(heroFigure.indexOf('Roles that fit')).toBeGreaterThan(-1)
-    expect(heroFigure.indexOf('Roles that fit')).toBeLessThan(heroFigure.indexOf('Career Score'))
-    expect(homeCss).not.toMatch(/\.(callCard|callTile|heroStage)\b/)
+    expect(homeCss).not.toMatch(/\.(callCard|callTile|heroStage|heroFigure|heroShowcase)\b/)
+    expect(homeCss).toMatch(/\.heroInner\s*\{[^}]*margin-inline:\s*auto/)
+
+    const fairnessSection = main.slice(main.indexOf('id="fairness-title"'), main.indexOf('id="questions-title"'))
+    expect(fairnessSection).toContain('Résumé-grounded follow-ups')
+    expect(fairnessSection).toContain('Speak or type equality')
+    expect(fairnessSection).toContain('Single-person camera check')
+    expect(fairnessSection).toContain('Visibility on your terms')
+    expect(fairnessSection).toContain('people always decide')
+    expect(fairnessSection).toContain('never biometric facial recognition')
+
+    expect(QUESTIONS).toHaveLength(6)
+    expect(systemCss).toContain('--section-y: clamp(2rem, 3.2vw, 2.85rem);')
+    expect(systemCss).toContain('--section-y-compact: clamp(1.65rem, 2.5vw, 2.25rem);')
+    expect(systemCss).toContain('--hero-y: clamp(2rem, 3vw, 2.75rem);')
+    expect(systemCss).toContain('--grid-gap: clamp(1rem, 2.2vw, 2rem);')
   })
 
   it('shows the roles that fit before the career score in the sample report', () => {
@@ -193,7 +209,7 @@ describe('HomePage in-page links', () => {
 })
 
 describe('HomePage conversation preview dialog', () => {
-  const noop = () => {}
+  const noop = () => { }
   const dialog = () =>
     html(createElement(ConversationPreviewDialog, { onClose: noop, onSeeSample: noop }))
 
@@ -301,55 +317,81 @@ describe('HomePage keyboard and disclosure', () => {
 })
 
 describe('WhyPage (/why)', () => {
-  it('starts with a skip link to #top and keeps hero unclipped at full opacity', () => {
+  it('starts with a skip link to #top, keeps exact 4 bands, and renders hero unclipped with canonical tokens', () => {
     const out = html(createElement(WhyPage))
+    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     expect(out.indexOf('Skip to content')).toBeGreaterThan(-1)
     expect(out.indexOf('Skip to content')).toBeLessThan(out.indexOf('<header'))
     expect(out).toMatch(/<a [^>]*href="#top"[^>]*>Skip to content<\/a>/)
     expect(out).toMatch(/<main id="top" tabindex="-1"/)
+    expect(main.match(/<section/g)).toHaveLength(4)
+    expect(main).not.toContain('Governance &amp; trust')
     expect(out).not.toContain('data-reveal="hidden"')
+    expect(whyCss).toContain('.mkContainer')
+    expect(whyCss).toContain('--hero-y')
+    expect(whyCss).toContain('--section-y')
     expect(whyCss).not.toContain('--marketing-frame-h')
     expect(whyCss).not.toContain('--why-')
     expect(whyCss).not.toMatch(/#(?:0f172a|334155|475569|64748b|cbd5e1|f1f5f9|e2e8f0|f8fafc|1e1b4b|6366f1)\b/i)
   })
 
-  it('replaces orbital SVG with a non-interactive contrast <figure>', () => {
+  it('restores the classic orbital SVG (POSSIBILITY, OPPORTUNITY, ?) hidden from assistive tech and paused in reduced motion', () => {
     const out = html(createElement(WhyPage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
-    const figures = main.match(/<figure[\s\S]*?<\/figure>/g) ?? []
-    expect(figures).toHaveLength(1)
-    expect(figures[0]).toContain('Illustrative example')
-    expect(figures[0]).toContain('Static résumé bullet')
-    expect(figures[0]).toContain('Conversational evidence')
-    expect(figures[0]).not.toMatch(/<button|<a |tabindex="0"/)
-    expect(main).not.toContain('POSSIBILITY')
+    const svg = main.match(/<svg[\s\S]*?<\/svg>/)?.[0] ?? ''
+    expect(svg).toContain('viewBox="0 0 520 490"')
+    expect(svg).toContain('role="img"')
+    expect(svg).toContain('aria-hidden="true"')
+    expect(svg).toContain('POSSIBILITY')
+    expect(svg).toContain('OPPORTUNITY')
+    expect(svg).toContain('>?</text>')
+    expect(svg.match(/pathTravel/g)?.length).toBeGreaterThanOrEqual(2)
+    expect(svg.match(/pulse/g)?.length).toBe(4)
+    expect(whyCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.pathTravel[\s\S]*animation:\s*none !important/)
+    expect(whyCss).toMatch(/\.compareRow\.tableHead\s*\{\s*display:\s*none;/)
   })
 
-  it('renders accessible tablist/tab/tabpanel semantics across both interactive widgets', () => {
+  it('renders accessible tablist/tab/tabpanel semantics and 3-row matrix with grounded truths', () => {
     const out = html(createElement(WhyPage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     expect(main.match(/role="tablist"/g)).toHaveLength(2)
     expect(main.match(/role="tabpanel"/g)).toHaveLength(2)
     expect(main.match(/role="tab"/g)).toHaveLength(5)
     expect(main).toContain('id="why-aud-candidate"')
+    expect(main).toContain('id="why-aud-organization"')
     expect(main).toContain('aria-controls="compare-panel"')
     expect(main).toContain('aria-selected="true"')
     expect(main).toContain('aria-selected="false"')
     expect(main).toContain('id="why-step-0"')
+    expect(main).toContain('id="why-step-1"')
+    expect(main).toContain('id="why-step-2"')
     expect(main).toContain('aria-controls="demo-panel"')
+
+    const comparePanel = main.slice(main.indexOf('id="compare-panel"'), main.indexOf('id="product"'))
+    expect(comparePanel).toContain('Where it starts')
+    expect(comparePanel).toContain('What you get')
+    expect(comparePanel).toContain('What comes next')
+    expect(comparePanel.match(/The usual journey/g)).toHaveLength(4)
+    expect(comparePanel).toContain('15-min')
+    expect(comparePanel).toContain('20-min')
+    expect(comparePanel).toContain('360° Report')
+    expect(comparePanel).toContain('no facial recognition')
+    expect(comparePanel).toContain('never auto-rejects')
   })
 
-  it('uses canonical routes (/signup, /organizations, /privacy, /pricing, /career-view) and avoids /for-recruiters', () => {
+  it('uses canonical routes (/signup, /organizations, /pricing, /organizations/signup, /contact?demo=1, /career-view, /privacy) and avoids /for-recruiters', () => {
     const out = html(createElement(WhyPage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     expect(main).toContain('href="/signup"')
     expect(main).toContain('href="/organizations"')
-    expect(main).toContain('href="/privacy"')
     expect(main).toContain('href="/pricing"')
-    expect(main).toContain('href="/career-view"')
+    expect(main).toContain('href="#difference"')
     expect(main).not.toContain('/for-recruiters')
-    expect(main).toContain('730-day audit')
-    expect(main).toContain('No biometric facial recognition')
+    expect(main).toContain('The next opportunity deserves')
+    expect(whyTsx).toContain('/organizations/signup')
+    expect(whyTsx).toContain('/contact?demo=1')
+    expect(whyTsx).toContain('/career-view')
+    expect(whyTsx).toContain('/privacy')
   })
 })
 
@@ -368,12 +410,16 @@ describe('RecruiterPage (/organizations)', () => {
     expect(recruiterCss).not.toMatch(/#(?:0f172a|334155|475569|64748b|cbd5e1|f1f5f9|e2e8f0|f8fafc|1e1b4b|6366f1|10b981|f59e0b|3b82f6)\b/i)
   })
 
-  it('renders an accessible HeroFilm region with 44px pause control and non-interactive Composite/Proctor <figure>', () => {
+  it('renders an accessible HeroFilm region without duplicate filmStrip chips, 44px pause control, and non-interactive Composite/Proctor <figure>', () => {
     const out = html(createElement(RecruiterPage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     expect(main).toContain('role="region"')
-    expect(main).toContain('65% Interview · 35% ATS')
+    expect(main).toContain('Illustrative')
+    expect(main).not.toContain('filmStrip')
+    expect(main).not.toContain('65% Interview · 35% ATS')
     expect(main).toContain('Pause motion')
+    expect(main).not.toMatch(/30–20,000 chars|24h\/2h reminders|S3 recordings|730-day audit|Ananya or Arjun/)
+    expect(recruiterCss).not.toMatch(/\.filmStrip\b|\.filmChip\b/)
     const figures = main.match(/<figure[\s\S]*?<\/figure>/g) ?? []
     expect(figures).toHaveLength(1)
     expect(figures[0]).toContain('65% Interview score')
@@ -437,19 +483,28 @@ describe('PricingPage (/pricing)', () => {
     expect(main).toContain('href="/organizations/signup"')
     expect(main).toContain('Talk to our team')
     expect(main).toContain('href="/contact?demo=1"')
+    const orgWorkspace = main.slice(main.indexOf('id="pricing-workspace"'), main.indexOf('id="matrix-title"'))
+    expect(orgWorkspace.match(/<li/g)).toHaveLength(8)
   })
 
-  it('shows truthful 12-col comparison matrix, 6 operational limits, split support links, and signed-out retake clarity', () => {
+  it('shows truthful 12-col comparison matrix (6 rows), 6 operational limits, 5 FAQs, split support links, and signed-out retake clarity', () => {
     const out = html(createElement(PricingPage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
+    const candWorkspace = main.slice(main.indexOf('id="pricing-workspace"'), main.indexOf('id="matrix-title"'))
+    expect(candWorkspace.match(/<li/g)).toHaveLength(8)
     expect(main).toContain('Sign in to buy retake (₹89)')
     expect(main).toContain('href="/login"')
     expect(main).toContain('Start ₹0 free')
     expect(main).toContain('href="/signup"')
-    expect(main).toContain('Employer-only VideoProctorTimeline')
-    expect(main).toContain('Single-person camera check (no biometric facial ID)')
+    expect(main).toContain('Employer-only proctor timeline')
+    expect(main).toContain('Single-person camera check (no facial recognition)')
+    expect(main).not.toMatch(/HMAC-verified|30–20,000 chars|S3 recordings|VideoProctorTimeline|Ananya &amp; Arjun|Ananya & Arjun/)
+    const matrixBody = main.slice(main.indexOf('<tbody>'), main.indexOf('</tbody>'))
+    expect(matrixBody.match(/<tr/g)).toHaveLength(6)
     const limitsSection = main.slice(main.indexOf('id="limits-title"'), main.indexOf('id="faq-title"'))
     expect(limitsSection.match(/<li/g)).toHaveLength(6)
+    const faqSection = main.slice(main.indexOf('id="faq-title"'), main.indexOf('id="pricing-closing-title"'))
+    expect(faqSection.match(/aria-expanded=/g)).toHaveLength(5)
     expect(main).toContain('href="/contact?demo=1"')
     expect(main).toContain('href="/contact"')
     expect(main).toContain('support@hirerighttt.com')
@@ -471,13 +526,14 @@ describe('ContactPage (/contact)', () => {
     expect(main).toContain('Email address')
     expect(main).toContain('placeholder="you@example.com"')
     expect(main).not.toMatch(/within 2 hours|pilot 20 candidate/i)
+    expect(main).not.toMatch(/30–20,000 chars|VideoProctorTimeline|HMAC-verified/)
     expect(contactCss).toMatch(/min-height:\s*160px/)
     expect(contactCss).not.toContain('--marketing-frame-h')
     expect(contactCss).not.toMatch(/infinite/)
     expect(contactCss).not.toMatch(/#(?:0f172a|334155|475569|64748b|cbd5e1|f1f5f9|e2e8f0|f8fafc|1e1b4b|6366f1|4f46e5|3b82f6)\b/i)
   })
 
-  it('syncs ?demo=1 query param with demo mode labels, preset message, and walkthrough agenda', () => {
+  it('syncs ?demo=1 query param with demo mode labels, preset message, and concise walkthrough agenda', () => {
     const out = html(createElement(ContactPage), ['/contact?demo=1'])
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     expect(main).toMatch(/id="contact-tab-demo"[^>]*aria-selected="true"/)
@@ -486,6 +542,10 @@ describe('ContactPage (/contact)', () => {
     expect(main).toContain('placeholder="name@company.com"')
     expect(main).toContain(DEMO_DEFAULT_MESSAGE)
     expect(main).toContain('What we cover in a walkthrough')
+    expect(main).toContain('Posting a role &amp; sharing apply links')
+    expect(main).toContain('20-min role interviews (always ₹0 for applicants)')
+    expect(main).toContain('Reviewing rankings, transcripts &amp; proctor markers')
+    expect(main).not.toMatch(/30–20,000 chars|VideoProctorTimeline|HMAC-verified/)
     expect(main).toContain('href="/organizations/signup"')
   })
 

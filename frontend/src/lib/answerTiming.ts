@@ -205,8 +205,8 @@ export const SPEECH_SETTLE_MS = 1_200
 export const STUCK_STT_GRACE_MS = 4_000
 /** After 3:00, a candidate who is still talking gets this long to finish the sentence. */
 export const TIME_UP_SPEAKING_GRACE_MS = 10_000
-/** How long submit / voice-complete / said-next / time-up waits for an in-flight Moonshine transcription. */
-export const TRANSCRIPT_JOIN_MS = 12_000
+/** How long submit / voice-complete / said-next / time-up waits for an in-flight transcription. */
+export const TRANSCRIPT_JOIN_MS = 18_000
 /** A capture that never ends (VAD never fires speech-end) is abandoned so the candidate can type or the clock can move on. */
 export const CAPTURE_STUCK_MS = 20_000
 /** Text shorter than this is a false start ("um", "okay"), not yet an answer. */
@@ -227,6 +227,11 @@ export const ADVANCE_REASONS: readonly AdvanceReason[] = [
   'no-answer',
   'end',
 ]
+
+/** Ensure the candidate gets at least `SPEECH_SETTLE_MS` after a transcript renders before auto-advancing. */
+export function effectiveLastSpeechAt(captureEndedAt: number, transcriptArrivedAt = Date.now()): number {
+  return Math.max(captureEndedAt, Math.max(0, transcriptArrivedAt - SPEECH_SETTLE_MS))
+}
 
 /**
  * Saves the answer before the question moves on: up to `attempts` tries, each with a `timeoutMs` limit. Resolves

@@ -45,6 +45,8 @@ NATIVE_API_EXACT = frozenset(
         "/api/plans",
         "/api/interview/tts",
         "/api/interview/tts/status",
+        "/api/interview/stt",
+        "/api/interview/stt/status",
     }
 )
 

@@ -31,7 +31,7 @@ async function loadPdfJs() {
 }
 
 const CLIENT_GEMINI_MODEL =
-  import.meta.env.VITE_PRIMARY_MODEL || 'gemini-3.1-flash-lite'
+  import.meta.env.VITE_PRIMARY_MODEL || 'gemini-3.5-flash-lite'
 
 export type ResumeExtract = Partial<
   Pick<

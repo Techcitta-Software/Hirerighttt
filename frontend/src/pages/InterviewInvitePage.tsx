@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { brandedInviteTitle } from '../lib/brandText'
+import { chooseGeminiSttPath } from '../lib/geminiStt'
 import { moonshineStt } from '../lib/moonshineStt'
 import { PageLoader } from '../components/SignalLoader'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -77,9 +78,16 @@ export function InterviewInvitePage() {
   const wrongAccount = Boolean(signedInEmail) && Boolean(invitedEmail) && !isInvitee
   const needsSignIn = Boolean(invite) && !signedInEmail
 
-  // The invited candidate is about to start the interview: warm the speech-to-text model.
+  // The invited candidate is about to start the interview: probe Gemini STT first and only preload local WASM if needed.
   useEffect(() => {
-    if (isInvitee) moonshineStt.preloadWhenIdle(1500)
+    if (!isInvitee) return
+    let active = true
+    void chooseGeminiSttPath().then((path) => {
+      if (active && path !== 'gemini') moonshineStt.preloadWhenIdle(1500)
+    })
+    return () => {
+      active = false
+    }
   }, [isInvitee])
 
   // Remember the link so sign-in / sign-up brings the candidate straight back here.

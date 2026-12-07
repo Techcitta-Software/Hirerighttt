@@ -35,6 +35,7 @@ def _report_limit() -> int:
 
 
 RESUME_BODY_LIMIT = 4_000_000  # 2 MB file as base64 (~2.7 MB) + extracted text + parsed fields
+STT_BODY_LIMIT = 8_000_000  # Up to ~7.5 MB audio clip for Gemini STT
 
 
 def body_limit_for(path: str) -> int:
@@ -42,6 +43,8 @@ def body_limit_for(path: str) -> int:
         return _recording_limit()
     if path == "/api/interview/artifacts/report":
         return _report_limit()
+    if path == "/api/interview/stt":
+        return max(config.max_body_bytes, STT_BODY_LIMIT)
     if path in ("/api/resume/upload", "/api/resume/replace", "/api/resume/parse"):
         return max(config.max_body_bytes, RESUME_BODY_LIMIT)
     return config.max_body_bytes

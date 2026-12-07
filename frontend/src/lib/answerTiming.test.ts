@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { lastVoicedAt, VAD_REDEMPTION_MS } from './answerTiming'
 import {
   ENDING_COUNTDOWN_MS,
+  SPEECH_SETTLE_MS,
   UNFINISHED_SILENCE_MS,
   answerTickWakeAt,
   looksUnfinished,
   answerClockRunning,
   answerDoneCommand,
   decideAnswerTick,
+  effectiveLastSpeechAt,
   isClosingQuestionAt,
   isEndInterviewRequest,
   silenceAdvanceMs,
@@ -172,5 +174,12 @@ describe('ending the whole interview', () => {
   it('does not end the interview because an answer contains "that\'s all" or "I\'m done"', () => {
     expect(isEndInterviewRequest("I wrote the migration and that's all I handled there, the rest was the team")).toBe(false)
     expect(isEndInterviewRequest("Once I'm done with testing I deploy through the pipeline to staging")).toBe(false)
+  })
+})
+
+describe('effectiveLastSpeechAt post-transcript settle grace', () => {
+  it('preserves fast captureEndedAt when STT returns quickly, and clamps slow STT responses so candidates still get SPEECH_SETTLE_MS', () => {
+    expect(effectiveLastSpeechAt(10_000, 10_800)).toBe(10_000)
+    expect(effectiveLastSpeechAt(10_000, 14_000)).toBe(14_000 - SPEECH_SETTLE_MS)
   })
 })

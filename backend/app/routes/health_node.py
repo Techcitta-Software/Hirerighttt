@@ -19,6 +19,12 @@ def _llm_configured() -> bool:
     return gemini_configured()
 
 
+def _stt_configured() -> bool:
+    from app.services.stt import stt_enabled
+
+    return stt_enabled()
+
+
 def _failover_summary() -> dict:
     from app.services.gemini_client import status_snapshot
 
@@ -126,6 +132,7 @@ async def _health_full() -> dict:
             "faceIntegrityClient": True,
             "openrouterActive": bool(os.environ.get("OPENROUTER_API_KEY")),
             "groqWhisper": False,
+            "geminiStt": _stt_configured(),
             "sileroVadClient": True,
             "moonshineSttClient": True,
             "deepFilterNet3Client": True,

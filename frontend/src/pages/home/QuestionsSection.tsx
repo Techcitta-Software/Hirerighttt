@@ -16,11 +16,11 @@ export function QuestionsSection() {
             Fair, private, and up to you.
           </h2>
           <p className={styles.faqLead}>
-            The things candidates ask before their first interview. Read our{' '}
+            Key answers before you start. See our{' '}
             <Link to="/privacy" className={styles.inlineLink}>
               Privacy Policy
             </Link>{' '}
-            or check{' '}
+            or{' '}
             <Link to="/pricing" className={styles.inlineLink}>
               Pricing
             </Link>

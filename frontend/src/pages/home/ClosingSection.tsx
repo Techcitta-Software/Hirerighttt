@@ -27,8 +27,7 @@ export function ClosingSection({ onStart }: Props) {
           Fifteen minutes. <em className={styles.closingAccent}>A clearer next step.</em>
         </h2>
         <p className={styles.closingText}>
-          No long forms. Upload your résumé up to 2 MB or start straight away — speak or type, and get your 360° Career
-          Report.
+          Upload a résumé up to 2 MB or start right away — speak or type for your 360° Career Report.
         </p>
 
         <div className={styles.closingActions}>

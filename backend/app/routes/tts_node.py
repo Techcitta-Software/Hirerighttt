@@ -4,10 +4,12 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 import asyncio
+import base64
+import binascii
 
 from app.server import runtime
 from app.services import interviewer_persona as persona_mod
-from app.services import tts
+from app.services import stt, tts
 
 router = APIRouter()
 
@@ -89,3 +91,82 @@ async def speak(request: Request):
                 tts.remember_speech(voice, text, b"".join(kept))
 
     return StreamingResponse(audio(), media_type="application/octet-stream", headers=headers)
+
+
+@router.get("/interview/stt/status")
+async def stt_status(request: Request) -> dict:
+    await runtime.require_auth_email(request)
+    return {"enabled": stt.stt_enabled(), "provider": "gemini"}
+
+
+@router.post("/interview/stt")
+async def transcribe_speech(request: Request):
+    """Transcribe a candidate's spoken answer segment using Gemini multimodal audio in the same environment as TTS."""
+    email = await runtime.require_auth_email(request)
+    if not runtime.rate_limit(f"stt:{email}", 120, 60_000):
+        return JSONResponse(status_code=429, content={"error": "Too many transcription requests. Try again shortly."})
+    if not stt.stt_enabled():
+        return JSONResponse(status_code=503, content={"error": "Gemini voice transcription is not available."})
+
+    content_type = (request.headers.get("content-type") or "").lower()
+    role = ""
+    question = ""
+    skills: object = None
+    mime_type = "audio/wav"
+    audio_bytes = b""
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("audio") or form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            raise HTTPException(status_code=400, detail="Send an audio file in the 'audio' field.")
+        audio_bytes = await upload.read()
+        mime_type = str(form.get("mimeType") or getattr(upload, "content_type", None) or "audio/wav")
+        role = str(form.get("role") or "")
+        question = str(form.get("question") or "")
+        skills = form.get("skills")
+    else:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Send multipart audio or JSON with audioBase64.")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Send a JSON object with audioBase64.")
+        raw_b64 = str(body.get("audioBase64") or body.get("audio") or "").strip()
+        if not raw_b64:
+            raise HTTPException(status_code=400, detail="audioBase64 is required.")
+        if raw_b64.startswith("data:") and "," in raw_b64:
+            header, raw_b64 = raw_b64.split(",", 1)
+            if ";" in header and ":" in header:
+                mime_type = header.split(":", 1)[1].split(";", 1)[0]
+        try:
+            audio_bytes = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid base64 audio payload.")
+        mime_type = str(body.get("mimeType") or mime_type or "audio/wav")
+        role = str(body.get("role") or "")
+        question = str(body.get("question") or "")
+        skills = body.get("skills")
+
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Audio clip is empty.")
+
+    try:
+        result = await stt.transcribe_audio(
+            audio_bytes,
+            mime_type,
+            role=role,
+            question=question,
+            skills=skills,
+        )
+    except ValueError as err:
+        return JSONResponse(status_code=400, content={"error": str(err)})
+    except stt.SttUnavailable:
+        return JSONResponse(status_code=503, content={"error": "Gemini voice transcription is not available."})
+
+    return {
+        "text": result.text,
+        "provider": "gemini",
+        "model": result.model,
+        "latencyMs": result.latency_ms,
+    }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   isLobbyLocalSttReady,
+  isLobbySttReady,
   lobbyEnterButtonLabel,
   lobbyLocalSttBlockedReason,
   waitForLobbyLocalStt,
@@ -17,6 +18,15 @@ describe('interviewLobbySttGate', () => {
     ).toBe(false)
     expect(
       isLobbyLocalSttReady({ moonshineStatus: 'ready', vadReady: false }),
+    ).toBe(false)
+  })
+
+  it('isLobbySttReady allows Gemini server STT + Silero VAD without waiting on Moonshine WASM', () => {
+    expect(
+      isLobbySttReady({ moonshineStatus: 'idle', vadReady: true, geminiSttReady: true }),
+    ).toBe(true)
+    expect(
+      isLobbySttReady({ moonshineStatus: 'idle', vadReady: false, geminiSttReady: true }),
     ).toBe(false)
   })
 

@@ -535,7 +535,7 @@ async function callClientLlm(system: string, user: string, temperature: number):
         'https://generativelanguage.googleapis.com/v1beta/openai'
   ).replace(/\/$/, '')
 
-  const model = import.meta.env.VITE_PRIMARY_MODEL || 'gemini-3.1-flash-lite'
+  const model = import.meta.env.VITE_PRIMARY_MODEL || 'gemini-3.5-flash-lite'
 
   try {
     const res = await fetch(`${base}/chat/completions`, {

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import type { ProfileFormData } from '../data/wizard'
 import { beginImmediateInterview } from '../lib/interviewTestMode'
 import { getInterviewResult, getProfile } from '../lib/store'
+import { chooseGeminiSttPath } from '../lib/geminiStt'
 import { moonshineStt } from '../lib/moonshineStt'
 import { interviewDurationMinutes } from '../lib/interviewDuration'
 import { resolveInterviewJobContext } from '../lib/pendingJobApply'
@@ -63,9 +64,15 @@ export function AiInterviewStep({ data, onChange }: AiInterviewStepProps) {
   const [selectedDate, setSelectedDate] = useState(initial.date)
   const [selectedSlot, setSelectedSlot] = useState<string | null>(initial.slot)
   const [month, setMonth] = useState(new Date(initial.date.getFullYear(), initial.date.getMonth(), 1))
-  // The candidate can start the interview from this step: warm the speech-to-text model now.
+  // The candidate can start the interview from this step: check Gemini STT and only preload local WASM if unavailable.
   useEffect(() => {
-    moonshineStt.preloadWhenIdle(1500)
+    let active = true
+    void chooseGeminiSttPath().then((path) => {
+      if (active && path !== 'gemini') moonshineStt.preloadWhenIdle(1500)
+    })
+    return () => {
+      active = false
+    }
   }, [])
   useEffect(() => {
     let cancelled = false

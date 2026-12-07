@@ -3,10 +3,16 @@ import type { MoonshineStatus } from './moonshineStt'
 export type LobbySttSnapshot = {
   moonshineStatus: MoonshineStatus
   vadReady: boolean
+  geminiSttReady?: boolean
 }
 
 export function isLobbyLocalSttReady(snapshot: LobbySttSnapshot): boolean {
   return snapshot.moonshineStatus === 'ready' && snapshot.vadReady
+}
+
+/** Ready when VAD is armed and either Gemini server STT or local Moonshine WASM is ready. */
+export function isLobbySttReady(snapshot: LobbySttSnapshot): boolean {
+  return snapshot.vadReady && (Boolean(snapshot.geminiSttReady) || snapshot.moonshineStatus === 'ready')
 }
 
 export function lobbyLocalSttBlockedReason(snapshot: LobbySttSnapshot): string | null {

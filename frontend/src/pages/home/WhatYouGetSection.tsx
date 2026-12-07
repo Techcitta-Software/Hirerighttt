@@ -20,8 +20,7 @@ export function WhatYouGetSection() {
             A clear report, not a pass or fail.
           </h2>
           <p className={styles.sectionLead}>
-            Every interview ends with a 360° Career Report you can come back to — a starting point for your next move,
-            not a final verdict.
+            Every interview ends with a 360° Career Report you can revisit anytime — a guide for your next step.
           </p>
           <ul className={styles.checkList}>
             {REPORT_INCLUDES.map((item) => (

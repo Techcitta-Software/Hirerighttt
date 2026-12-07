@@ -16,6 +16,7 @@ class FakeResponse:
         self.is_success = 200 <= status < 300
         self._body = body if body is not None else ({"candidates": [{"content": {"parts": [{"text": text or "hello"}]}}]} if self.is_success else {})
         self.headers = headers or {}
+        self.text = json.dumps(self._body)
 
     def json(self):
         return self._body
@@ -55,8 +56,10 @@ def clean(monkeypatch):
     monkeypatch.setenv("PRIMARY_MODEL", "model-a")
     monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "model-b")
     g.reset_health()
+    g._no_thinking_config.clear()
     yield
     g.reset_health()
+    g._no_thinking_config.clear()
 
 
 def run(client, **kw):
@@ -197,8 +200,28 @@ def test_model_chain_order_and_safe_defaults(monkeypatch):
     assert "gemini-flash-lite-latest" in g.model_chain()  # built-in alias that cannot be retired
     monkeypatch.delenv("PRIMARY_MODEL")
     monkeypatch.delenv("GEMINI_FALLBACK_MODELS")
-    assert g.model_chain()[0] == "gemini-3.1-flash-lite"
+    assert g.model_chain()[0] == "gemini-3.5-flash-lite"
+    assert g.model_chain()[1] == "gemini-flash-lite-latest"
     assert g.model_chain("custom-x")[0] == "custom-x"
+
+
+def test_latest_alias_skips_thinking_config_and_invalid_argument_retries_cleanly(monkeypatch):
+    assert g._thinking_config("gemini-flash-lite-latest", "minimal") is None
+    assert g._thinking_config("gemini-3.5-flash-lite", "minimal") == {"thinkingLevel": "minimal"}
+
+    seen = []
+
+    class ReqSpy:
+        async def post(self, url, headers=None, json=None):
+            seen.append(json)
+            if "thinkingConfig" in (json or {}).get("generationConfig", {}):
+                return FakeResponse(400, {"error": {"message": "Request contains an invalid argument.", "status": "INVALID_ARGUMENT"}})
+            return FakeResponse(200, text="ok")
+
+    res = run(ReqSpy(), thinking="minimal")
+    assert res and res.text == "ok"
+    assert len(seen) == 2
+    assert "thinkingConfig" not in seen[1]["generationConfig"]
 
 
 def test_status_never_exposes_keys():

@@ -1,7 +1,7 @@
 import { readStoredInterviewInvite } from './interviewInviteGate'
 /**
  * HireRight Interview Agent Client
- * Client-side Gemini helpers (default gemini-3.1-flash-lite; server is source of truth for interviews).
+ * Client-side Gemini helpers (default gemini-3.5-flash-lite; server is source of truth for interviews).
  * Generates interactive, resume-tailored questions and rubric scoring.
  */
 import type { Question } from './interviewEngine'
@@ -50,7 +50,7 @@ const GEMINI_BASE_URL = (
       'https://generativelanguage.googleapis.com/v1beta/openai'
 ).replace(/\/$/, '')
 const GEMINI_FLASH_LITE =
-  import.meta.env.VITE_PRIMARY_MODEL || 'gemini-3.1-flash-lite'
+  import.meta.env.VITE_PRIMARY_MODEL || 'gemini-3.5-flash-lite'
 const GEMINI_MODEL = GEMINI_FLASH_LITE
 
 /** Error name thrown when /api/interview/start answers 402: the candidate must pay for a retake first. */
@@ -534,7 +534,7 @@ export async function processInterviewTurn(options: {
 }
 
 /**
- * Score interview responses via HireRight API (server uses gemini-3.1-flash-lite).
+ * Score interview responses via HireRight API (server uses gemini-3.5-flash-lite).
  */
 async function scoreWithGeminiDirect(options: {
   role: string

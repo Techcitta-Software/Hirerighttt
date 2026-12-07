@@ -19,7 +19,7 @@ export function FairnessSection() {
             </h2>
           </div>
           <p className={styles.sectionAside}>
-            Structured around real signals instead of keyword filtering.{' '}
+            Built around real conversation, not keyword filters.{' '}
             <Link to="/why" className={styles.inlineLink}>
               Why HireRighttt <span aria-hidden="true">→</span>
             </Link>

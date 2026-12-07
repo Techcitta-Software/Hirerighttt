@@ -1,6 +1,5 @@
 import { useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { HrIcon, type HrIconName } from '../components/HrIcon'
 import { MarketingFooter } from '../components/MarketingFooter'
 import { MarketingNavBar } from '../components/MarketingNavBar'
 import { useMarketingReveal } from '../lib/useMarketingReveal'
@@ -13,35 +12,31 @@ const AUDIENCES: readonly { id: Audience; label: string }[] = [
   { id: 'organization', label: "I'm hiring" },
 ]
 
-const DIMENSIONS = ['Where it starts', 'Signal captured', 'Flexibility & fairness', 'Who holds control'] as const
+const DIMENSIONS = ['Where it starts', 'What you get', 'What comes next'] as const
 
 const COMPARE: Record<Audience, { usual: readonly string[]; ours: readonly string[] }> = {
   candidate: {
     usual: [
-      'Write a résumé and search listings before knowing which roles fit your work.',
-      'Job titles and keyword filters that leave out how you actually solved real problems.',
-      'Rigid phone screens or one-way prompts with no option to switch format.',
-      'Applications disappear into black-box queues with little clarity on what to improve.',
+      'Write a résumé and search listings before knowing which roles fit.',
+      'Openings to apply to, with little clarity about what to improve.',
+      'Applications disappear into queues without clear feedback.',
     ],
     ours: [
-      'Upload your résumé (PDF, DOCX, or TXT up to 2 MB) or begin straight away — ₹0 first career interview and ₹0 for employer-invited interviews.',
-      'Résumé-grounded follow-ups with Ava turn projects into structured evidence across strengths, skills, and role fit.',
-      'Speak naturally or switch to the keyboard anytime, with a lightweight single-person camera check (no biometric facial ID).',
-      'Get an instant 360° Career Report and choose whether your profile appears in the talent marketplace or stays private.',
+      'Start with a 15-min career interview (₹0) or 20-min invited job interview (₹0) — speak or type with Ava.',
+      'An instant 360° Report of strengths, gaps, and matching roles, with a single-person camera check (no facial recognition).',
+      'Choose marketplace visibility or stay private — AI assists human reviewers and never auto-rejects.',
     ],
   },
   organization: {
     usual: [
-      'Screen large piles of CVs manually and repeat basic background questions on early calls.',
-      'Polished bullet formatting on paper, with little visibility into how a candidate thinks.',
-      'Ad-hoc screening notes that vary between interviewers and schedules.',
-      'Automated keyword rejection tools or scattered tracking spreadsheets.',
+      'Screen CVs manually and repeat basic questions on early calls.',
+      'See polished bullet points, with little view of how someone thinks.',
+      'Scattered screening notes or rigid keyword filters.',
     ],
     ours: [
-      'Create a free workspace, post a job description (30–20,000 chars), share your /apply link, and invite up to 50 candidates a day.',
-      'Applicants take a 20-minute JD-first interview (80% JD depth, 20% career alignment) producing transcripts, recordings, and advisory signals.',
-      'Consistent structure across applicants — always ₹0 for invited candidates — with 65% interview / 35% ATS composite views and employer-only proctor timelines.',
-      'Human reviewers always decide. AI never auto-rejects — shortlist with undo, run Boolean search, or export CSV and up to 25 résumés in a ZIP.',
+      'Invite candidates to a 20-min JD-first interview (always ₹0 for applicants) where they can speak or type with Ava.',
+      'Review structured insights, transcripts, and single-person camera context (no facial recognition) beside their résumé.',
+      'Ask sharper follow-up questions and shortlist with confidence — AI assists humans and never auto-rejects.',
     ],
   },
 }
@@ -52,7 +47,6 @@ type Demo = {
   title: string
   desc: string
   quote?: string
-  note?: string
   chips?: readonly string[]
   linkTo?: string
   linkLabel?: string
@@ -60,50 +54,33 @@ type Demo = {
 
 const DEMOS: readonly Demo[] = [
   {
-    tab: '01 Listening behind the CV',
+    tab: 'The conversation',
     label: '01 / First, a conversation',
-    title: 'Tell us the parts a CV leaves out.',
-    desc: 'No memorised scripts. Ava — guided by one of two consistent session voices and portraits, Ananya or Arjun — adapts follow-up questions to your work by voice or keyboard.',
-    quote: 'What kind of work makes you feel most proud of how you solved it?',
-    note: '15-minute career interview (or 20-minute JD-first interview when invited by a hiring team).',
+    title: 'Tell us the bits a CV leaves out.',
+    desc: 'No perfect answers. Speak naturally or type by keyboard — no résumé required to begin.',
+    quote: 'What kind of work makes you feel most like yourself?',
   },
   {
-    tab: '02 Balanced 360° insights',
-    label: '02 / Balanced 360° insights',
-    title: 'See a clearer picture of your fit.',
-    desc: 'Turn your answers into structured insights highlighting roles that fit, core strengths, growth areas, and coaching notes you can revisit anytime.',
-    chips: ['Roles that fit', 'Core strengths', 'Growth areas', 'Coach notes'],
+    tab: 'Your 360° view',
+    label: '02 / An initial 360° view',
+    title: 'See a little more of the picture.',
+    desc: 'Explore strengths, possible paths, things to learn, and interview readiness in your 360° Report.',
+    chips: ['Strengths', 'Career direction', 'Skill gaps', 'Next steps'],
     linkTo: '/career-view',
     linkLabel: 'Explore sample 360° Report',
   },
   {
-    tab: '03 Human-guided next steps',
-    label: '03 / Human-guided next steps',
-    title: 'Take one practical step forward.',
-    desc: 'Use your report to focus what to work on next, keep your profile private or discoverable, and step into interviews with real context.',
-    chips: ['Revisit 360° Report', 'Marketplace or private', 'Human-led decisions'],
-    note: 'AI provides structured advisory signals only — candidates control visibility, and human teams make every hiring choice.',
+    tab: 'What comes next',
+    label: '03 / Your next move',
+    title: 'Take one useful step.',
+    desc: 'Practise an interview, build a skill, or stay private vs. discoverable — AI assists humans and never auto-rejects.',
+    chips: ['Learn', 'Practise', 'Explore jobs'],
+    linkTo: '/privacy',
+    linkLabel: 'Read our privacy pledge',
   },
 ]
 
-const GOVERNANCE_ITEMS: readonly { icon: HrIconName; title: string; text: string }[] = [
-  {
-    icon: 'shield-check',
-    title: 'Advisory AI, human decisions',
-    text: 'HireRighttt never auto-rejects applicants. AI organises transcripts and structured summaries so people can make fairer, better-informed hiring decisions.',
-  },
-  {
-    icon: 'eye',
-    title: 'Single-person camera check',
-    text: 'Presence checks verify one person is in view and facing the screen during interviews. No biometric facial recognition is used to identify who you are.',
-  },
-  {
-    icon: 'lock',
-    title: 'Essential cookies & 730-day audit logs',
-    text: 'Sessions begin only after consent, candidates choose marketplace or private visibility anytime, and employer actions carry 730-day audit log retention.',
-  },
-]
-
+/** Arrow / Home / End navigation across a WAI-ARIA tablist. */
 function handleTabKeyDown(
   e: KeyboardEvent<HTMLButtonElement>,
   index: number,
@@ -146,7 +123,6 @@ export function WhyPage() {
 
   const compareReveal = useMarketingReveal<HTMLDivElement>()
   const methodReveal = useMarketingReveal<HTMLDivElement>()
-  const governanceReveal = useMarketingReveal<HTMLUListElement>()
 
   const rows = COMPARE[audience]
   const demo = DEMOS[step]
@@ -159,17 +135,17 @@ export function WhyPage() {
       <MarketingNavBar />
 
       <main id="top" tabIndex={-1} className={styles.main}>
-        {/* ── Band 1: Unclipped Evidence Hero (6:6 Split on --ds-surface-wash) ── */}
+        {/* ── Band 1: Classic Hero + Restored Orbital ? SVG ── */}
         <section className={styles.hero} aria-labelledby="why-hero-title">
           <div className={`${styles.mkContainer} ${styles.heroGrid}`}>
             <div className={styles.heroCopy}>
-              <p className={styles.eyebrow}>Why HireRighttt</p>
+              <p className={styles.eyebrow}>Why we exist</p>
               <h1 id="why-hero-title" className={styles.heroTitle}>
                 Good people are <em className={styles.serif}>easy to miss.</em>
               </h1>
               <p className={styles.heroLead}>
-                Someone can be brilliant at the work without writing a standout résumé. A hiring team can have more
-                applications than hours. Somewhere between the two, real capability gets overlooked.
+                Someone can be brilliant at the work without a standout résumé, while hiring teams have more
+                applicants than hours. In between, real capability gets missed.
               </p>
 
               <div className={styles.heroActions}>
@@ -179,9 +155,16 @@ export function WhyPage() {
                     →
                   </span>
                 </Link>
-                <button type="button" className={styles.btnSecondary} onClick={scrollToCompare}>
+                <a
+                  href="#difference"
+                  className={styles.btnSecondary}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    scrollToCompare()
+                  }}
+                >
                   Compare the journey <span aria-hidden="true">↓</span>
-                </button>
+                </a>
               </div>
 
               <p className={styles.heroBridge}>
@@ -191,40 +174,38 @@ export function WhyPage() {
               </p>
             </div>
 
-            <figure className={styles.heroFigure} aria-labelledby="why-contrast-caption">
-              <div className={styles.contrastStack}>
-                <div className={styles.cvBulletCard}>
-                  <span className={styles.contrastLabel}>Static résumé bullet</span>
-                  <p className={styles.cvQuote}>&ldquo;Worked on reporting dashboards and internal tools.&rdquo;</p>
-                </div>
-
-                <div className={styles.contrastConnector}>
-                  <span className={styles.contrastLine} aria-hidden="true" />
-                  <span className={styles.contrastBadge}>Ava asks &ldquo;How?&rdquo;</span>
-                  <span className={styles.contrastLine} aria-hidden="true" />
-                </div>
-
-                <div className={styles.evidenceCard}>
-                  <span className={styles.evidenceLabel}>Conversational evidence</span>
-                  <p className={styles.evidenceQuote}>
-                    &ldquo;I met both teams separately, aligned on one KPI definition, and built dual views.&rdquo;
-                  </p>
-                  <div className={styles.evidenceChips}>
-                    <span className={styles.evidenceChip}>Problem solving</span>
-                    <span className={styles.evidenceChip}>Ownership</span>
-                    <span className={`${styles.evidenceChip} ${styles.evidenceChipMuted}`}>Advisory only</span>
-                  </div>
-                </div>
-              </div>
-
-              <figcaption id="why-contrast-caption" className={styles.caption}>
-                Illustrative example — HireRighttt assists human reviewers.
-              </figcaption>
-            </figure>
+            <div className={styles.heroVisual} aria-hidden="true">
+              <svg viewBox="0 0 520 490" role="img" aria-hidden="true">
+                <circle cx="253" cy="246" r="170" className={styles.pathBase} />
+                <circle cx="253" cy="246" r="121" className={styles.pathBase} />
+                <path d="M40 394 C124 370 120 183 249 246 S380 142 488 82" className={styles.pathBase} />
+                <path d="M50 75 C177 75 180 318 248 246 S361 390 478 419" className={styles.pathBase} />
+                <path d="M40 394 C124 370 120 183 249 246 S380 142 488 82" className={styles.pathTravel} />
+                <path
+                  d="M50 75 C177 75 180 318 248 246 S361 390 478 419"
+                  className={`${styles.pathTravel} ${styles.pathTravelReverse}`}
+                />
+                <circle cx="51" cy="75" r="6" className={`${styles.point} ${styles.pulse} ${styles.delayed}`} />
+                <circle cx="482" cy="82" r="6" className={`${styles.point} ${styles.pulse}`} />
+                <circle cx="478" cy="419" r="6" className={`${styles.point} ${styles.pulse} ${styles.delayed}`} />
+                <circle cx="40" cy="394" r="6" className={`${styles.point} ${styles.pulse}`} />
+                <circle cx="249" cy="246" r="14" className={styles.point} />
+                <circle cx="249" cy="246" r="24" fill="none" className={styles.ring} />
+                <text x="212" y="98" className={styles.artText}>
+                  POSSIBILITY
+                </text>
+                <text x="327" y="362" className={styles.artText}>
+                  OPPORTUNITY
+                </text>
+                <text x="204" y="217" className={styles.artSerif}>
+                  ?
+                </text>
+              </svg>
+            </div>
           </div>
         </section>
 
-        {/* ── Band 2: Audience Comparison Matrix (#difference) ── */}
+        {/* ── Band 2: Audience Comparison (#difference) ── */}
         <section className={styles.compare} id="difference" tabIndex={-1} aria-labelledby="compare-title">
           <div className={styles.mkContainer}>
             <div className={styles.sectionHead}>
@@ -235,8 +216,8 @@ export function WhyPage() {
                 </h2>
               </div>
               <p className={styles.sectionAside}>
-                Job boards help people find listings. Résumés summarise past titles. Explaining how you actually worked
-                gives both sides clearer context.
+                Job boards list roles and résumés summarise titles, while explaining how you worked gives both sides
+                clearer context.
               </p>
             </div>
 
@@ -300,8 +281,8 @@ export function WhyPage() {
             </div>
 
             <p className={styles.smallprint}>
-              A comparison of common journeys, not every hiring tool. HireRighttt signals are advisory guidance for
-              candidates and human reviewers — never automated rejection or a guarantee of a job.
+              A comparison of common journeys, not every hiring tool. HireRighttt signals assist human reviewers and
+              candidates — AI never auto-rejects or guarantees a job.
             </p>
 
             <div className={styles.matrixCta}>
@@ -328,26 +309,23 @@ export function WhyPage() {
                   <Link to="/contact?demo=1" className={styles.btnSecondary}>
                     Book a walkthrough
                   </Link>
-                  <Link to="/pricing?tab=organizations" className={styles.inlineLink}>
-                    See hiring plans <span aria-hidden="true">→</span>
-                  </Link>
                 </>
               )}
             </div>
           </div>
         </section>
 
-        {/* ── Band 3: Interactive 3-Step Method Workbench (#product) ── */}
+        {/* ── Band 3: Classic 3-Tab Listening Showcase (#product) ── */}
         <section className={styles.experience} id="product" tabIndex={-1} aria-labelledby="product-title">
           <div className={`${styles.mkContainer} ${styles.experienceGrid}`}>
             <div>
-              <p className={styles.eyebrow}>How we listen</p>
+              <p className={styles.eyebrow}>So what do we do differently?</p>
               <h2 id="product-title" className={styles.sectionTitle}>
                 We start by <em className={styles.serif}>listening.</em>
               </h2>
               <p className={styles.desc}>
-                Fifteen minutes talking through what you have built and where you want to go next — followed by clear,
-                structured insight you can review anytime.
+                Fifteen minutes talking about what you&apos;ve done and where you&apos;d like to go — by voice or
+                keyboard. Then a clearer view of your strengths, gaps, and what you could try next.
               </p>
 
               <div className={styles.stepNav} role="tablist" aria-label="See how HireRighttt works">
@@ -376,11 +354,6 @@ export function WhyPage() {
                   </button>
                 ))}
               </div>
-              <p className={styles.workbenchFoot}>
-                <Link to="/career-view" className={styles.inlineLink}>
-                  Explore sample 360° Report <span aria-hidden="true">→</span>
-                </Link>
-              </p>
             </div>
 
             <div
@@ -411,8 +384,6 @@ export function WhyPage() {
                     </div>
                   ) : null}
 
-                  {demo.note ? <p className={styles.demoNote}>{demo.note}</p> : null}
-
                   {demo.linkTo && demo.linkLabel ? (
                     <p className={styles.demoLinkRow}>
                       <Link to={demo.linkTo} className={styles.inlineLink}>
@@ -426,39 +397,7 @@ export function WhyPage() {
           </div>
         </section>
 
-        {/* ── Band 4: Ethical AI & Governance Strip ── */}
-        <section className={styles.governance} aria-labelledby="governance-title">
-          <div className={styles.mkContainer}>
-            <div className={styles.sectionHead}>
-              <div className={styles.sectionHeadMain}>
-                <p className={styles.eyebrow}>Governance &amp; trust</p>
-                <h2 id="governance-title" className={styles.sectionTitle}>
-                  Built to stay transparent, verifiable, and human-led.
-                </h2>
-              </div>
-              <p className={styles.sectionAside}>
-                Clear rules on consent, privacy, and how signals are used.{' '}
-                <Link to="/privacy" className={styles.inlineLink}>
-                  Read our Privacy Policy <span aria-hidden="true">→</span>
-                </Link>
-              </p>
-            </div>
-
-            <ul ref={governanceReveal.ref} {...governanceReveal.revealProps} className={`${styles.govGrid} ${styles.reveal}`}>
-              {GOVERNANCE_ITEMS.map((item) => (
-                <li key={item.title} className={styles.govCard}>
-                  <span className={styles.govIcon} aria-hidden="true">
-                    <HrIcon name={item.icon} size={20} strokeWidth={1.85} />
-                  </span>
-                  <h3 className={styles.govTitle}>{item.title}</h3>
-                  <p className={styles.govText}>{item.text}</p>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        {/* ── Band 5: Dark #141638 Closing Band ── */}
+        {/* ── Band 4: Dark #141638 Closing Band ── */}
         <section className={styles.closing} aria-labelledby="why-closing-title">
           <div className={`${styles.mkContainer} ${styles.closingInner}`}>
             <h2 id="why-closing-title" className={styles.closingTitle}>
@@ -466,13 +405,16 @@ export function WhyPage() {
             </h2>
             <div className={styles.ctaGroup}>
               <Link to="/signup" state={{ explicitSignup: true }} className={styles.btnInverse}>
-                Start free interview{' '}
+                Start my conversation{' '}
                 <span aria-hidden="true" className={styles.arrow}>
                   →
                 </span>
               </Link>
               <Link to="/organizations" className={styles.btnGhostDark}>
-                Explore Organisations <span aria-hidden="true">→</span>
+                I&apos;m hiring{' '}
+                <span aria-hidden="true" className={styles.arrow}>
+                  →
+                </span>
               </Link>
             </div>
           </div>
