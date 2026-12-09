@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.dispatch.route_extensions import try_extended_routes
 from app.server import runtime
+from app.services.report_dimensions import REPORT_PILLARS
 
 
 def test_report_download_format_json_returns_the_report_payload(monkeypatch):
@@ -40,4 +41,11 @@ def test_report_download_format_json_returns_the_report_payload(monkeypatch):
 
     res = asyncio.run(try_extended_routes(request, ctx, None, json_fn, lambda *_a, **_k: None))
     assert res is not None and res.status_code == 200
-    assert json.loads(res.body) == report
+    payload = json.loads(res.body)
+    assert payload["overall"] == report["overall"]
+    assert payload["role"] == report["role"]
+    assert [category["label"] for category in payload["categories"]] == [
+        pillar["label"] for pillar in REPORT_PILLARS
+    ]
+    assert all(category["score"] == report["overall"] for category in payload["categories"])
+    assert all(category["label"] != "Communication" for category in payload["categories"])

@@ -128,8 +128,9 @@ def test_buzzwords_in_low_scoring_answers_earn_no_interview_credit():
 def test_one_number_for_skills_fit_across_the_report():
     result = _score(STRONG)
     fit = result["roleSkillsAnalysis"]["fitScore"]
-    dims = {c["label"]: c["score"] for c in result["categories"]}
-    assert result["resumeFitScore"] == fit == result["scorecard"]["industryAlignment"] == dims["Role Skills Fit"]
+    assert result["resumeFitScore"] == fit == result["scoreModel"]["roleFitScore"]
+    assert result["scorecard"]["industryAlignment"] == fit
+    assert "Role Skills Fit" not in {c["label"] for c in result["categories"]}
 
 
 def test_job_interviews_use_the_jobs_required_skills():

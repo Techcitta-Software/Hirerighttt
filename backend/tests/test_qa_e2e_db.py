@@ -697,7 +697,8 @@ def _finish(client, cand, start_json):
 
 def test_retake_payment_flow(client, fake_llm, fake_razorpay):
     cand, other = _signup(client), _signup(client)
-    client.put("/api/profile", json={"resumeText": RESUME, "currentRole": "Backend Engineer", "totalExperience": "3 – 5 Years"},
+    client.put("/api/profile", json={"resumeText": RESUME, "currentRole": "Backend Engineer", "totalExperience": "3 – 5 Years",
+                                     "completedSteps": 5},
                headers=cand["h"])
     st = client.get("/api/payments/retake/status", headers=cand["h"]).json()
     assert st["freeInterviewAvailable"] is True and st["paymentsConfigured"] is True
@@ -755,7 +756,7 @@ def test_retake_payment_flow(client, fake_llm, fake_razorpay):
 
 def test_job_interviews_stay_free_after_the_free_career_interview(client, world, fake_llm):
     cand = world["cand"]
-    client.put("/api/profile", json={"resumeText": RESUME}, headers=cand["h"])
+    client.put("/api/profile", json={"resumeText": RESUME, "completedSteps": 5}, headers=cand["h"])
     first = _career_start(client, cand)
     assert first.status_code == 200
     _finish(client, cand, first.json())
@@ -764,7 +765,7 @@ def test_job_interviews_stay_free_after_the_free_career_interview(client, world,
     assert job_start.status_code == 200, job_start.text
     # A bare public jobId (without the candidate's own application) is not a free job interview.
     other = _signup(client)
-    client.put("/api/profile", json={"resumeText": RESUME}, headers=other["h"])
+    client.put("/api/profile", json={"resumeText": RESUME, "completedSteps": 5}, headers=other["h"])
     _finish(client, other, _career_start(client, other).json())
     sneaky = client.post("/api/interview/start", json={"jobId": world["job"]["id"], "consent": CONSENT}, headers=other["h"])
     assert sneaky.status_code in (402, 403, 404), sneaky.text

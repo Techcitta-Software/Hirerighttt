@@ -108,8 +108,8 @@ def test_end_to_end_one_answer_gets_a_low_honest_score_with_a_notice():
     assert out["overall"] < 30
     assert out["scoreModel"]["answeredQuestions"] == 1
     assert "planned questions were answered" in (out["scoring"]["notice"] or "")
-    comm = next(c for c in out["categories"] if c["label"] == "Communication")
-    assert comm["score"] < 25  # not the 50+ a single answer used to show
+    assert max(c["score"] for c in out["categories"]) < 30
+    assert "Communication" not in {c["label"] for c in out["categories"]}
 
 
 def test_end_to_end_same_result_whether_unanswered_questions_are_sent_or_not():
