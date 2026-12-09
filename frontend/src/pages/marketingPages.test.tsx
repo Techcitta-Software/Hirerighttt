@@ -315,7 +315,9 @@ describe('WhyPage (/why)', () => {
     expect(svg).toContain('>?</text>')
     expect(svg.match(/pathTravel/g)?.length).toBeGreaterThanOrEqual(2)
     expect(svg.match(/pulse/g)?.length).toBe(4)
-    expect(whyCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.pathTravel[\s\S]*animation:\s*none !important/)
+    expect(whyCss).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.page \*,[\s\S]*\.page \*::before,[\s\S]*\.page \*::after\s*\{[\s\S]*animation:\s*none !important;[\s\S]*transition:\s*none !important;/,
+    )
     expect(whyCss).toMatch(/\.compareRow\.tableHead\s*\{\s*display:\s*none;/)
   })
 
@@ -382,7 +384,7 @@ describe('RecruiterPage (/organizations)', () => {
     const out = html(createElement(RecruiterPage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     expect(main).toContain('role="region"')
-    expect(main).toContain('65% Interview · 35% ATS')
+    expect(main).toMatch(/65% Interview score[\s\S]*35% ATS fit/)
     expect(main).toContain('Pause motion')
     const figures = main.match(/<figure[\s\S]*?<\/figure>/g) ?? []
     expect(figures).toHaveLength(1)
