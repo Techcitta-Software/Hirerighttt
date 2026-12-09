@@ -596,6 +596,10 @@ async def try_extended_routes(
                 "contextJson": context_json,
             },
         )
+        if runtime.mark_candidate_onboarding_complete(
+            db, email, interview_notes=f"Scheduled: {start.isoformat().replace('+00:00', 'Z')}"
+        ):
+            await ctx.save_db(db)
         mail = build_interview_invite_email(
             candidateName=self_name,
             jobTitle=body.get("jobTitle") or context_json.get("jobTitle"),

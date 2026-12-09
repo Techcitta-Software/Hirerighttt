@@ -1,0 +1,11 @@
+{"at": "2026-12-08T13:34:42.382659Z", "op": "plan", "mode": "apply", "objects": 9}
+{"at": "2026-12-08T13:34:42.383820Z", "op": "copy", "old_key": "users/0da8fb5444dce4a1/report/039fb70e3a6fdbeeb4fb260c.pdf", "new_key": "dev/candidates/0da8fb5444dce4a1/interviews/039fb70e3a6fdbeeb4fb260c/report.pdf", "skipped_existing": false}
+{"at": "2026-12-08T13:34:42.390715Z", "op": "verify", "old_key": "users/0da8fb5444dce4a1/report/039fb70e3a6fdbeeb4fb260c.pdf", "result": "ok"}
+{"at": "2026-12-08T13:34:42.397923Z", "op": "copy", "old_key": "users/0da8fb5444dce4a1/resume/resume.pdf", "new_key": "dev/candidates/0da8fb5444dce4a1/resumes/237d34de-07c1-580a-9356-2de4a0fcc12b/original.pdf", "skipped_existing": false}
+{"at": "2026-12-08T13:34:42.404622Z", "op": "verify", "old_key": "users/0da8fb5444dce4a1/resume/resume.pdf", "result": "ok"}
+{"at": "2026-12-08T13:34:42.411800Z", "op": "error", "old_key": "users/0da8fb5444dce4a1/video/039fb70e3a6fdbeeb4fb260c.webm", "error": "InternalError"}
+{"at": "2026-12-08T13:34:42.419011Z", "op": "copy", "old_key": "users/smoke-verification/report/smoke-session-demo.pdf", "new_key": "test/fixtures/smoke-verification/report/smoke-session-demo.pdf", "skipped_existing": false}
+{"at": "2026-12-08T13:34:42.424976Z", "op": "verify", "old_key": "users/smoke-verification/report/smoke-session-demo.pdf", "result": "ok"}
+{"at": "2026-12-08T13:34:42.453478Z", "op": "plan", "mode": "apply", "objects": 9}
+{"at": "2026-12-08T13:34:42.454425Z", "op": "copy", "old_key": "users/0da8fb5444dce4a1/video/039fb70e3a6fdbeeb4fb260c.webm", "new_key": "dev/candidates/0da8fb5444dce4a1/interviews/039fb70e3a6fdbeeb4fb260c/recording.webm", "skipped_existing": false}
+{"at": "2026-12-08T13:34:42.460160Z", "op": "verify", "old_key": "users/0da8fb5444dce4a1/video/039fb70e3a6fdbeeb4fb260c.webm", "result": "ok"}

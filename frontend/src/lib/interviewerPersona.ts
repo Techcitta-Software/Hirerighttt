@@ -1,22 +1,13 @@
 /**
- * The AI interviewer's persona: one of two Indian interviewers, chosen by the server once per interview session
- * (backend app/services/interviewer_persona.py, INTERVIEWER_PERSONA=random|male|female). Face, name and voice always
- * match for the whole session, reloads included: the start response carries the persona, the server speaks with its
- * voice, and the device-voice fallback prefers a voice of the same gender.
- *
- * Change names / photos here (voices are decided on the server; keep the two tables in step).
- * Photos: frontend/src/assets/interviewer/ — AI-generated portraits of fictional people (no real person's likeness).
- * `<id>.webp` 640² full frame for the call tile, `<id>-sm.webp` 192² head-and-shoulders crop for small circles.
- * If a photo fails to load the illustration (or the initial) is shown instead.
+ * The AI interviewer's persona: Ava, using the female interviewer photo (ananya.webp) and Erinome voice.
+ * Any legacy or server payload maps cleanly to Ava so face, name, and voice always match.
  */
 import { useSyncExternalStore } from 'react'
-import arjunPhoto from '../assets/interviewer/arjun.webp'
-import arjunPhotoSmall from '../assets/interviewer/arjun-sm.webp'
-import ananyaPhoto from '../assets/interviewer/ananya.webp'
-import ananyaPhotoSmall from '../assets/interviewer/ananya-sm.webp'
+import avaPhoto from '../assets/interviewer/ananya.webp'
+import avaPhotoSmall from '../assets/interviewer/ananya-sm.webp'
 
-export type InterviewerGender = 'male' | 'female'
-export type InterviewerPersonaId = 'male' | 'female'
+export type InterviewerGender = 'female'
+export type InterviewerPersonaId = 'female'
 
 export type InterviewerPersona = {
   id: InterviewerPersonaId
@@ -28,46 +19,40 @@ export type InterviewerPersona = {
   photo: string
   /** Head-and-shoulders crop (192×192) for small circular avatars (lobby badge, home page, phone tile). */
   photoSmall: string
-  /** Which built-in illustration stands in for the photo. */
-  illustration: 'arjun' | 'ananya'
+  /** Built-in SVG illustration fallback when the portrait image fails to load. */
+  illustration: 'ava'
 }
 
 export const INTERVIEWER_PERSONAS: Record<InterviewerPersonaId, InterviewerPersona> = {
-  male: {
-    id: 'male',
-    name: 'Arjun',
-    gender: 'male',
-    voice: 'Charon',
-    photo: arjunPhoto,
-    photoSmall: arjunPhotoSmall,
-    illustration: 'arjun',
-  },
   female: {
     id: 'female',
-    name: 'Ananya',
+    name: 'Ava',
     gender: 'female',
     voice: 'Erinome',
-    photo: ananyaPhoto,
-    photoSmall: ananyaPhotoSmall,
-    illustration: 'ananya',
+    photo: avaPhoto,
+    photoSmall: avaPhotoSmall,
+    illustration: 'ava',
   },
 }
 
-/** Offline / older sessions: the server's default persona (its voice is the default voice). */
+/** Offline / older sessions: Ava with Erinome voice. */
 export const DEFAULT_INTERVIEWER_ID: InterviewerPersonaId = 'female'
 
 export function defaultInterviewer(): InterviewerPersona {
   return INTERVIEWER_PERSONAS[DEFAULT_INTERVIEWER_ID]
 }
 
-/** The `persona` object of a start / enter response -> the full persona (photo from this table). */
+/** The `persona` object of a start / enter response -> normalized to Ava (ignores legacy Arjun/Ananya labels). */
 export function interviewerFromServer(raw: unknown): InterviewerPersona {
   const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const id = data.id === 'male' || data.id === 'female' ? data.id : DEFAULT_INTERVIEWER_ID
-  const base = INTERVIEWER_PERSONAS[id]
-  const name = typeof data.name === 'string' && data.name.trim() ? data.name.trim().slice(0, 40) : base.name
-  const voice = typeof data.voice === 'string' && data.voice.trim() ? data.voice.trim() : base.voice
-  return { ...base, name, voice }
+  const base = INTERVIEWER_PERSONAS[DEFAULT_INTERVIEWER_ID]
+  const rawName = typeof data.name === 'string' ? data.name.trim() : ''
+  const normalizedName =
+    rawName && !/^(arjun|ananya)$/i.test(rawName) ? rawName.slice(0, 40) : base.name
+  const voice = typeof data.voice === 'string' && data.voice.trim() && rawName.toLowerCase() !== 'arjun'
+    ? data.voice.trim()
+    : base.voice
+  return { ...base, name: normalizedName, voice }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

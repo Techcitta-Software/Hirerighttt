@@ -421,7 +421,37 @@ function triggerPdfDownload(pdfBytes: Uint8Array, downloadName: string): void {
   URL.revokeObjectURL(url)
 }
 
-/** One page, A4 width, tall enough for the whole report. Nothing is sliced onto a second page. */
+/** Standard single A4 page fit with balanced margins: guarantees 1 structured A4 page when downloaded. */
+export function fitSingleA4Box(
+  imageWidth: number,
+  imageHeight: number,
+  margin = 24,
+): {
+  pageWidth: number
+  pageHeight: number
+  drawWidth: number
+  drawHeight: number
+  x: number
+  y: number
+} {
+  const maxW = A4_WIDTH - margin * 2
+  const maxH = A4_HEIGHT - margin * 2
+  const safeW = Math.max(1, imageWidth)
+  const safeH = Math.max(1, imageHeight)
+  const scale = Math.min(maxW / safeW, maxH / safeH)
+  const drawWidth = safeW * scale
+  const drawHeight = safeH * scale
+  return {
+    pageWidth: A4_WIDTH,
+    pageHeight: A4_HEIGHT,
+    drawWidth,
+    drawHeight,
+    x: (A4_WIDTH - drawWidth) / 2,
+    y: A4_HEIGHT - margin - drawHeight,
+  }
+}
+
+/** One page, A4 width, tall enough for an unsplit capture when unconstrained. */
 export function singlePageBox(imageWidth: number, imageHeight: number): {
   pageWidth: number
   pageHeight: number
@@ -444,28 +474,37 @@ async function buildSinglePagePdf(canvas: HTMLCanvasElement, title: string): Pro
   const pdf = await PDFDocument.create()
   pdf.setTitle(title)
   pdf.setAuthor('HireRight')
-  const box = singlePageBox(canvas.width, canvas.height)
+  const box = fitSingleA4Box(canvas.width, canvas.height)
   const page = pdf.addPage([box.pageWidth, box.pageHeight])
   const pngBytes = new Uint8Array(await (await canvasToBlob(canvas)).arrayBuffer())
   const image = await pdf.embedPng(pngBytes)
   page.drawImage(image, {
-    x: PAGE_MARGIN,
-    y: PAGE_MARGIN,
+    x: box.x,
+    y: box.y,
     width: box.drawWidth,
     height: box.drawHeight,
   })
   return pdf.save()
 }
 
+function resolveReportRoot(elementId: string): HTMLElement | null {
+  if (elementId === REPORT_ID) {
+    const dialogRoot = document.querySelector(`[role="dialog"] #${REPORT_ID}`)
+    if (dialogRoot instanceof HTMLElement) return dialogRoot
+  }
+  const el = document.getElementById(elementId)
+  return el instanceof HTMLElement ? el : null
+}
+
 /**
- * Download the career report as one PDF page: the full dashboard, in its on-screen columns.
+ * Download the career report as one structured A4 PDF page.
  */
 export async function downloadElementAsPdf(
   elementId: string,
   downloadName: string,
   title = 'HireRight report',
 ): Promise<void> {
-  const root = document.getElementById(elementId)
+  const root = resolveReportRoot(elementId)
   if (!root) throw new Error('Report is not on the page.')
 
   const restoreScroll = unlockScrollAncestors(root)
@@ -481,21 +520,21 @@ export async function downloadElementAsPdf(
 }
 
 export async function downloadScorecardPdf(candidateName = 'candidate'): Promise<void> {
-  const root = document.getElementById(REPORT_ID)
+  const root = resolveReportRoot(REPORT_ID)
   if (!root) throw new Error('Report is not on the page.')
 
-  await downloadElementAsPdf(REPORT_ID, safeFileName(candidateName), 'HireRight career report')
+  await downloadElementAsPdf(REPORT_ID, safeFileName(candidateName), 'HireRight interview report')
 }
 
 /** PDF bytes for S3 upload (s3.md §4 F). */
 export async function buildScorecardPdfBase64(): Promise<string> {
-  const root = document.getElementById(REPORT_ID)
+  const root = resolveReportRoot(REPORT_ID)
   if (!root) throw new Error('Report is not on the page.')
   const restoreScroll = unlockScrollAncestors(root)
   try {
     const pdfBytes = await buildSinglePagePdf(
       await captureElementCanvas(root),
-      'HireRight career report',
+      'HireRight interview report',
     )
     let binary = ''
     for (let i = 0; i < pdfBytes.length; i++) binary += String.fromCharCode(pdfBytes[i]!)

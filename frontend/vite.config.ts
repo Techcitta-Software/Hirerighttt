@@ -108,6 +108,7 @@ export default defineConfig(({ command }) => {
         // Override to point a second dev server at another API (e.g. a throwaway test database).
         target: process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8787',
         changeOrigin: true,
+        ws: true,
       },
       '/ai-proxy': {
         target: 'https://generativelanguage.googleapis.com/v1beta/openai',

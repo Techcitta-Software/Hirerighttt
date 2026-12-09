@@ -1,41 +1,45 @@
 import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { HrIcon } from '../../components/HrIcon'
 import { InterviewerPortrait } from '../../components/interview/InterviewerPortrait'
 import { defaultInterviewer } from '../../lib/interviewerPersona'
-import { useMarketingReveal } from '../../lib/useMarketingReveal'
+import { SECTION_ID } from './scrollToSection'
 import styles from '../HomePage.module.css'
 
 type Props = { onStart: (e: MouseEvent<HTMLButtonElement>) => void }
 
-/** Dark #141638 closing CTA band with 72px Ava portrait and dual candidate actions. */
+/** Compact dark #141638 closing band with Ava portrait and direct start/sample actions. */
 export function ClosingSection({ onStart }: Props) {
   const persona = defaultInterviewer()
-  const { ref, revealProps } = useMarketingReveal<HTMLDivElement>()
 
   return (
-    <section className={styles.closing} aria-labelledby="closing-title">
-      <div ref={ref} {...revealProps} className={`${styles.mkContainer} ${styles.closingInner} ${styles.reveal}`}>
+    <section
+      className={styles.closing}
+      id={SECTION_ID.closing}
+      tabIndex={-1}
+      aria-labelledby="closing-title"
+    >
+      <div className={`${styles.mkContainer} ${styles.closingInner}`}>
         <span className={styles.closingAva}>
           <InterviewerPortrait
             persona={persona}
-            px={72}
-            alt={`Ava, our AI interviewer — guided by ${persona.name}`}
+            px={64}
+            alt="Ava, our AI interviewer"
             name="Ava"
           />
         </span>
+
         <h2 id="closing-title" className={styles.closingTitle}>
-          Fifteen minutes. <em className={styles.closingAccent}>A clearer next step.</em>
+          Ready in 15 minutes.
         </h2>
+
         <p className={styles.closingText}>
-          Upload a résumé up to 2 MB or start right away — speak or type for your 360° Career Report.
+          Speak or type anytime — no formatted résumé required.
         </p>
 
         <div className={styles.closingActions}>
           <Link to="/signup" state={{ explicitSignup: true }} className={styles.btnInverse}>
-            Start free interview{' '}
-            <span aria-hidden="true" className={styles.arrow}>
-              →
-            </span>
+            Start free interview <HrIcon name="arrow-right" size={17} />
           </Link>
           <button type="button" className={styles.btnGhostDark} onClick={onStart}>
             Try a sample question
@@ -43,12 +47,12 @@ export function ClosingSection({ onStart }: Props) {
         </div>
 
         <p className={styles.closingMeta}>
-          <span>₹0 first interview</span>
+          <span>First interview ₹0</span>
           <span aria-hidden="true">·</span>
-          <span>Speak or type</span>
+          <span>Employer invites always ₹0</span>
           <span aria-hidden="true">·</span>
           <Link to="/organizations" className={styles.closingOrgLink}>
-            For organisations <span aria-hidden="true">→</span>
+            For hiring teams <span aria-hidden="true">→</span>
           </Link>
         </p>
       </div>

@@ -365,10 +365,27 @@ def _me_payload(email: str, lite: bool) -> dict:
         # Session check: account, organization and plan only. The profile (with the full resume), interview and
         # applications are left out (not null) and skip their queries; the full form is unchanged.
         return {**base, "lite": True}
+    profile = (db.get("profiles") or {}).get(email)
+    interview = strip_interview_result_for_candidate((db.get("interviews") or {}).get(email))
+    has_started_interview = bool(interview) or bool(isinstance(profile, dict) and profile.get("hasStartedInterview"))
+    has_booked_interview = bool(
+        isinstance(profile, dict) and str(profile.get("interviewNotes") or "").startswith("Scheduled:")
+    )
+    if not has_started_interview and (
+        not isinstance(profile, dict) or int(profile.get("completedSteps") or 0) < 5
+    ):
+        from app.db.finders import sessions_for_email
+
+        for s in sessions_for_email(db, email):
+            if str(s.get("status") or "") in ("active", "completed"):
+                has_started_interview = True
+                break
     return {
         **base,
-        "profile": (db.get("profiles") or {}).get(email),
-        "interview": strip_interview_result_for_candidate((db.get("interviews") or {}).get(email)),
+        "profile": profile,
+        "interview": interview,
+        "hasStartedInterview": has_started_interview,
+        "hasBookedInterview": has_booked_interview,
         "applications": (db.get("applications") or {}).get(email) or [],
     }
 

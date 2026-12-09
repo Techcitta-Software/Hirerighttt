@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import type { ProfileFormData } from '../data/wizard'
 import { AboutYouStep } from './AboutYouStep'
@@ -21,6 +21,8 @@ interface OnboardingProfileStepProps {
   ) => void
   onPatch: (patch: Partial<ProfileFormData>) => void
   onExtracted?: (info: { firstName?: string; fieldCount: number }) => void
+  validationError?: string
+  expandDetailsSignal?: number
 }
 
 export function OnboardingProfileStep({
@@ -28,8 +30,14 @@ export function OnboardingProfileStep({
   onChange,
   onPatch,
   onExtracted,
+  validationError,
+  expandDetailsSignal = 0,
 }: OnboardingProfileStepProps) {
   const [detailsOpen, setDetailsOpen] = useState(false)
+
+  useEffect(() => {
+    if (expandDetailsSignal > 0) setDetailsOpen(true)
+  }, [expandDetailsSignal])
 
   function applyExtract(extract: ResumeExtract) {
     const patch = resumeExtractToProfilePatch(extract)
@@ -96,6 +104,11 @@ export function OnboardingProfileStep({
 
   return (
     <MotionStack className={styles.stack}>
+      {validationError ? (
+        <p className="ds-alert ds-alert--error" role="alert">
+          {validationError}
+        </p>
+      ) : null}
       <div>
         <ResumeUpload
           file={data.resumeFile}

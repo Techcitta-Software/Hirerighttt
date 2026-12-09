@@ -288,6 +288,7 @@ function analyzeAnswer(
   return {
     question: question.text,
     answer: text,
+    category: question.category,
     score,
     wordCount,
     keywordsHit: [...new Set([...keywordsHit, ...skillsHit])],

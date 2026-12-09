@@ -1,29 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { DEMO_ANSWERS } from './content'
-import { FOCUSABLE, focusTrapTarget } from './focusTrap'
-import { SECTION_ID } from './scrollToSection'
+import { HrIcon } from '../../components/HrIcon'
 import { InterviewerPortrait } from '../../components/interview/InterviewerPortrait'
 import { defaultInterviewer } from '../../lib/interviewerPersona'
+import { DEMO_ANSWERS } from './content'
+import { FOCUSABLE, focusTrapTarget } from './focusTrap'
 import styles from '../HomePage.module.css'
 
 type Props = {
   /** Close the dialog and return focus to the button that opened it. */
   onClose: () => void
-  /** Close the dialog and jump to the sample report section. */
+  /** Close the dialog and open a sample 360° Career Report. */
   onSeeSample: () => void
 }
 
 /**
- * "A taste of the conversation": pick a situation and see the kind of follow-up Ava asks. Nothing is saved.
- * Modal while mounted: locks page scroll, traps Tab, closes on Escape or a backdrop click.
+ * Interactive sample-question modal: pick a topic and see how Ava follows up. Nothing is saved.
+ * Traps Tab focus and closes cleanly on Escape or backdrop click.
  */
 export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
   const dialogRef = useRef<HTMLElement>(null)
   const [choiceId, setChoiceId] = useState<string | null>(null)
   const choice = DEMO_ANSWERS.find((a) => a.id === choiceId) ?? null
+  const persona = defaultInterviewer()
 
-  // Once per open: lock page scroll, close on Escape, keep Tab inside the dialog.
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -42,23 +42,25 @@ export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
         target.focus()
       }
     }
-    document.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown)
     return () => {
       document.body.style.overflow = previousOverflow
-      document.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown)
     }
   }, [onClose])
 
-  // On open and after each choice, read the new heading first.
   useEffect(() => {
-    dialogRef.current?.querySelector<HTMLElement>('#home-dialog-title')?.focus({ preventScroll: true })
+    const raf = requestAnimationFrame(() => {
+      dialogRef.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(raf)
   }, [choiceId])
 
   return (
     <div
       className={styles.dialogBackdrop}
       role="presentation"
-      onClick={(e) => {
+      onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
@@ -70,40 +72,30 @@ export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
         aria-labelledby="home-dialog-title"
       >
         <button type="button" className={styles.dialogClose} aria-label="Close dialog" onClick={onClose}>
-          <svg
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+          <HrIcon name="close" size={18} strokeWidth={2} />
         </button>
 
         {choice ? (
           <>
-            <p className={styles.eyebrow}>A preview · Your next question</p>
+            <p className={styles.dialogEyebrow}>Preview · Sample follow-up</p>
             <h2 id="home-dialog-title" className={styles.dialogTitle} tabIndex={-1}>
               {choice.lead}
             </h2>
-            <div className={styles.demoOutput}>
-              <span className={styles.chatAvatar} aria-hidden="true">
-                <InterviewerPortrait persona={defaultInterviewer()} px={32} alt="" name="Ava" />
-              </span>
-              <div>
-                <strong>Ava asks</strong>
-                <span>{choice.follow}</span>
+            <div className={styles.demoResult}>
+              <div className={styles.demoOutput}>
+                <span className={styles.demoAva} aria-hidden="true">
+                  <InterviewerPortrait persona={persona} px={36} alt="" name="Ava" />
+                </span>
+                <div>
+                  <strong className={styles.demoFollowLead}>Ava asks</strong>
+                  <p className={styles.demoFollow}>{choice.follow}</p>
+                </div>
               </div>
+              <p className={styles.demoAfter}>
+                In a real interview, Ava adapts follow-ups to your answers, then prepares your 360° Career Report.
+              </p>
             </div>
-            <p>
-              In the real interview, Ava keeps asking follow-ups based on your answers, then prepares your 360° Career
-              Report.
-            </p>
-            <div className={styles.demoBottom}>
+            <div className={styles.dialogActions}>
               <button
                 type="button"
                 className={`${styles.btnPrimary} ${styles.btnCompact}`}
@@ -113,23 +105,25 @@ export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
               </button>
               <a
                 className={`${styles.btnSecondary} ${styles.btnCompact}`}
-                href={`#${SECTION_ID.report}`}
+                href="/career-view"
                 onClick={(e) => {
                   e.preventDefault()
                   onSeeSample()
                 }}
               >
-                See the sample report
+                Explore 360° Report
               </a>
             </div>
           </>
         ) : (
           <>
-            <p className={styles.eyebrow}>A taste of the conversation</p>
+            <p className={styles.dialogEyebrow}>A quick preview</p>
             <h2 id="home-dialog-title" className={styles.dialogTitle} tabIndex={-1}>
-              What would you like to work out?
+              What would you like to try?
             </h2>
-            <p>Pick one below. We&apos;ll show you the kind of question Ava asks next. Nothing is saved here.</p>
+            <p className={styles.dialogLead}>
+              Pick one option to see how Ava asks a follow-up question. Nothing is saved.
+            </p>
             <div className={styles.demoOptions}>
               {DEMO_ANSWERS.map((answer) => (
                 <button
@@ -140,7 +134,7 @@ export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
                 >
                   <span>{answer.label}</span>
                   <span aria-hidden="true" className={styles.arrow}>
-                    →
+                    <HrIcon name="arrow-right" size={16} strokeWidth={2} />
                   </span>
                 </button>
               ))}
@@ -148,9 +142,9 @@ export function ConversationPreviewDialog({ onClose, onSeeSample }: Props) {
           </>
         )}
 
-        <p className={styles.dialogAccount}>
+        <p className={styles.dialogFoot}>
           Ready for the real interview?{' '}
-          <Link to="/signup" state={{ explicitSignup: true }} className={styles.dialogAccountLink} onClick={onClose}>
+          <Link to="/signup" state={{ explicitSignup: true }} className={styles.dialogTextLink} onClick={onClose}>
             Create a free account
           </Link>
         </p>

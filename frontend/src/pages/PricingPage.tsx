@@ -18,31 +18,34 @@ function safeGetUser(): User | null {
 }
 
 const CANDIDATE_FREE_FEATURES = [
-  'Résumé upload in PDF, DOCX, or TXT up to 2 MB',
-  'First 15-minute career interview with Ava by voice or keyboard',
-  'Instant 360° Career Scorecard and downloadable PDF',
-  'Unlimited ₹0 employer-invited interviews with privacy control',
+  'Résumé parsing for PDF, DOCX, or TXT up to 2 MB',
+  'First 15-minute AI career interview with Ava (Ananya & Arjun guides, voice or keyboard)',
+  'Instant 360° Career Scorecard & downloadable PDF',
+  'Unlimited ₹0 employer-invited job interviews',
+  'Marketplace or private visibility toggle & data export',
 ] as const
 
 const CANDIDATE_RETAKE_FEATURES = [
-  'One extra 15-minute career interview after your free session',
-  'Refreshed 360° Career Scorecard and role rankings',
-  'Single-person camera check (no facial recognition)',
-  'One-time Razorpay INR checkout via UPI, cards, or NetBanking',
+  'One additional 15-minute career interview after your free first session',
+  'Refreshed 360° Career Scorecard and updated role ranking',
+  'Single-person camera check during session (no biometric facial recognition)',
+  'Razorpay INR checkout via UPI, cards, and NetBanking',
+  'Support-assisted resolution via support@hirerighttt.com if technical issues occur',
 ] as const
 
 const ORG_WORKSPACE_FEATURES = [
-  'Post job descriptions and share branded apply links',
-  'Send up to 50 email invites a day — always ₹0 for applicants',
-  '20-minute role interviews with 65/35 ranking, transcripts, and recordings',
-  'Boolean search, undo shortlist, CSV, and 25-résumé ZIP exports',
+  'JD posting (30–20,000 chars or PDF/DOCX) and shareable /apply/:code links',
+  'Up to 50 email invites per day (1–30 day open windows or scheduled slots)',
+  'Automated 20-minute JD-first AI interviews — always ₹0 for applicants',
+  '65% interview / 35% ATS composite ranking with transcripts & S3 recordings',
+  'Employer-only VideoProctorTimeline markers (advisory context for human review)',
+  'Boolean résumé search, shortlist with undo, CSV & 25-résumé ZIP export, opt-in talent search',
 ] as const
 
 const ORG_GUIDED_FEATURES = [
-  'Live walkthrough tailored to your hiring workflow',
-  'Guidance on role templates, invites, and human review',
-  'Setup support for recurring or high-volume campaigns',
-  'Direct onboarding support via Contact',
+  'Live product walkthrough tailored to your hiring workflow',
+  'Guidance on JD templates, invite windows, and human review governance',
+  'Direct onboarding conversation for recurring or high-volume hiring',
 ] as const
 
 const COMPARISON_ROWS: readonly {
@@ -51,97 +54,113 @@ const COMPARISON_ROWS: readonly {
   retake: string
   org: string
 }[] = [
-  {
-    capability: 'Résumé & role input',
-    free: 'PDF, DOCX, or TXT (2 MB)',
-    retake: 'Saved profile or updated résumé (2 MB)',
-    org: 'Job description upload & apply link',
-  },
-  {
-    capability: 'Career interview (15 min)',
-    free: 'First session included (₹0)',
-    retake: '1 fresh session per ₹89 credit',
-    org: 'Not applicable',
-  },
-  {
-    capability: 'Employer job interview (20 min)',
-    free: 'Always ₹0 when invited',
-    retake: 'Always ₹0 when invited',
-    org: 'Included · Voice or keyboard',
-  },
-  {
-    capability: 'Scorecard & ranking',
-    free: '360° Scorecard & PDF export',
-    retake: 'Refreshed 360° Scorecard',
-    org: '65/35 ranking, transcripts & recordings',
-  },
-  {
-    capability: 'Fairness & integrity',
-    free: 'Single-person camera check (no facial recognition)',
-    retake: 'Single-person camera check (no facial recognition)',
-    org: 'Employer-only proctor timeline (human review)',
-  },
-  {
-    capability: 'Search, export & billing',
-    free: 'Free account · Export data anytime',
-    retake: 'One-time INR via Razorpay · Used at start',
-    org: 'Boolean search, CSV & 25-résumé ZIP',
-  },
-]
+    {
+      capability: 'Résumé & JD input',
+      free: 'PDF, DOCX, or TXT up to 2 MB',
+      retake: 'Uses saved profile or updated résumé (up to 2 MB)',
+      org: 'JD text (30–20,000 chars) or PDF/DOCX + /apply/:code link',
+    },
+    {
+      capability: 'Career interview (15 min)',
+      free: 'First interview included (₹0)',
+      retake: '1 fresh interview per ₹89 credit',
+      org: 'Not applicable (employer runs role interviews)',
+    },
+    {
+      capability: 'Employer job interview (20 min, 80/20)',
+      free: 'Always ₹0 when invited by an employer',
+      retake: 'Always ₹0 when invited by an employer',
+      org: 'Included · 9 scored + 1 closing turn (80% JD / 20% career)',
+    },
+    {
+      capability: 'Scorecard & PDF export',
+      free: '360° Scorecard & PDF export',
+      retake: 'Refreshed 360° Scorecard & ranking update',
+      org: '65% interview / 35% ATS composite + transcripts & recordings',
+    },
+    {
+      capability: 'Voice or keyboard toggle',
+      free: 'Speak or switch to keyboard anytime',
+      retake: 'Speak or switch to keyboard anytime',
+      org: 'Supported for all applicants',
+    },
+    {
+      capability: 'Proctoring & integrity',
+      free: 'Single-person camera check (no biometric facial ID)',
+      retake: 'Single-person camera check (no biometric facial ID)',
+      org: 'Employer-only VideoProctorTimeline & recordings (requires human context)',
+    },
+    {
+      capability: 'Search & bulk actions',
+      free: 'Download your own report & data anytime',
+      retake: 'Download updated report anytime',
+      org: 'Boolean search, undo shortlist, CSV & 25-résumé ZIP export',
+    },
+    {
+      capability: 'Billing mechanics',
+      free: 'Free account · No subscription',
+      retake: 'One-time INR via Razorpay · Consumed on session start',
+      org: 'Free workspace signup · Custom walkthroughs via Contact',
+    },
+  ]
 
 const OPERATIONAL_LIMITS = [
   {
     metric: '1',
-    label: 'Free career interview',
-    detail: 'First 15-minute session and 360° Report per email.',
+    label: 'Free career interview per email',
+    detail: 'Includes your first 15-minute session with Ava and 360° Career Report.',
   },
   {
     metric: '₹89',
     label: 'Optional career retake',
-    detail: 'One-time Razorpay checkout, consumed when the session starts.',
+    detail: 'One-time Razorpay INR checkout; credit is consumed when the interview starts.',
   },
   {
     metric: '₹0',
-    label: 'Employer job interviews',
-    detail: 'Always free for applicants invited by an organisation.',
+    label: 'Employer-invited job interviews',
+    detail: 'Always free for applicants invited through /apply/:code or email.',
   },
   {
     metric: '2 MB',
-    label: 'Résumé upload cap',
-    detail: 'Supports PDF, DOCX, and TXT files up to 2 MB.',
+    label: 'Résumé upload limit',
+    detail: 'Supports PDF, DOCX, and TXT résumés up to 2 MB.',
   },
   {
-    metric: '50 / day',
-    label: 'Daily email invites',
-    detail: 'Send up to 50 email invitations per day.',
+    metric: '50 / 25',
+    label: 'Daily invites & ZIP export cap',
+    detail: 'Up to 50 email invites per day and up to 25 résumés per ZIP export.',
   },
   {
-    metric: '25',
-    label: 'ZIP résumé export cap',
-    detail: 'Bundle up to 25 applicant résumés per ZIP download.',
+    metric: '730 days',
+    label: 'Audit log retention',
+    detail: 'Employer shortlisting and review action logs retained for 730 days.',
   },
 ] as const
 
 const FAQS = [
   {
     q: 'Why ₹89 only for optional career retakes?',
-    a: 'Your account, résumé upload, first 15-minute career interview, 360° Report, and employer-invited interviews are ₹0. You pay ₹89 only if you choose to retake your career interview.',
+    a: 'Creating an account, uploading a résumé up to 2 MB, taking your first 15-minute career interview, and receiving your 360° Career Report are ₹0. Employer-invited job interviews are also always ₹0. The optional ₹89 fee applies only if you choose to retake your career interview later.',
   },
   {
-    q: 'When is a retake credit consumed?',
-    a: 'A retake credit is consumed only when your new session starts. There are no recurring subscriptions.',
+    q: 'When is a ₹89 retake credit consumed?',
+    a: 'A retake credit is consumed only when your new interview session starts. There are no recurring subscriptions or surprise renewals.',
   },
   {
-    q: 'What if a technical issue disrupts a paid retake?',
-    a: 'Reach out through Contact or email support@hirerighttt.com with your session details so our team can assist.',
+    q: 'What happens if a technical issue disrupts a paid retake?',
+    a: 'Reach out via our Contact page or email support@hirerighttt.com with your session details so our team can assist and help resolve the issue.',
   },
   {
     q: 'What payment methods are supported?',
-    a: 'Retake credits use Razorpay INR checkout supporting UPI, debit and credit cards, and NetBanking.',
+    a: 'Retake purchases use HMAC-verified Razorpay checkout in INR, supporting UPI, debit and credit cards, and NetBanking.',
   },
   {
-    q: 'How do hiring teams get started?',
-    a: 'Create a free organisation workspace to post roles and invite up to 50 candidates a day, or book a walkthrough via Contact.',
+    q: 'Are employer-invited job interviews really free for candidates?',
+    a: 'Yes. Whenever an organisation invites you to apply or take a 20-minute JD-first interview, participating as a candidate is always ₹0.',
+  },
+  {
+    q: 'How do hiring teams get started or discuss higher volume?',
+    a: 'Teams can create a free organisation workspace right away, post job descriptions (30–20,000 chars), and invite up to 50 candidates a day. For recurring high-volume workflows, book a walkthrough through Contact.',
   },
 ] as const
 
@@ -199,8 +218,8 @@ export function PricingPage() {
               <em className={styles.serif}>career retakes.</em>
             </h1>
             <p className={styles.heroLead}>
-              Your first 15-minute career interview and all employer-invited interviews are ₹0. Hiring workspaces also
-              start free.
+              Your first 15-minute career interview and 360° Report are ₹0 — and employer-invited job interviews are
+              always ₹0. Hiring workspaces also start free.
             </p>
 
             <div className={styles.switcher} role="tablist" aria-label="Choose pricing view">
@@ -249,7 +268,7 @@ export function PricingPage() {
                       <span className={`${styles.cardBadge} ${styles.cardBadgeBrand}`}>Start here · Free</span>
                       <h2 className={styles.planName}>Candidate Free</h2>
                       <p className={styles.planDesc}>
-                        Upload your résumé, complete your first interview with Ava, and get your 360° Report.
+                        Upload your résumé, complete your first interview with Ava, and explore roles that fit.
                       </p>
                     </div>
 
@@ -284,7 +303,7 @@ export function PricingPage() {
                       <span className={styles.cardBadge}>Optional retake</span>
                       <h2 className={styles.planName}>Career Retake Credit</h2>
                       <p className={styles.planDesc}>
-                        Take a fresh 15-minute career interview whenever you want an updated 360° Scorecard.
+                        Take a fresh 15-minute career interview whenever you want to update your 360° Scorecard.
                       </p>
                     </div>
 
@@ -349,7 +368,8 @@ export function PricingPage() {
                       <span className={`${styles.cardBadge} ${styles.cardBadgeBrand}`}>Free to start</span>
                       <h2 className={styles.planName}>Organisation Workspace</h2>
                       <p className={styles.planDesc}>
-                        Post roles, invite applicants, and review structured interview evidence.
+                        Post roles, invite applicants, and inspect structured JD-first interview evidence with full
+                        human decision control.
                       </p>
                     </div>
 
@@ -384,7 +404,7 @@ export function PricingPage() {
                       <span className={styles.cardBadge}>Guided setup</span>
                       <h2 className={styles.planName}>High-Volume &amp; Guided Onboarding</h2>
                       <p className={styles.planDesc}>
-                        For teams running recurring campaigns or wanting a tailored walkthrough.
+                        For hiring teams running recurring campaigns or seeking a tailored team walkthrough.
                       </p>
                     </div>
 
@@ -417,7 +437,7 @@ export function PricingPage() {
               )}
 
               <p className={styles.paymentStrip}>
-                No recurring subscriptions · Secure Razorpay INR checkout · Billing support at{' '}
+                No recurring subscriptions · HMAC-verified Razorpay INR checkout · Billing support at{' '}
                 <a href="mailto:support@hirerighttt.com" className={styles.inlineLink}>
                   support@hirerighttt.com
                 </a>
@@ -502,7 +522,7 @@ export function PricingPage() {
                 Pricing &amp; billing questions.
               </h2>
               <p className={styles.faqSubtitle}>
-                Answers on interview eligibility, retakes, Razorpay checkout, and employer workspaces.
+                Clear answers about interview eligibility, optional retakes, Razorpay checkout, and employer workflows.
               </p>
 
               <div className={styles.faqActions}>
@@ -555,7 +575,7 @@ export function PricingPage() {
                 Need a guided walkthrough or high-volume hiring workflow?
               </h2>
               <p className={styles.closingLead}>
-                Talk with our team about your hiring workflow, or open a free workspace in minutes.
+                Talk with our team about your recruitment setup, or create a free organisation workspace in minutes.
               </p>
             </div>
             <div className={styles.closingActions}>

@@ -121,7 +121,7 @@ async def evaluate_answers_with_llm(
     answer_by_index = {i + 1: _clean(answers[i] if i < len(answers) else "") for i in range(len(questions))}
     nontech_index = {i + 1: str(q.get("questionModel") or "") == "non_technical" for i, q in enumerate(questions)}
 
-    deadline = time.time() + 38.0  # the browser waits ~45s for the score; fall back to provisional scoring after that
+    deadline = time.time() + 30.0  # stay comfortably inside the browser's 45s scoring timeout
     for temperature in (0.12, 0.08):
         if time.time() > deadline:
             break
@@ -133,8 +133,9 @@ async def evaluate_answers_with_llm(
                 max_tokens=4096,
                 json_mode=True,
                 primary_model=model,
-                timeout=25.0,
-                total_budget=20.0,
+                thinking="minimal",
+                timeout=18.0,
+                total_budget=18.0,
             )
             if not result:
                 continue

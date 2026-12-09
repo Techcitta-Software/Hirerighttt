@@ -139,6 +139,13 @@ async def _start(actor: dict, body: dict) -> dict:
         profile = profile_row["data"] if isinstance(profile_row["data"], dict) else json.loads(profile_row["data"])
     profile.update(body.get("profile") or {})
     resume_text = text(profile.get("resumeText"), "resume text (upload your resume first)", 100000)
+    check(len(resume_text.strip()) >= 30, "Upload your full resume (at least 30 characters) before starting the interview")
+    check(
+        profile.get("completedSteps") is None
+        or int(profile.get("completedSteps") or 0) >= 3
+        or str(profile.get("interviewNotes") or "").startswith("Scheduled:"),
+        "Complete your onboarding profile and upload your resume before starting the interview",
+    )
     skills = profile.get("skills") if isinstance(profile.get("skills"), list) else []
     check(skills, "Add at least one core skill before starting")
     title = text(body.get("role") or profile.get("currentRole") or "Engineer", "target role", 200)

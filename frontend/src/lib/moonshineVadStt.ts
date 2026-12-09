@@ -24,8 +24,8 @@ const ORT_WASM_VERSION = '1.30.0'
 /** Match moonshineStt / Silero VAD output (16 kHz); ~300 ms minimum voiced speech. */
 const MIN_VAD_SAMPLES = 4800
 /** Minimum RMS and peak energy to treat a VAD segment as real speech (blocks fan hum and clicks). */
-const MIN_SPEECH_RMS = 0.006
-const MIN_SPEECH_PEAK = 0.025
+const MIN_SPEECH_RMS = 0.0045
+const MIN_SPEECH_PEAK = 0.015
 /** Keep the echo guard briefly active right after TTS stops to absorb laptop speaker reverberation. */
 const POST_TTS_ECHO_GUARD_MS = 350
 /** Padding preserved around trimmed audible edges (~160 ms at 16 kHz). */
@@ -113,7 +113,7 @@ export type MoonshineVadSttHandlers = {
   allowLocalSttFallback?: () => boolean
   /** Current interview context (role, question, skills) for accurate technical transcription. */
   getTranscriptionContext?: () => GeminiSttContext | undefined
-  onTranscriptionProvider?: (provider: 'gemini' | 'moonshine') => void
+  onTranscriptionProvider?: (provider: 'gemini' | 'deepgram' | 'moonshine') => void
 }
 
 export type MoonshineVadSttController = {
@@ -132,19 +132,21 @@ export type MoonshineVadSttController = {
 async function transcribeWithGeminiChunks(
   audio: Float32Array,
   context: GeminiSttContext | undefined,
-): Promise<string> {
+): Promise<{ text: string; provider: 'gemini' | 'deepgram' }> {
   if (audio.length <= MAX_GEMINI_CHUNK_SAMPLES) {
     const res = await transcribeWithGemini(audio, context)
-    return res.text
+    return { text: res.text, provider: res.provider }
   }
   const parts: string[] = []
+  let resolvedProvider: 'gemini' | 'deepgram' = 'gemini'
   for (let offset = 0; offset < audio.length; offset += MAX_GEMINI_CHUNK_SAMPLES) {
     const slice = audio.subarray(offset, Math.min(audio.length, offset + MAX_GEMINI_CHUNK_SAMPLES))
     if (slice.length < MIN_VAD_SAMPLES && parts.length > 0) break
     const res = await transcribeWithGemini(slice, context)
+    resolvedProvider = res.provider
     if (res.text.trim()) parts.push(res.text.trim())
   }
-  return parts.join(' ').replace(/\s+/g, ' ').trim()
+  return { text: parts.join(' ').replace(/\s+/g, ' ').trim(), provider: resolvedProvider }
 }
 
 export async function createMoonshineVadSttController(
@@ -172,8 +174,8 @@ export async function createMoonshineVadSttController(
       if (handlers.preferGeminiStt?.()) {
         if (isGeminiSttEnabled()) {
           try {
-            const text = await transcribeWithGeminiChunks(audio, handlers.getTranscriptionContext?.())
-            handlers.onTranscriptionProvider?.('gemini')
+            const { text, provider } = await transcribeWithGeminiChunks(audio, handlers.getTranscriptionContext?.())
+            handlers.onTranscriptionProvider?.(provider)
             return text
           } catch (err) {
             if (err instanceof GeminiSttUnavailableError && localReady()) {

@@ -65,7 +65,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.625rem;
-  margin: 0 0 0.75rem;
+  margin: 0 0 1rem;
   color: var(--ds-brand);
   font-size: var(--mk-text-xs, 0.75rem);
   font-weight: 800;
@@ -188,7 +188,7 @@
 /* ─── Band 1: Header & Segmented Intent Switcher ───────────────────────── */
 
 .hero {
-  padding: var(--hero-y, clamp(2rem, 3vw, 2.75rem)) 0 clamp(1.25rem, 2.25vw, 1.75rem);
+  padding: var(--hero-y, clamp(2.5rem, 4.5vw, 4rem)) 0 clamp(1.75rem, 3vw, 2.5rem);
   background: linear-gradient(180deg, var(--ds-surface-wash) 0%, var(--ds-bg) 100%);
   border-bottom: 1px solid var(--ds-border);
 }
@@ -212,7 +212,7 @@
 
 .heroLead {
   max-width: 58ch;
-  margin: 0.75rem 0 0;
+  margin: 1rem 0 0;
   color: var(--ds-text-secondary);
   font-size: var(--mk-text-lead, clamp(1.0625rem, 1.25vw, 1.1875rem));
   line-height: 1.6;
@@ -223,7 +223,7 @@
   flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0.25rem;
-  margin-top: 1.25rem;
+  margin-top: 1.75rem;
   background: var(--ds-neutral-soft);
   border: 1px solid var(--ds-border);
   border-radius: var(--radius-pill, 9999px);
@@ -255,19 +255,19 @@
 /* ─── Band 2: Natural-DOM 7:5 Studio ───────────────────────────────────── */
 
 .studioSection {
-  padding: var(--section-y-compact, clamp(1.65rem, 2.5vw, 2.25rem)) 0 var(--section-y, clamp(2rem, 3.2vw, 2.85rem));
+  padding: var(--section-y-compact, clamp(2.5rem, 4vw, 3.75rem)) 0 var(--section-y, clamp(3.5rem, 6vw, 5.5rem));
   background: var(--ds-bg);
 }
 
 .studioGrid {
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: var(--grid-gap, clamp(1rem, 2.2vw, 2rem));
+  gap: var(--grid-gap, clamp(1.25rem, 3vw, 2.5rem));
   align-items: start;
 }
 
 .formCard {
-  padding: clamp(1.25rem, 2.5vw, 2rem);
+  padding: clamp(1.5rem, 3vw, 2.5rem);
   border: 1px solid var(--ds-border);
   border-radius: var(--radius-showcase, 20px);
   background: var(--ds-surface);
@@ -279,7 +279,7 @@
 }
 
 .formIntro {
-  margin-bottom: 1.125rem;
+  margin-bottom: 1.5rem;
 }
 
 .formHeading {
@@ -292,16 +292,16 @@
 
 .formSub {
   max-width: 56ch;
-  margin: 0.4rem 0 0;
+  margin: 0.45rem 0 0;
   color: var(--ds-text-secondary);
   font-size: 0.96875rem;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: 0.9375rem;
+  gap: 1.125rem;
 }
 
 .inputGroup {
@@ -511,7 +511,7 @@
 .infoRail {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.25rem;
 }
 
 .queueBadge {
@@ -538,7 +538,7 @@
 }
 
 .railCard {
-  padding: 1.25rem;
+  padding: 1.5rem;
   border: 1px solid var(--ds-border);
   border-radius: var(--radius-card, 16px);
   background: var(--ds-surface);
@@ -591,10 +591,10 @@
 }
 
 .railNote {
-  margin: 0.75rem 0 0;
+  margin: 0.875rem 0 0;
   color: var(--ds-text-secondary);
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .railTitle {
@@ -608,12 +608,12 @@
 .agendaList,
 .pointerList {
   display: grid;
-  gap: 0.55rem;
-  margin: 0.75rem 0 0;
+  gap: 0.75rem;
+  margin: 1rem 0 0;
   padding-left: 1.25rem;
   color: var(--ds-text-secondary);
   font-size: 0.9375rem;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .pointerList {
@@ -626,8 +626,8 @@
 }
 
 .railShortcut {
-  margin: 0.875rem 0 0;
-  padding-top: 0.75rem;
+  margin: 1.125rem 0 0;
+  padding-top: 1rem;
   border-top: 1px solid var(--ds-border);
   color: var(--ds-text-secondary);
   font-size: 0.875rem;
@@ -636,7 +636,7 @@
 /* ─── Band 3: 3-Column Self-Service Quick Answers Strip ────────────────── */
 
 .quickSection {
-  padding: var(--section-y, clamp(2rem, 3.2vw, 2.85rem)) 0;
+  padding: var(--section-y, clamp(3.5rem, 6vw, 5.5rem)) 0;
   background: var(--ds-surface-subtle);
   border-top: 1px solid var(--ds-border);
 }
@@ -644,8 +644,8 @@
 .quickGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--grid-gap, clamp(1rem, 2.2vw, 2rem));
-  margin: 1.5rem 0 0;
+  gap: var(--grid-gap, clamp(1.25rem, 3vw, 2.5rem));
+  margin: 2.5rem 0 0;
   padding: 0;
   list-style: none;
 }
@@ -653,7 +653,7 @@
 .quickCell {
   display: flex;
   flex-direction: column;
-  padding-top: 1.125rem;
+  padding-top: 1.5rem;
   border-top: 1px solid var(--ds-border);
 }
 
@@ -663,7 +663,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  margin-bottom: 0.75rem;
+  margin-bottom: 1rem;
   border-radius: var(--radius-control, 10px);
   border: 1px solid var(--ds-brand-border);
   background: var(--ds-brand-soft);
@@ -680,10 +680,10 @@
 
 .quickText {
   max-width: 42ch;
-  margin: 0.4rem 0 0.75rem;
+  margin: 0.5rem 0 1rem;
   color: var(--ds-text-secondary);
   font-size: 0.96875rem;
-  line-height: 1.55;
+  line-height: 1.6;
   flex: 1;
 }
 
@@ -699,6 +699,7 @@
 /* ─── Reduced Motion Parity ────────────────────────────────────────────── */
 
 @media (prefers-reduced-motion: reduce) {
+
   .page *,
   .page *::before,
   .page *::after {
@@ -715,6 +716,7 @@
 /* ─── Responsive Breakpoints (960 / 639) ────────────────────────────────── */
 
 @media (max-width: 960px) {
+
   .studioGrid,
   .quickGrid {
     grid-template-columns: minmax(0, 1fr);

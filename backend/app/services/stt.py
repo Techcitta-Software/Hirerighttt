@@ -1,14 +1,19 @@
-"""Candidate speech-to-text: Gemini multimodal audio transcription in the same environment as TTS.
+"""Candidate speech-to-text: Deepgram Nova-3 primary with Gemini multimodal failover.
 
-Uses the same Gemini API keys, keep-alive HTTP pool, and key/model failover as TTS and question generation
-(`app.services.gemini_client`). Output is clean verbatim English text for each speech segment, with interview
-vocabulary hints (role, skills, active question) so technical terms and Indian English accents transcribe cleanly.
+When `DEEPGRAM_API_KEY` is set (and `STT_STREAM_PROVIDER` is not forced to `gemini`), both streaming WebSocket
+transcription (`streaming_stt.py`) and batch REST transcription (`/api/interview/stt`) use Deepgram Nova-3
+(`model=nova-3`, `language=en-IN` default, `smart_format=true`, skill `keyterm` biasing, silence gate, and
+confidence filtering for zero-hallucination verbatim capture).
 
-Configure in the repo-root .env (all optional):
+Configure in the repo-root .env:
 
-    STT_MODEL=gemini-3.5-flash-lite              primary STT model
-    STT_FALLBACK_MODELS=gemini-flash-lite-latest fallback STT model(s)
-    STT_ENABLED=false                            turn server-side Gemini STT off (falls back to on-device / browser STT)
+    STT_STREAM_PROVIDER=deepgram                 deepgram (default) | gemini
+    DEEPGRAM_API_KEY=...                         Deepgram API key for Nova-3 STT
+    DEEPGRAM_STT_MODEL=nova-3                    Deepgram model (default: nova-3)
+    DEEPGRAM_LANGUAGE=en-IN                      language/dialect hint (default: en-IN)
+    STT_MODEL=gemini-3.5-flash-lite              fallback Gemini REST STT model
+    STT_FALLBACK_MODELS=gemini-flash-lite-latest fallback Gemini model(s)
+    STT_ENABLED=false                            turn server-side STT off (falls back to on-device / browser STT)
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ import struct
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlencode
 
 from app.services import gemini_client
 
@@ -34,9 +40,13 @@ DEFAULT_STT_TIMEOUT_S = 10.0
 DEFAULT_STT_BUDGET_S = 18.0
 DEFAULT_STT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_STT_FALLBACK_MODELS = ("gemini-flash-lite-latest",)
+DEFAULT_DEEPGRAM_MODEL = "nova-3"
+DEFAULT_DEEPGRAM_LANGUAGE = "en-IN"
+DEEPGRAM_REST_URL = "https://api.deepgram.com/v1/listen"
+DEEPGRAM_MIN_CONFIDENCE = 0.30
 _SILENCE_MIN_SAMPLES = 800
-_SILENCE_RMS_THRESHOLD = 0.006
-_SILENCE_PEAK_THRESHOLD = 0.025
+_SILENCE_RMS_THRESHOLD = 0.0045
+_SILENCE_PEAK_THRESHOLD = 0.015
 
 _MIME_ALIASES = {
     "audio/x-wav": "audio/wav",
@@ -86,13 +96,37 @@ class SttResult:
     text: str
     model: str
     latency_ms: int
+    provider: str = "gemini"
+
+
+def deepgram_configured() -> bool:
+    return bool((os.environ.get("DEEPGRAM_API_KEY") or "").strip())
+
+
+def deepgram_model_name() -> str:
+    return (os.environ.get("DEEPGRAM_STT_MODEL") or DEFAULT_DEEPGRAM_MODEL).strip() or DEFAULT_DEEPGRAM_MODEL
+
+
+def deepgram_language() -> str:
+    return (os.environ.get("DEEPGRAM_LANGUAGE") or DEFAULT_DEEPGRAM_LANGUAGE).strip() or DEFAULT_DEEPGRAM_LANGUAGE
+
+
+def deepgram_active() -> bool:
+    """True when Deepgram is configured and not explicitly disabled via `STT_STREAM_PROVIDER=gemini`."""
+    if not deepgram_configured():
+        return False
+    provider = (os.environ.get("STT_STREAM_PROVIDER") or "").strip().lower()
+    return provider not in {"gemini", "gemini-live"}
+
+
+def active_stt_provider() -> str:
+    return "deepgram" if deepgram_active() else "gemini"
 
 
 def stt_enabled() -> bool:
-    return (
-        os.environ.get("STT_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
-        and gemini_client.gemini_configured()
-    )
+    if os.environ.get("STT_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return False
+    return deepgram_active() or gemini_client.gemini_configured()
 
 
 def stt_models() -> list[str]:
@@ -252,6 +286,134 @@ def parse_transcript_payload(raw_text: str, *, skills: Any = None) -> str:
     return candidate
 
 
+def deepgram_keyterms(skills: Any, *, limit: int = 30) -> list[str]:
+    """Sanitize candidate/role skill keywords for Deepgram Nova-3 plain-string `keyterm` biasing."""
+    out: list[str] = []
+    for term in _clean_skills(skills):
+        cleaned = re.sub(r"[\r\n,;]+", " ", term).strip()
+        if cleaned:
+            out.append(cleaned)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def deepgram_listen_params(
+    *,
+    model: str,
+    language: str,
+    skills: Any = None,
+    streaming: bool = False,
+    silence_ms: int = 750,
+) -> list[tuple[str, str]]:
+    """Build consistent Deepgram Nova-3 query parameters for both streaming WebSocket and batch REST."""
+    params: list[tuple[str, str]] = [
+        ("model", model),
+        ("language", language),
+        ("smart_format", "true"),
+        ("filler_words", "false"),
+    ]
+    if streaming:
+        params.extend(
+            [
+                ("encoding", "linear16"),
+                ("sample_rate", "16000"),
+                ("channels", "1"),
+                ("interim_results", "true"),
+                ("vad_events", "true"),
+                ("no_delay", "true"),
+                ("endpointing", str(silence_ms)),
+                ("utterance_end_ms", str(max(1000, silence_ms + 250))),
+            ]
+        )
+    for term in deepgram_keyterms(skills):
+        params.append(("keyterm", term))
+    return params
+
+
+def clean_deepgram_transcript(
+    transcript: str,
+    *,
+    confidence: float | None = None,
+    skills: Any = None,
+) -> str:
+    """Filter empty noise glitches, ultra-low-confidence non-speech, and prompt echoes from Deepgram transcripts."""
+    if confidence is not None and confidence < DEEPGRAM_MIN_CONFIDENCE:
+        return ""
+    candidate = " ".join(str(transcript or "").split()).strip()
+    if not candidate or _SILENCE_PLACEHOLDER_RE.match(candidate):
+        return ""
+    if set(candidate) <= {".", "…", ",", "!", "?", "-", ":", " "}:
+        return ""
+    if _is_prompt_echo(candidate, skills):
+        return ""
+    return candidate
+
+
+async def transcribe_audio_deepgram(
+    audio_bytes: bytes,
+    mime_type: str = "audio/wav",
+    *,
+    skills: Any = None,
+    client: Any = None,
+) -> SttResult:
+    """Transcribe pre-recorded audio bytes using Deepgram Nova-3 REST `/v1/listen` (with 1 transient retry)."""
+    api_key = (os.environ.get("DEEPGRAM_API_KEY") or "").strip()
+    if not api_key:
+        raise SttUnavailable("DEEPGRAM_API_KEY is not configured.")
+    model = deepgram_model_name()
+    language = deepgram_language()
+    params = deepgram_listen_params(model=model, language=language, skills=skills, streaming=False)
+    url = f"{DEEPGRAM_REST_URL}?{urlencode(params)}"
+    http = client or gemini_client.shared_http_client()
+    t0 = time.perf_counter()
+
+    res = None
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            res = await http.post(
+                url,
+                headers={
+                    "Authorization": f"Token {api_key}",
+                    "Content-Type": mime_type,
+                },
+                content=audio_bytes,
+                timeout=6.0,
+            )
+            status = getattr(res, "status_code", 500)
+            if getattr(res, "is_success", 200 <= status < 300):
+                break
+            # Fail fast on auth/payment/bad-input errors instead of wasting a 2nd Deepgram attempt.
+            if status in {400, 401, 402, 403, 404}:
+                raise SttUnavailable(f"Deepgram REST STT rejected request (HTTP {status})")
+            last_exc = SttUnavailable(f"Deepgram REST STT failed (HTTP {status})")
+        except SttUnavailable:
+            raise
+        except Exception as exc:
+            last_exc = SttUnavailable(f"Deepgram REST STT network error: {type(exc).__name__}")
+        if attempt == 0:
+            logger.info("Deepgram REST STT attempt 1 failed (%s); retrying once", last_exc)
+
+    if res is None or not getattr(res, "is_success", 200 <= getattr(res, "status_code", 500) < 300):
+        raise last_exc or SttUnavailable("Deepgram REST STT unavailable")
+
+    try:
+        body = res.json()
+    except Exception as exc:
+        raise SttUnavailable("Invalid Deepgram REST STT response") from exc
+
+    channels = ((body.get("results") or {}).get("channels") or []) if isinstance(body, dict) else []
+    alts = ((channels[0] if channels and isinstance(channels[0], dict) else {}).get("alternatives") or [])
+    alt = alts[0] if alts and isinstance(alts[0], dict) else {}
+    raw_text = str(alt.get("transcript") or "")
+    conf_raw = alt.get("confidence")
+    confidence = float(conf_raw) if isinstance(conf_raw, (int, float)) else None
+    text = clean_deepgram_transcript(raw_text, confidence=confidence, skills=skills)
+    latency_ms = max(0, round((time.perf_counter() - t0) * 1000))
+    return SttResult(text=text, model=model, latency_ms=latency_ms, provider="deepgram")
+
+
 async def transcribe_audio(
     audio_bytes: bytes,
     mime_type: str = "audio/wav",
@@ -261,18 +423,31 @@ async def transcribe_audio(
     skills: Any = None,
     client: Any = None,
 ) -> SttResult:
-    """Transcribe raw audio bytes via Gemini multimodal `generateContent` with key/model failover."""
+    """Transcribe raw audio bytes via Deepgram Nova-3 (when active) or Gemini multimodal failover."""
     if not stt_enabled():
-        raise SttUnavailable("Gemini STT disabled or not configured")
+        raise SttUnavailable("Voice transcription is disabled or not configured")
     if not audio_bytes:
-        return SttResult(text="", model="none", latency_ms=0)
+        return SttResult(text="", model="none", latency_ms=0, provider=active_stt_provider())
     if len(audio_bytes) > MAX_AUDIO_BYTES:
         raise ValueError(f"Audio clip exceeds maximum size ({MAX_AUDIO_BYTES} bytes).")
     normalized_mime = normalize_mime_type(mime_type)
     if normalized_mime not in ALLOWED_AUDIO_MIME_TYPES:
         raise ValueError(f"Unsupported audio format: {mime_type or 'unknown'}")
     if _wav_is_silent(audio_bytes, normalized_mime):
-        return SttResult(text="", model="silence-gate", latency_ms=0)
+        return SttResult(text="", model="silence-gate", latency_ms=0, provider=active_stt_provider())
+
+    if deepgram_active():
+        try:
+            return await transcribe_audio_deepgram(
+                audio_bytes,
+                normalized_mime,
+                skills=skills,
+                client=client,
+            )
+        except SttUnavailable as exc:
+            logger.warning("Deepgram REST STT failed (%s); falling back to Gemini if configured", exc)
+            if not gemini_client.gemini_configured():
+                raise
 
     t0 = time.perf_counter()
     encoded = base64.b64encode(audio_bytes).decode("ascii")
@@ -301,4 +476,4 @@ async def transcribe_audio(
 
     text = parse_transcript_payload(result.text, skills=skills)
     latency_ms = max(0, round((time.perf_counter() - t0) * 1000))
-    return SttResult(text=text, model=result.model, latency_ms=latency_ms)
+    return SttResult(text=text, model=result.model, latency_ms=latency_ms, provider="gemini")

@@ -70,9 +70,22 @@ def _content_tokens(text: str) -> set[str]:
     return {t for t in _tokens(text) if len(t) > 3 and t not in _STOP}
 
 
+_UNANSWERED_MARKERS = frozenset({"(no response provided)", "no response provided"})
+
+
+def normalize_answer_text(answer: Any) -> str:
+    """Treat placeholder empty-turn labels as empty strings so skipped/unanswered turns never score as words."""
+    text = str(answer or "").strip()
+    if not text:
+        return ""
+    if text.lower() in _UNANSWERED_MARKERS:
+        return ""
+    return text
+
+
 def assess_answer_quality(question: dict[str, Any], answer: str, ctx: dict[str, Any]) -> dict[str, Any]:
     """Return {"flags": [...], "multiplier": 0..1, "cap": int | None, "empty": bool}."""
-    text = str(answer or "").strip()
+    text = normalize_answer_text(answer)
     words = _tokens(text)
     n = len(words)
     flags: list[str] = []

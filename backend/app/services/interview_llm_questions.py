@@ -40,7 +40,7 @@ def _experienced_closing_turn_number() -> int:
     return EXPERIENCED_INTERVIEW_TURN_COUNT
 
 
-from app.services.gemini_client import generate_content_hedged  # noqa: E402
+from app.services.gemini_client import gemini_keys, generate_content_hedged  # noqa: E402
 from app.services.interviewer_persona import interviewer_name  # noqa: E402
 from app.services.interview_skill_subtopics import is_too_broad, similar_to_any  # noqa: E402
 from app.services.interview_jd_plan import (  # noqa: E402
@@ -61,18 +61,20 @@ from app.services.interview_jd_plan import (  # noqa: E402
 def _system_prompt(*, turn: int, total: int, role: str, level: str) -> str:
     from app.services.interview_jd_plan import difficulty_line
 
-    return f"""You are {interviewer_name()}, a professional interviewer. Generate exactly ONE interview question as JSON only.
+    return f"""You are {interviewer_name()}, an attentive, conversational AI interviewer. Generate exactly ONE interactive next interview turn as JSON only.
 Turn {turn} of {total}. Role: {role}. Experience: {level}.
 Rules:
-- Sound natural, one clear idea, short sentences (at most two sentences, under 45 words).
+- When lastAnswer is non-empty, open with ONE concise, genuine phrase reacting to something concrete the candidate just said (or briefly acknowledging their point), then flow naturally into ONE clear question (total under 48 words, at most two short sentences).
 - Be specific, never generic: name the exact skill, tool, project or employer the question is about. "Tell me about
   yourself" or "What are your strengths" style questions are not allowed.
 - {difficulty_line(level)}
+- If plannedTopic or plannedQuestion is provided in the payload, stay aligned with that topic/category smoothly while reacting naturally to lastAnswer.
 - Never repeat or rephrase anything in priorQuestions or previouslyAsked (this candidate's earlier interviews); cover a new angle.
 - Theory/skill turns: one SPECIFIC concept inside the skill (e.g. Machine Learning -> L1 vs L2 regularisation), never
   "what is <skill>" or "why use <skill>". NO scenarios, NO "tell me about a time", NO hypotheticals, NO live coding.
-- Experience/project turns: may reference resume context when provided.
+- Experience/project turns: may reference resume context and lastAnswer.
 - Never invent employers or projects not in the payload.
+- Strict resume grounding: every question MUST anchor to skills, tools, experience, or projects evidenced in candidateSummary / resumeSnippet (or JD context when provided); never invent unrelated technologies absent from the candidate's resume.
 Return ONLY: {{"question":{{"text":"...","category":"Technical|Experience|Problem Solving|Communication","keywords":["..."],"hint":"...","topic":"..."}}}}"""
 
 
@@ -101,6 +103,7 @@ Rules:
 - "previouslyAsked" lists questions from this candidate's earlier interviews: never repeat, rephrase or reuse their concept.
   This includes the opening and project turns: ask about a different part of their work, project or responsibility.
 - Be specific, never generic: every question names the exact skill, tool, project or employer it is about.
+- Strict resume grounding: ask ONLY about skills, tools, frameworks, roles, and projects explicitly evidenced in candidateSummary / resumeSnippet (or JD context when provided); never ask about technologies absent from the candidate's resume.
 - {difficulty_line(level)}
 - If the payload has "alreadyAsked", those questions are already in the session: never repeat or rephrase them.
 Return ONLY: {{"questions":[{{"turnNumber":1,"question":{{"text":"...","category":"...","keywords":["..."],"hint":"...","topic":"...","subtopic":"..."}}}}, ...]}}"""
@@ -189,6 +192,14 @@ def _resume_grounded_role_skills(role: str, profile: dict[str, Any], ctx: dict[s
         name = str(s).strip()
         if name and not any(_same_skill(name, c) for c in chosen):
             chosen.append(name)
+    if len(chosen) < MAX_ROLE_SKILLS and ctx.get("resumeSnippet"):
+        from app.services.interview_agent import _extract_tokens
+
+        for tok in _extract_tokens(str(ctx.get("resumeSnippet") or ""), catalog):
+            if len(chosen) >= MAX_ROLE_SKILLS:
+                break
+            if tok and not any(_same_skill(tok, c) for c in chosen):
+                chosen.append(tok)
     return chosen[:MAX_ROLE_SKILLS] or catalog[:MAX_ROLE_SKILLS]
 
 
@@ -330,19 +341,21 @@ def _nontech_plan_overlap(plan: dict[int, dict[str, Any]], previous: list[str]) 
     return hits
 
 
-def _fresh_nontech_plan(anchors: dict[str, str], seed: str, previous: list[str]) -> dict[int, dict[str, Any]]:
+def _fresh_nontech_plan(
+    anchors: dict[str, str], seed: str, previous: list[str], *, fresher: bool | None = None
+) -> dict[int, dict[str, Any]]:
     """The interview's own seed picks the scenarios and competencies (it used to be the employer and title, so every
     interview with the same resume got the same ones). With earlier interviews, try a few seeds and keep the plan
     that repeats the fewest of them."""
     seed = seed or "default"
-    best = _turn_plan_non_technical(anchors, seed=seed)
+    best = _turn_plan_non_technical(anchors, seed=seed, fresher=fresher)
     if not previous:
         return best
     best_overlap = _nontech_plan_overlap(best, previous)
     for attempt in range(1, 24):
         if best_overlap == 0:
             break
-        cand = _turn_plan_non_technical(anchors, seed=f"{seed}-{attempt}")
+        cand = _turn_plan_non_technical(anchors, seed=f"{seed}-{attempt}", fresher=fresher)
         overlap = _nontech_plan_overlap(cand, previous)
         if overlap < best_overlap:
             best, best_overlap = cand, overlap
@@ -516,7 +529,15 @@ def _thinking_level() -> str | None:
     return None if value in ("", "off", "default", "none") else value
 
 
-async def _gemini_generate(system: str, user: str, *, temperature: float, max_tokens: int = 2048) -> str:
+async def _gemini_generate(
+    system: str,
+    user: str,
+    *,
+    temperature: float,
+    max_tokens: int = 2048,
+    hedge_after: float = 2.5,
+    cap: float = 9.0,
+) -> str:
     """Generate JSON with key rotation and model fallback. Returns "" only if every key and model failed.
 
     Latency: JSON output mode (no prose or code fences to retry on) and minimal thinking."""
@@ -527,8 +548,8 @@ async def _gemini_generate(system: str, user: str, *, temperature: float, max_to
         max_tokens=max_tokens,
         json_mode=True,
         thinking=_thinking_level(),
-        hedge_after=2.5,
-        cap=9.0,
+        hedge_after=hedge_after,
+        cap=cap,
     )
     return result.text if result else ""
 
@@ -536,7 +557,12 @@ async def _gemini_generate(system: str, user: str, *, temperature: float, max_to
 async def generate_adaptive_question_llm(input: dict) -> dict:
     from app.services.interview_api import llm_configured, summarize_profile
 
+    planned_q = input.get("plannedQuestion")
+    planned_ok = isinstance(planned_q, dict) and len(str(planned_q.get("text") or "").strip()) >= 24
+
     if not llm_configured():
+        if planned_ok:
+            return planned_q
         raise InterviewLlmQuestionError(
             "LLM_QUESTION_REQUIRED",
             "Interview questions require GEMINI_API_KEY on the server.",
@@ -575,6 +601,10 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
         "previouslyAsked": previous_questions[-30:] or None,
         "lastAnswer": (input.get("lastAnswer") or "").strip() or None,
     }
+    if planned_ok:
+        payload["plannedQuestion"] = str(planned_q.get("text") or "").strip()[:300]
+        if planned_q.get("topic"):
+            payload["plannedTopic"] = str(planned_q.get("topic"))[:100]
     if nontech:
         from app.services.interview_api import _is_fresher
         from app.services.interview_question_model import resume_question_anchors
@@ -583,9 +613,11 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
         fresher = _is_fresher(profile, level, ctx)
         anchors = resume_question_anchors(profile, fresher=fresher)
         if is_fallback_turn:
-            nt_meta = _nontech_fallback_meta(anchors)
+            nt_meta = _nontech_fallback_meta(anchors, history)
         else:
-            planned = _turn_plan_non_technical(anchors)
+            planned = _fresh_nontech_plan(
+                anchors, str(input.get("varietySeed") or ""), previous_questions, fresher=fresher
+            )
             nt_meta = planned.get(turn) or planned[1]
         payload["anchors"] = anchors
         payload["purpose"] = nt_meta["purpose"]
@@ -605,12 +637,25 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
                 "said in lastAnswer or about their most recent role. Do not introduce a new unrelated technical topic."
             )
     user = json.dumps(payload)
-    deadline = time.time() + REQUEST_DEADLINE_SECONDS
-    for temperature in (0.55, 0.35, 0.22):
+    # Brisk live follow-up cap when a planned fallback exists so the conversation stays snappy and interactive.
+    deadline = time.time() + (4.2 if planned_ok else REQUEST_DEADLINE_SECONDS)
+    temps = (0.55, 0.3) if planned_ok else (0.55, 0.35, 0.22)
+    single_key = len(gemini_keys()) <= 1
+    for temperature in temps:
         if time.time() > deadline:
             break
-        raw = await _gemini_generate(system, user, temperature=temperature)
-        q = _parse_question(raw, prior)
+        req_cap = 4.0 if planned_ok else 9.0
+        # Avoid dual-model speculative fan-out against a single key's quota; fail over immediately on error instead.
+        req_hedge = req_cap if single_key else (1.6 if planned_ok else 2.5)
+        raw_text = await _gemini_generate(
+            system,
+            user,
+            temperature=temperature,
+            max_tokens=1024 if planned_ok else 2048,
+            hedge_after=req_hedge,
+            cap=req_cap,
+        )
+        q = _parse_question(raw_text, prior)
         if q and previous_questions and similar_to_any(str(q.get("text") or ""), previous_questions):
             q = None
         if q and nontech and nt_meta is not None and not _nontech_text_ok(q["text"], str(nt_meta.get("anchor") or "")):
@@ -619,6 +664,8 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
             q = _stamp_nontech_question(q, nt_meta, anchors)
         if q:
             return q
+    if planned_ok:
+        return planned_q
     prior_texts = [p for p in prior if p] + previous_questions
     if nontech and nt_meta is not None:
         _log.warning("Live interview question: local fallback for turn %s (Gemini produced nothing usable)", turn)

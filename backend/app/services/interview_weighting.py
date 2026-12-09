@@ -150,7 +150,12 @@ def compute_weighted_score(
             "otherQuestionWeight": round(w_other, 1),
             "roleFitWeight": round(role_weight, 1),
             "plannedQuestions": n_tech + n_other,
-            "answeredQuestions": sum(1 for x in answered if str(x["analysis"].get("answer") or "").strip()),
+            "answeredQuestions": sum(
+                1
+                for x in answered
+                if str(x["analysis"].get("answer") or "").strip().lower()
+                not in ("", "(no response provided)", "no response provided")
+            ),
             "questionPoints": round(earned, 1),
             "roleFitPoints": round(role_points, 1),
             "roleFitScore": max(0, min(100, int(role_fit_score))),

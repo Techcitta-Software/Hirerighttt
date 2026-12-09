@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ProfileFormData } from '../data/wizard'
+import type { WizardStep } from '../data/wizard'
 import { candidateFullName, firstName, getInterviewResult, getUser } from '../lib/store'
 import { finalizePendingJobApplication, getPendingJob, resolveInterviewJobContext } from '../lib/pendingJobApply'
 import { interviewDurationMinutes } from '../lib/interviewDuration'
@@ -9,7 +10,7 @@ import styles from './CompleteStep.module.css'
 
 interface CompleteStepProps {
   data: ProfileFormData
-  onEditStep: (step: 2 | 3 | 4) => void
+  onEditStep: (step: WizardStep) => void
 }
 function Icon({ kind }: { kind: 'calendar' | 'clock' | 'video' | 'info' | 'bell' | 'mail' | 'phone' }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -57,7 +58,7 @@ export function CompleteStep({ data, onEditStep }: CompleteStepProps) {
   const timeText = scheduled ? `${scheduled.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).toUpperCase()} (IST)` : 'Choose your interview time'
   const message = `Hi ${name},\n\nYour ${minutes}-minute AI interview ${scheduled ? 'is scheduled' : 'is ready to schedule'}.\n${scheduled ? `${dateText}\n${timeText}\n` : ''}\nWe look forward to meeting you!\n\n– Team HireRight`
   function downloadCalendar() {
-    if (!scheduled) { onEditStep(4); return }
+    if (!scheduled) { onEditStep(2); return }
     // The calendar event opens the candidate's own invite link (their slot, their job), not a generic interview.
     const inviteLink = localStorage.getItem('hireright.lastInviteUrl') || `${window.location.origin}/interview`
     const stamp = (date: Date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
@@ -144,7 +145,7 @@ export function CompleteStep({ data, onEditStep }: CompleteStepProps) {
               your work ready and answer in your own words.
             </p>
             <div className={styles.guideActions}>
-              <button type="button" onClick={() => onEditStep(4)}>Change interview time</button>
+              <button type="button" onClick={() => onEditStep(2)}>Change interview time</button>
               <button type="button" onClick={openInviteLink}>Open interview link</button>
             </div>
           </div>

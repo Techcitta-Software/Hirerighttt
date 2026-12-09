@@ -139,7 +139,10 @@ def client_ip(request: Request) -> str:
 # Entries live briefly and are dropped on logout / password reset (forget_sessions). The cache is per worker
 # process: a logout or password reset handled by ANOTHER worker takes effect here within this TTL (V-18), so it is
 # kept short. SESSION_CACHE_TTL_SECONDS=0 disables it.
-_SESSION_CACHE: dict[str, tuple[str, float]] = {}
+from collections import OrderedDict
+
+_SESSION_CACHE: OrderedDict[str, tuple[str, float]] = OrderedDict()
+_SESSION_CACHE_MAX = 25000
 try:
     _SESSION_CACHE_TTL_S = max(0.0, float(__import__("os").environ.get("SESSION_CACHE_TTL_SECONDS", "20") or 20))
 except ValueError:
@@ -154,15 +157,18 @@ def _cached_session_email(token: str) -> str | None:
     if time.monotonic() >= expires:
         _SESSION_CACHE.pop(token, None)
         return None
+    _SESSION_CACHE.move_to_end(token)
     return email
 
 
 def remember_session(token: str, email: str) -> None:
     if _SESSION_CACHE_TTL_S <= 0:
         return
-    if len(_SESSION_CACHE) > 5000:
-        _SESSION_CACHE.clear()
+    if token in _SESSION_CACHE:
+        _SESSION_CACHE.move_to_end(token)
     _SESSION_CACHE[token] = (email, time.monotonic() + _SESSION_CACHE_TTL_S)
+    while len(_SESSION_CACHE) > _SESSION_CACHE_MAX:
+        _SESSION_CACHE.popitem(last=False)
 
 
 def forget_sessions(*, token: str | None = None, email: str | None = None) -> None:
@@ -241,6 +247,45 @@ def merge_interview_profile(db: dict[str, Any], email: str, body_profile: dict |
     # One rule for the name everywhere: the name on the resume wins (a name the browser sends that contradicts the
     # resume is ignored); only without a readable resume name does the signup name take over.
     return apply_resume_name(merged, account.get("name") if account else "")
+
+
+ONBOARDING_COMPLETE_STEPS = 5
+
+
+def mark_candidate_onboarding_complete(
+    db: dict[str, Any],
+    email: str,
+    *,
+    interview_notes: str | None = None,
+    started_interview: bool = False,
+) -> bool:
+    """Ensure a candidate who started an interview or booked a slot does not get sent back to onboarding."""
+    em = str(email or "").strip().lower()
+    if not em:
+        return False
+    profiles = db.setdefault("profiles", {})
+    prev = dict(profiles.get(em) or {})
+    changed = False
+    try:
+        current_steps = int(prev.get("completedSteps") or 0)
+    except (TypeError, ValueError):
+        current_steps = 0
+    if current_steps < ONBOARDING_COMPLETE_STEPS:
+        prev["completedSteps"] = ONBOARDING_COMPLETE_STEPS
+        changed = True
+    if started_interview and not prev.get("hasStartedInterview"):
+        prev["hasStartedInterview"] = True
+        changed = True
+    if interview_notes and not str(prev.get("interviewNotes") or "").startswith("Scheduled:"):
+        prev["interviewNotes"] = interview_notes
+        changed = True
+    if not changed:
+        return False
+    from datetime import datetime, timezone
+
+    prev["updatedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    profiles[em] = prev
+    return True
 
 
 def merge_turn_into_interview_history(history: list, last_question: dict | None, last_answer: str) -> list:

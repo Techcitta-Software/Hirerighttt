@@ -95,7 +95,7 @@ export function countWords(text: string): number {
 
 /** Said at the very end of an answer: move to the next question now. */
 const ANSWER_DONE_RE =
-  /(?:^|[\s,.;!?])(next question|that'?s my answer|that is my answer|that's it for this (one|question)|move on to the next( one| question)?|let'?s move on|skip (this|the) question|skip question)[\s.!?]*$/i
+  /(?:^|[\s,.;!?])((?:go\s+to\s+(?:the\s+)?)?next question(?:\s+please)?|that'?s my answer|that is my answer|that'?s it(?:\s+for this(?:\s+(?:one|question))?)?|let'?s\s+(?:move|go)\s+on(?:\s+to the next(?:\s+(?:one|question))?)?|move on(?:\s+to the next(?:\s+(?:one|question))?)?(?:\s+please)?|skip (?:this|the) question|skip this one|i(?:'m| am)\s+done\s+with\s+this(?:\s+(?:one|question))?)[\s,.!?]*$/i
 /** A reply that is nothing but "skip" / "pass" (a bare "skip" at the end of a real answer is not a command). */
 const SKIP_ONLY_RE = /^(ok(ay)?[,.]?\s+)?(please\s+)?(skip|pass)( (it|this|this one))?(,?\s*please)?[.!]*$/i
 
@@ -319,7 +319,7 @@ export function decideAnswerTick(input: AnswerTickInput): AnswerTickDecision {
   const text = input.transcript.trim()
   const sinceSpeech = input.lastSpeechAt ? input.now - input.lastSpeechAt : Number.POSITIVE_INFINITY
   if (text && answerDoneCommand(text) !== null && !busy && !input.commandsMuted) return 'submit-now'
-  const voiceDone = voiceAnswerComplete({
+  const voiceDone = !input.typedDraft && voiceAnswerComplete({
     transcript: text,
     lastSpeechAt: input.lastSpeechAt,
     now: input.now,
@@ -389,7 +389,9 @@ export function answerTickWakeAt(input: AnswerTickInput): number {
     times.push(input.lastSpeechAt + Math.max(SPEECH_SETTLE_MS, answerSilenceMs(text, input.lipsStill)))
   }
   const lastSign = Math.max(input.lastSpeechAt || 0, input.lastActivityAt || 0)
-  const quietTracked = words < MIN_ANSWER_WORDS && !input.typedDraft && !input.muted
+  // Only schedule the unanswered silence nudge / skip timer while no spoken answer has started yet;
+  // otherwise shouldSuppressNoAnswerAdvance ignores it and returning a past timestamp would spin ticks at 15ms.
+  const quietTracked = words === 0 && !input.lastSpeechAt && !input.typedDraft && !input.muted
   if (quietTracked && !input.nudged) {
     times.push(Math.max(input.answerWindowStartedAt, lastSign) + SILENCE_NUDGE_MS)
   }

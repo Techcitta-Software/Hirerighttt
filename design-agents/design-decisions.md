@@ -95,3 +95,14 @@
       - In **Demo mode**: 3-step Walkthrough Agenda + direct `Open free organisation workspace →` (`/organizations/signup`) shortcut.
       - In **Support mode**: Quick Candidate & Billing Pointers (`₹0` first interview / `₹89` retake guide → `/pricing`, `360° Report` → `/career-view`, `Privacy Policy` → `/privacy`).
 - **Band 2 — Crisp `3-Column` Quick Answers Band (`#f6f6fb`):** 3 hairline-top answers (Previewing Ava, How `₹89` retakes & `₹0` job invites work, Instant organisation workspaces).
+
+
+---
+
+## Revision v2 — Streamlined Layout, Old Why Us Restored & Section Spacing Spec
+
+**Resolved Decision (Agent 01 + 07/08/11 + 09):** Honor every user directive cleanly:
+1. **Home Hero (`/`)**: Remove the right-side hero preview card (`.heroFigure` / `Ava · Career preview`) shown in the user's screenshot; convert Hero to a clean single-column editorial layout (`max-width: 760px` inside `.mkContainer`) preserving `Start free interview →` (`/signup`), `Try a sample question` (`ConversationPreviewDialog`), `See sample 360° Report` (`#report`), and `Explore Organisations →` (`/organizations`). Keep `ReportPreview` in Band 3 (`#report`).
+2. **Why Us (`/why`)**: Restore the **old 4-band structure (`e7f094e`)** polished onto `--ds-*` tokens, `1280px` `.mkContainer`, Sentence Case, `Georgia` italic focus words, tight section padding, restored animated orbital `? / POSSIBILITY / OPPORTUNITY` SVG (`aria-hidden="true"`, paused cleanly under `@media (prefers-reduced-motion: reduce)`), compact 3-row Audience Comparison (`Where it starts`, `What you get`, `What comes next` + `.compareRow.tableHead { display: none; }` mobile fix + concise dynamic CTAs), 3-tab `"We start by listening."`, and Dark `#141638` Closing Band linking `/signup` and `/organizations` (removing the extra Band 4 Governance grid while retaining concise privacy/human-led pledges in Bands 2–3).
+3. **Global Tight Spacing (`system.css` & CSS Modules)**: Update `--section-y` (`clamp(2rem, 3.2vw, 2.85rem)`), `--section-y-compact` (`clamp(1.65rem, 2.5vw, 2.25rem)`), `--hero-y` (`clamp(2rem, 3vw, 2.75rem)`), and `--grid-gap` (`clamp(1rem, 2.2vw, 2rem)`), cutting dead vertical margins across Home, Why Us, Organisations, Pricing, and Contact Us.
+4. **Non-Wordy Essential Copy Across All 5 Pages**: Remove redundant implementation jargon (`30–20,000 chars`, `HMAC-verified`, `S3`, `VideoProctorTimeline` code symbol, `730-day audit`, `24h/2h reminders`, `3 self-reschedules`, `(70% skill match / 30% JD overlap)`), drop duplicate `HeroFilm` chips inside `RecruiterPage`, simplify Pricing cards/matrix/limits/FAQs to short scannable lines, and streamline Contact Info Rail & Quick Answers while preserving all interactive behavior, `?tab=organizations`, `?demo=1`, `POST /api/contact`, `after <= before` estimator clamp, and auth-aware retake routing.

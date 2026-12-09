@@ -1,0 +1,64 @@
+{
+ "generated_at": "2026-12-08T13:34:42.604976Z",
+ "source": {
+  "bucket": "src",
+  "region": "us-east-1",
+  "prefix": ""
+ },
+ "dest": {
+  "bucket": "dst",
+  "region": "ap-south-2",
+  "env": "dev"
+ },
+ "refs_provided": false,
+ "summary": {
+  "objects": 1,
+  "bytes": 10,
+  "by_prefix": {
+   "users/*/video/": {
+    "objects": 1,
+    "bytes": 10,
+    "moves": 1
+   }
+  },
+  "by_class": {
+   "unknown": 1
+  },
+  "by_action": {
+   "copy": 1
+  },
+  "by_state": {
+   "error": 1
+  },
+  "moves_pending": 1,
+  "moves_bytes": 10,
+  "orphans": 0,
+  "qa_test_objects": 0,
+  "duplicate_redundant_copies": 0,
+  "duplicate_groups": 0,
+  "biometric": 0,
+  "email_in_key": 0,
+  "unmapped_reasons": {},
+  "purge_candidates": 0
+ },
+ "rows": [
+  {
+   "old_key": "users/0da8fb5444dce4a1/video/039fb70e3a6fdbeeb4fb260c.webm",
+   "new_key": "dev/candidates/0da8fb5444dce4a1/interviews/039fb70e3a6fdbeeb4fb260c/recording.webm",
+   "size": 10,
+   "etag": "93656d3e8b20783e498522df4c0c7492",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "video/webm",
+   "group": "users/*/video/",
+   "kind": "recording",
+   "cls": "unknown",
+   "action": "copy",
+   "flags": [],
+   "retention": "media-30d",
+   "file_id": null,
+   "reason": null,
+   "state": "error",
+   "error": "InternalError"
+  }
+ ]
+}

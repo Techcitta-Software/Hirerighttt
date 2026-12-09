@@ -131,3 +131,32 @@
 - **Accessible Form Contract (`POST /api/contact`):**
   - Fields: `Full Name` (max 120), `Email Address` (mode-aware placeholder/label — NOT `"Work Email"` in General Support mode!), `Organisation / Context` hint inside `Message` (5–4,000 chars, comfortable generous `>=140px` height!), `Privacy Consent` checkbox linking `/privacy`.
   - Complete client validation + `429` rate-limit recovery copy + accessible confirmation screen with reset focus restoration.
+
+
+---
+
+## Revision v2 — Compact & Non-Wordy Copy Matrix + Old Why Us Restoration
+
+> **User Feedback Rules:** Keep copy crisp and non-wordy across all 5 pages, drop repetitive implementation jargon (`30–20,000 chars`, `HMAC-verified`, `S3`, `VideoProctorTimeline`, `730-day audit`, `24h/2h reminders`), remove the Home Hero preview card (`Ava · Career preview`), restore the old 4-band `Why Us` experience cleanly, and cut vertical spacing between sections.
+
+### 1. Home (`/`)
+- **Hero (Single-Column, NO Hero Preview Card):** Eyebrow `AI career interviews`; H1 `There are plenty of jobs. Which ones fit you?`; 1-sentence subtitle; `Start free interview →` (`/signup`) + `Try a sample question`; `₹0 first interview & job invites · Speak or type · ~15 minutes`; `#report` & `/organizations` links.
+- **How It Works (3 concise steps):** `01 Add your background` · `02 Talk with Ava` · `03 Get your 360° Report`.
+- **What You Get (`#report`):** Preserves the interactive-free `ReportPreview` `<figure>` beside 5 crisp checklines and `/career-view` link.
+- **Built for Fairness (4 one-line points):** Résumé-grounded questions (people always decide) · Speak or type anytime · Single-person camera check (no facial recognition) · Private until you share.
+- **Before You Start (6 concise Q&As):** Short 1–2 sentence answers covering ₹0/₹89 pricing, camera/mic need, voice/type equality with Ava (Ananya/Arjun), non-biometric camera check, consent-first recording, and visibility control.
+
+### 2. Why Us (`/why`) — Old 4-Band Structure Restored & Polished
+- **Band 1 — Hero:** `Good people are easy to miss.` + restored orbital `? / POSSIBILITY / OPPORTUNITY` SVG + crisp `Start free interview →` (`/signup`) & `Compare the journey ↓` (`#difference`) actions + `For hiring teams →` (`/organizations`).
+- **Band 2 — Audience Comparison (`#difference`, 3 concise rows):** `Where it starts`, `What you get`, `What comes next` for `"I'm looking for work"` | `"I'm hiring"`, plus concise adaptive action row & human-decision footnote.
+- **Band 3 — Listening Showcase (`#product`, 3 tabs):** `01 The conversation` (`Tell us the parts a CV leaves out.`), `02 Your 360° view` (`See a little more of the picture.` + `/career-view` link), `03 What comes next` (`Take one useful step.` + `/privacy` link).
+- **Band 4 — Dark Closing:** `The next opportunity deserves a better conversation.` + `Start my conversation →` (`/signup`) & `I'm hiring →` (`/organizations`).
+
+### 3. Organisations (`/organizations`)
+- Streamline hero bullets, 4-step workflow (`01 Post your JD` -> `04 Review & shortlist`), composite/proctor evidence descriptions, and `HeroFilm` (remove duplicate inner badge pills) to plain, direct language preserving truthful claims (`20-min` role interviews, `₹0` for candidates, `50`/day invites, `65/35` ranking, integrity markers, shortlist undo, CSV/`25`-ZIP export, guarded `after <= before` estimator, humans decide).
+
+### 4. Pricing (`/pricing`)
+- Keep crisp Hero + `?tab=organizations` tabs (`For job seekers` | `For hiring teams`), concise 4-line feature lists on cards (`Candidate Free ₹0` vs `Career Retake ₹89`, `Organisation Workspace ₹0` vs `Guided Onboarding Custom`), compact comparison table, clean `4`-tile limits ledger (`₹0`, `₹89`, `2 MB`, `50 / day` — or concise scannable grid without bloat), 5 concise 1–2 line FAQs, and dark closing band.
+
+### 5. Contact Us (`/contact`)
+- Simple Natural-DOM `7:5` Studio: Form Left (`Full name`, `Work email` / `Email address`, `Message` `>= 160px`, `0 / 4,000` counter, `/privacy` consent, `429` email fallback, focus-managed `role="status"` success) + concise Info Rail Right (`Mon – Fri, 9:00 AM – 7:00 PM IST`, `support@hirerighttt.com`, concise walkthrough bullets / support links) + compact 3-col Quick Answers strip.

@@ -6,10 +6,18 @@
  * falls back to whatever result is already stored).
  */
 
+export type InterviewFinishQaItem = {
+  category?: string
+  topic?: string
+  question: string
+  answer: string
+}
+
 export type InterviewFinishMeta = {
   role: string
   level: string
   startedAt: string
+  qa?: InterviewFinishQaItem[]
 }
 
 export type InterviewFinishStatus = 'pending' | 'done' | 'failed'

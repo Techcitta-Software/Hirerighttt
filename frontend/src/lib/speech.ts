@@ -15,7 +15,9 @@ import {
   speakNeural,
   unlockNeuralAudio,
   type NeuralVoicePath,
+  type SpeechVisemeMetrics,
 } from './neuralVoice'
+export type { SpeechVisemeMetrics }
 import {
   activeInterviewerOrDefault,
   setActiveInterviewer,
@@ -74,7 +76,7 @@ const FEMALE_VOICE_NAMES =
  * A device voice's gender from its name (browsers do not expose it). Microsoft Ravi / Prabhat are male, Heera /
  * Neerja female; Google's unlabelled English voices (US, India) are female. null = unknown.
  */
-export function voiceGender(v: Pick<SpeechSynthesisVoice, 'name'>): InterviewerGender | null {
+export function voiceGender(v: Pick<SpeechSynthesisVoice, 'name'>): InterviewerGender | 'male' | null {
   const name = (v.name || '').toLowerCase()
   if (/\bfemale\b/.test(name)) return 'female'
   if (/\bmale\b/.test(name)) return 'male'
@@ -128,8 +130,138 @@ export function applyInterviewerSession(sessionId: string | null, persona: Inter
 
 let speakGeneration = 0
 
+const WORD_PULSE_MS = 450
+const WORD_STALE_AFTER_END_MS = 700
+
+type DeviceBoundaryState = {
+  active: boolean
+  generation: number
+  hasBoundary: boolean
+  wordStartMs: number
+  wordEndMs: number
+  wide: number
+  round: number
+  openEmphasis: number
+}
+
+const deviceBoundary: DeviceBoundaryState = {
+  active: false,
+  generation: 0,
+  hasBoundary: false,
+  wordStartMs: 0,
+  wordEndMs: 0,
+  wide: 0,
+  round: 0,
+  openEmphasis: 0,
+}
+
+function resetDeviceBoundaryState(): void {
+  deviceBoundary.active = false
+  deviceBoundary.hasBoundary = false
+  deviceBoundary.wordStartMs = 0
+  deviceBoundary.wordEndMs = 0
+  deviceBoundary.wide = 0
+  deviceBoundary.round = 0
+  deviceBoundary.openEmphasis = 0
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return value <= 0 ? 0 : value >= 1 ? 1 : value
+}
+
+function extractWordAt(text: string, charIndex: number, charLength?: number): string {
+  if (!Number.isFinite(charIndex) || charIndex < 0 || charIndex >= text.length) return ''
+  if (typeof charLength === 'number' && charLength > 0) {
+    const slice = text.slice(charIndex, charIndex + charLength).trim()
+    if (slice) return slice.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, '')
+  }
+  let start = charIndex
+  while (start < text.length && /\s/.test(text[start])) start += 1
+  if (start >= text.length) return ''
+  let end = start
+  while (end < text.length && !/\s/.test(text[end])) end += 1
+  return text.slice(start, end).replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, '')
+}
+
+function analyzeWordVowels(word: string): { wide: number; round: number; open: number } {
+  const clean = String(word ?? '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '')
+  if (!clean) return { wide: 0, round: 0, open: 0 }
+
+  // Ignore a silent trailing 'e' in multi-vowel words like "make", "home", "code" (keep "see", "me", "the").
+  const silentTrailingE =
+    clean.length >= 4 && clean.endsWith('e') && !clean.endsWith('ee') && /[aeiouy]/.test(clean.slice(0, -1))
+  const end = silentTrailingE ? clean.length - 1 : clean.length
+
+  let wideWeight = 0
+  let roundWeight = 0
+  let openWeight = 0
+
+  for (let i = 0; i < end; i += 1) {
+    const ch = clean[i]
+    if (ch === 'e' || ch === 'i') {
+      wideWeight += 1
+    } else if (ch === 'y') {
+      const initialGlide = i === 0 && end > 1 && /[aeiou]/.test(clean[1])
+      wideWeight += initialGlide ? 0.35 : 1
+    } else if (ch === 'o' || ch === 'u' || ch === 'w') {
+      roundWeight += 1
+    } else if (ch === 'a') {
+      openWeight += 1
+    }
+  }
+
+  const total = wideWeight + roundWeight + openWeight
+  if (total <= 0) return { wide: 0, round: 0, open: 0.45 }
+
+  const wideRaw = wideWeight / total
+  const roundRaw = roundWeight / total
+  const wide = clamp01(wideRaw * (1 - roundRaw * 0.75))
+  const round = clamp01(roundRaw * (1 - wideRaw * 0.75))
+  const open = clamp01(0.65 + 0.35 * (openWeight / total))
+  return { wide, round, open }
+}
+
+/**
+ * Classifies a spoken word's dominant lip shape (`wide` vs `round`) from its vowel/glide letters:
+ * `'e'|'i'|'y'` drives `wide`, `'o'|'u'|'w'` drives `round`, and `'a'` stays neutral/open.
+ */
+export function classifyWordViseme(word: string): { wide: number; round: number } {
+  const { wide, round } = analyzeWordVowels(word)
+  return { wide, round }
+}
+
+/**
+ * Real-time device-voice viseme metrics driven by `SpeechSynthesisUtterance.onboundary` word events.
+ * Returns `null` when idle, before the first boundary event arrives, or > 700ms after the word pulse ended
+ * so callers can seamlessly fall back to a rhythmic simulator on browsers without `onboundary`.
+ */
+export function deviceSpeechMetrics(nowMs: number = Date.now()): SpeechVisemeMetrics | null {
+  if (!deviceBoundary.active || !deviceBoundary.hasBoundary) return null
+  if (deviceBoundary.generation !== speakGeneration) return null
+  if (!Number.isFinite(nowMs)) return null
+  const elapsed = nowMs - deviceBoundary.wordStartMs
+  if (elapsed < 0) return null
+  if (nowMs - deviceBoundary.wordEndMs > WORD_STALE_AFTER_END_MS) return null
+  if (elapsed > WORD_PULSE_MS) {
+    return { rms: 0, open: 0, wide: 0, round: 0 }
+  }
+  const attack = elapsed < 40 ? 0.9 + 0.1 * (elapsed / 40) : 1
+  const decay = elapsed <= 40 ? 1 : Math.pow(Math.max(0, 1 - (elapsed - 40) / (WORD_PULSE_MS - 40)), 1.25)
+  const env = attack * decay
+  return {
+    rms: 0.16 * env * (0.75 + 0.25 * deviceBoundary.openEmphasis),
+    open: clamp01(deviceBoundary.openEmphasis * env),
+    wide: clamp01(deviceBoundary.wide * env),
+    round: clamp01(deviceBoundary.round * env),
+  }
+}
+
 export function cancelSpeech(): void {
   speakGeneration += 1
+  resetDeviceBoundaryState()
   cancelNeuralSpeech()
   if (!isSpeechSynthesisSupported()) return
   window.speechSynthesis.cancel()
@@ -249,6 +381,9 @@ function speakWithDeviceVoice(prepared: string, options?: SpeakOptions): void {
   const generation = speakGeneration
   const synth = window.speechSynthesis
   synth.cancel()
+  resetDeviceBoundaryState()
+  deviceBoundary.active = true
+  deviceBoundary.generation = generation
 
   let settled = false
   let started = false
@@ -258,6 +393,9 @@ function speakWithDeviceVoice(prepared: string, options?: SpeakOptions): void {
     if (settled) return
     settled = true
     window.clearTimeout(watchdog)
+    if (deviceBoundary.generation === generation) {
+      resetDeviceBoundaryState()
+    }
     // Speech that was cancelled or replaced ends as "interrupted", like the browser's own error event.
     if (generation !== speakGeneration) kind = 'error'
     if (kind === 'error' && options?.onError) options.onError()
@@ -302,6 +440,22 @@ function speakWithDeviceVoice(prepared: string, options?: SpeakOptions): void {
       started = true
       arm(speechBudgetMs, endByWatchdog)
       options?.onStart?.()
+    }
+    utterance.onboundary = (event) => {
+      if (settled || generation !== speakGeneration) return
+      if (event?.name && event.name !== 'word') return
+      const word = extractWordAt(prepared, event?.charIndex ?? -1, event?.charLength)
+      if (!word) return
+      const now = Date.now()
+      const profile = analyzeWordVowels(word)
+      deviceBoundary.active = true
+      deviceBoundary.generation = generation
+      deviceBoundary.hasBoundary = true
+      deviceBoundary.wordStartMs = now
+      deviceBoundary.wordEndMs = now + WORD_PULSE_MS
+      deviceBoundary.wide = profile.wide
+      deviceBoundary.round = profile.round
+      deviceBoundary.openEmphasis = profile.open
     }
     utterance.onend = () => settle('end')
     utterance.onerror = () => settle('error')

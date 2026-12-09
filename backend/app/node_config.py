@@ -86,6 +86,15 @@ def assert_production_config() -> None:
             file=sys.stderr,
         )
     if not is_prod_like:
+        try:
+            workers = int(os.environ.get("WEB_CONCURRENCY") or 1)
+        except ValueError:
+            workers = 1
+        if workers > 1 and (not config.session_secret or len(config.session_secret) < 32):
+            print(
+                "[config] WEB_CONCURRENCY > 1 without SESSION_SECRET — set SESSION_SECRET in .env so all workers share signing keys.",
+                file=sys.stderr,
+            )
         return
     errors: list[str] = []
     if not config.session_secret or len(config.session_secret) < 32:

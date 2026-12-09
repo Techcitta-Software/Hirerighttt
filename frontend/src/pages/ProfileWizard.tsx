@@ -15,6 +15,7 @@ import {
   type WizardStep,
 } from '../data/wizard'
 import {
+  hasInterviewStartedOrBooked,
   isOnboardingComplete,
   legacyCompletedAfterUiStep,
   onboardingResumeStep,
@@ -22,10 +23,14 @@ import {
   parseOnboardingStepParam,
   uiCompletedThrough,
 } from '../lib/onboardingProgress'
-import { firstName, getProfile, saveProfile } from '../lib/store'
+import { firstName, getProfile, getUser, saveProfile } from '../lib/store'
+import { restoreOnboardingFromServer } from '../lib/authSession'
 import { apiHealth, apiSaveProfile } from '../lib/api'
+import { markInterviewStartedFlag } from '../lib/completeOnboardingAfterInterview'
+import { finalizePendingJobApplication, getPendingJob } from '../lib/pendingJobApply'
 import { sendOnboardingConfirmationEmail } from '../lib/scheduleInterviewConfirmation'
 import { beginImmediateInterview } from '../lib/interviewTestMode'
+import { evaluateInterviewReadiness } from '../lib/interviewReadiness'
 import { consumeInviteReturn } from '../lib/inviteReturn'
 import { easeOut, fadeUp, stepPanel } from '../motion/variants'
 import styles from './ProfileWizard.module.css'
@@ -87,13 +92,24 @@ export function ProfileWizard() {
   const [saving, setSaving] = useState(false)
   const [extractModalOpen, setExtractModalOpen] = useState(false)
   const [extractModalName, setExtractModalName] = useState<string | undefined>()
+  const [stepValidationError, setStepValidationError] = useState('')
+  const [expandDetailsSignal, setExpandDetailsSignal] = useState(0)
 
   useEffect(() => {
+    let cancelled = false
     const saved = getProfile()
-    if (isOnboardingComplete(saved)) {
+    const email = getUser()?.email
+    if (isOnboardingComplete(saved) || hasInterviewStartedOrBooked(saved, email)) {
       navigate('/dashboard', { replace: true })
       return
     }
+    void restoreOnboardingFromServer().then(() => {
+      if (cancelled) return
+      const refreshed = getProfile()
+      if (isOnboardingComplete(refreshed) || hasInterviewStartedOrBooked(refreshed, getUser()?.email)) {
+        navigate('/dashboard', { replace: true })
+      }
+    })
     if (saved?.completedSteps) {
       setCompletedThrough(uiCompletedThrough(saved.completedSteps))
     }
@@ -102,7 +118,9 @@ export function ProfileWizard() {
       sessionStorage.removeItem('hireright.wizardStep')
       setCompletedThrough((prev) => Math.max(prev, 2))
       goToStep(3, { replace: true })
-      return
+      return () => {
+        cancelled = true
+      }
     }
     if (hasStepParam) {
       // The URL is the source of truth: refresh and the browser's Back/Forward land on the right step.
@@ -111,11 +129,29 @@ export function ProfileWizard() {
       if (saved) setCompletedThrough(uiCompletedThrough(saved.completedSteps ?? 0))
       goToStep(saved ? onboardingResumeStep(saved) : 1, { replace: true })
     }
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate, stepParam])
 
   /** Moves to a wizard step and records it in the URL (?step=N) so refresh and browser Back keep the step. */
   function goToStep(next: WizardStep, opts: { replace?: boolean } = {}) {
+    if (next > 1) {
+      const readiness = evaluateInterviewReadiness({
+        profile: { ...data, completedSteps: completedThrough },
+        user: getUser(),
+      })
+      if (!readiness.ready) {
+        setStep(1)
+        setStepValidationError(readiness.message)
+        setExpandDetailsSignal((n) => n + 1)
+        showToast(readiness.message)
+        navigate({ search: '?step=1' }, { replace: true })
+        return
+      }
+    }
+    setStepValidationError('')
     setStep(next)
     navigate({ search: `?step=${next}` }, { replace: Boolean(opts.replace) })
   }
@@ -130,10 +166,12 @@ export function ProfileWizard() {
     key: K,
     value: ProfileFormData[K],
   ) {
+    setStepValidationError('')
     setData((prev) => ({ ...prev, [key]: value }))
   }
 
   function patchFields(patch: Partial<ProfileFormData>) {
+    setStepValidationError('')
     setData((prev) => ({ ...prev, ...patch }))
   }
 
@@ -159,6 +197,19 @@ export function ProfileWizard() {
   }
 
   async function handleContinue() {
+    const readiness = evaluateInterviewReadiness({
+      profile: { ...data, completedSteps: completedThrough },
+      user: getUser(),
+    })
+    if (!readiness.ready) {
+      setStepValidationError(readiness.message)
+      setExpandDetailsSignal((n) => n + 1)
+      showToast(readiness.message)
+      if (step !== 1) goToStep(1, { replace: true })
+      return
+    }
+    setStepValidationError('')
+
     const isScheduled = data.interviewNotes?.startsWith('Scheduled:')
     if (step === 2 && isScheduled) {
       setSaving(true)
@@ -184,7 +235,7 @@ export function ProfileWizard() {
     }
 
     const nextCompleted =
-      step === 3
+      step >= 2
         ? ONBOARDING_STEP_COUNT
         : Math.max(completedThrough, legacyCompletedAfterUiStep(step))
     await persist(
@@ -192,7 +243,7 @@ export function ProfileWizard() {
         ? 'Onboarding complete — you can update your profile anytime from the dashboard.'
         : step === 2
           ? isScheduled
-            ? 'Interview scheduled! Moving to matched roles…'
+            ? 'Interview slot confirmed! Opening your dashboard…'
             : 'Profile saved. Opening AI interview…'
           : `Step ${step} saved. Moving forward…`,
       nextCompleted,
@@ -209,8 +260,17 @@ export function ProfileWizard() {
       }
     }
 
+    if (step === 2 && isScheduled) {
+      markInterviewStartedFlag()
+      if (getPendingJob()) {
+        void finalizePendingJobApplication().catch(() => undefined)
+      }
+      navigate('/dashboard', { replace: true })
+      return
+    }
+
     if (step === 2 && !isScheduled) {
-      beginImmediateInterview(navigate)
+      beginImmediateInterview(navigate, { returnToWizard: false, replace: true })
       return
     }
 
@@ -286,6 +346,8 @@ export function ProfileWizard() {
                 data={data}
                 onChange={updateField}
                 onPatch={patchFields}
+                validationError={stepValidationError}
+                expandDetailsSignal={expandDetailsSignal}
                 onExtracted={({ firstName: extractedName, fieldCount }) => {
                   if (extractedName) setUserName(extractedName)
                   if (fieldCount > 0) {
@@ -301,7 +363,7 @@ export function ProfileWizard() {
             {step === 3 && (
               <CompleteStep
                 data={data}
-                onEditStep={(next) => goToStep(next === 4 ? 2 : 3)}
+                onEditStep={(next) => goToStep(next)}
               />
             )}
           </motion.div>
@@ -350,7 +412,15 @@ export function ProfileWizard() {
                 className={styles.primaryBtn}
                 onClick={handleContinue}
                 // Step 2: booking needs a chosen time ("Take interview immediately" above starts right away).
-                disabled={saving || (step === 2 && !isScheduled)}
+                disabled={
+                  saving ||
+                  (step === 2 &&
+                    (!isScheduled ||
+                      !evaluateInterviewReadiness({
+                        profile: { ...data, completedSteps: completedThrough },
+                        user: getUser(),
+                      }).ready))
+                }
                 aria-busy={saving || undefined}
               >
                 {saving

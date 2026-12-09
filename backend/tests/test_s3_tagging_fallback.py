@@ -124,3 +124,26 @@ def test_recordings_use_the_media_30d_retention_class():
     from app.services.storage import interview_recording_storage
 
     assert interview_recording_storage.RECORDING_TAGS == {"retention": "media-30d"}
+
+
+def test_streamed_upload_survives_client_closing_fileobj_on_tagged_error(fake_s3, monkeypatch):
+    import tempfile
+
+    class _ClosingS3(_FakeS3):
+        def upload_fileobj(self, fileobj, bucket, key, ExtraArgs=None):
+            body = fileobj.read()
+            self.calls.append({"Bucket": bucket, "Key": key, "Body": body, **(ExtraArgs or {})})
+            fileobj.close()
+            if "Tagging" in (ExtraArgs or {}):
+                raise S3UploadFailedError(f"Failed to upload: An error occurred (AccessDenied) when calling PutObject: {DENIED}")
+
+    closing_s3 = _ClosingS3()
+    monkeypatch.setattr(s3_storage, "_client", lambda: closing_s3)
+    with tempfile.SpooledTemporaryFile(max_size=1024) as spooled:
+        spooled.write(b"webm-recording-payload")
+        spooled.seek(0)
+        out = s3_storage.upload_fileobj(key=KEY, fileobj=spooled, content_type="video/webm", tags={"retention": "media-30d"})
+        assert out["key"] == KEY
+        assert not spooled.closed
+    assert len(closing_s3.calls) == 2
+    assert closing_s3.calls[1]["Body"] == b"webm-recording-payload"

@@ -183,3 +183,26 @@ describe('effectiveLastSpeechAt post-transcript settle grace', () => {
     expect(effectiveLastSpeechAt(10_000, 14_000)).toBe(14_000 - SPEECH_SETTLE_MS)
   })
 })
+
+describe('short fragment wake scheduling & extended completion commands', () => {
+  it('returns 0 from answerTickWakeAt instead of a past timestamp when <6 words were already spoken', () => {
+    const AT = 1_000_000
+    const spoke = AT + 4_000
+    expect(
+      answerTickWakeAt({
+        now: spoke + 20_000,
+        transcript: 'Sure, at my last',
+        sttPhase: 'idle',
+        lastSpeechAt: spoke,
+        answerWindowStartedAt: AT,
+        nudged: false,
+      }),
+    ).toBe(0)
+  })
+
+  it('recognizes natural transition phrases without eating the spoken answer', () => {
+    expect(answerDoneCommand('I solved it with Redis. Go to the next question please.')).toBe('I solved it with Redis.')
+    expect(answerDoneCommand("Cached sessions in Redis. That's it")).toBe('Cached sessions in Redis.')
+    expect(answerDoneCommand('Skip this one')).toBe('')
+  })
+})

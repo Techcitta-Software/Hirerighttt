@@ -1,15 +1,20 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 
 import asyncio
 import base64
 import binascii
+import json
+import os
+import re
 
+from app.node_config import config, is_prod_like
 from app.server import runtime
+from app.server.session_cookie import COOKIE_NAME
 from app.services import interviewer_persona as persona_mod
-from app.services import stt, tts
+from app.services import streaming_stt, stt, tts
 
 router = APIRouter()
 
@@ -96,7 +101,190 @@ async def speak(request: Request):
 @router.get("/interview/stt/status")
 async def stt_status(request: Request) -> dict:
     await runtime.require_auth_email(request)
-    return {"enabled": stt.stt_enabled(), "provider": "gemini"}
+    return {"enabled": stt.stt_enabled(), "provider": stt.active_stt_provider()}
+
+
+def _ws_endpoint_url() -> str | None:
+    raw = (os.environ.get("PUBLIC_API_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    if not raw:
+        return None
+    if raw.startswith("https://"):
+        return "wss://" + raw[len("https://") :] + "/api/interview/stt/stream"
+    if raw.startswith("http://"):
+        return "ws://" + raw[len("http://") :] + "/api/interview/stt/stream"
+    return None
+
+
+async def _resolve_active_session_email(token: str) -> str | None:
+    resolved = await asyncio.to_thread(runtime.resolve_session_email, config.database_url, token)
+    if not resolved:
+        return None
+    from app.db.finders import find_user
+
+    active = await asyncio.to_thread(lambda: find_user(runtime.load_db(), email=resolved, active_only=True) is not None)
+    return resolved if active else None
+
+
+async def _authenticate_stt_websocket(websocket: WebSocket) -> str | None:
+    query_token = (websocket.query_params.get("token") or "").strip()
+    if query_token:
+        signed_email = streaming_stt.verify_stt_ws_token(query_token)
+        if signed_email:
+            return signed_email
+        if len(query_token) <= 256:
+            resolved = await _resolve_active_session_email(query_token)
+            if resolved:
+                return resolved
+
+    auth_header = (websocket.headers.get("authorization") or "").strip()
+    bearer = re.sub(r"^Bearer\s+", "", auth_header, flags=re.I).strip()
+    if bearer and len(bearer) <= 256:
+        resolved = await _resolve_active_session_email(bearer)
+        if resolved:
+            return resolved
+
+    cookie_token = (websocket.cookies.get(COOKIE_NAME) or "").strip()
+    if cookie_token and len(cookie_token) <= 256:
+        origin = (websocket.headers.get("origin") or "").rstrip("/")
+        if origin:
+            allowed = {o.rstrip("/") for o in config.cors_origins if o and o != "*"}
+            if not is_prod_like:
+                allowed.update(
+                    {
+                        "http://localhost:5173",
+                        "http://127.0.0.1:5173",
+                        "http://localhost:4173",
+                        "http://127.0.0.1:4173",
+                    }
+                )
+            if origin not in allowed:
+                return None
+        resolved = await _resolve_active_session_email(cookie_token)
+        if resolved:
+            return resolved
+    return None
+
+
+@router.get("/interview/stt/ws-token")
+async def stt_ws_token(request: Request) -> dict:
+    email = await runtime.require_auth_email(request)
+    enabled = streaming_stt.streaming_stt_enabled()
+    return {
+        "enabled": enabled,
+        "provider": streaming_stt.streaming_provider(),
+        "streamPath": "/api/interview/stt/stream",
+        "wsUrl": _ws_endpoint_url(),
+        "token": streaming_stt.create_stt_ws_token(email) if enabled else None,
+    }
+
+
+@router.websocket("/interview/stt/stream")
+async def stream_speech(websocket: WebSocket) -> None:
+    """Real-time bidirectional PCM16 WebSocket bridge -> configured streaming provider (Deepgram Nova-3 or Gemini Live)."""
+    email = await _authenticate_stt_websocket(websocket)
+    if not email:
+        await websocket.close(code=4401)
+        return
+    if not runtime.rate_limit(f"stt-stream:{email}", 60, 60_000):
+        await websocket.close(code=4429)
+        return
+
+    await websocket.accept()
+    if not streaming_stt.streaming_stt_enabled():
+        await websocket.send_json({"type": "unavailable", "detail": "Streaming transcription is unavailable."})
+        await websocket.close(code=1000)
+        return
+
+    role = (websocket.query_params.get("role") or "")[:120]
+    skills = websocket.query_params.get("skills")
+    session = streaming_stt.create_streaming_session(role=role, skills=skills)
+    try:
+        await session.start()
+    except stt.SttUnavailable as exc:
+        await websocket.send_json({"type": "unavailable", "detail": str(exc)})
+        await session.close()
+        await websocket.close(code=1000)
+        return
+    except Exception as exc:
+        await websocket.send_json({"type": "error", "detail": str(exc)})
+        await session.close()
+        await websocket.close(code=1011)
+        return
+
+    await websocket.send_json({"type": "ready", "provider": streaming_stt.streaming_provider()})
+
+    turn_complete_event = asyncio.Event()
+    close_requested = False
+
+    async def forward_events() -> None:
+        try:
+            async for ev in session.events():
+                if ev.type == "turn_complete":
+                    turn_complete_event.set()
+                await websocket.send_json(ev.to_payload())
+        except Exception:
+            pass
+
+    async def read_client() -> None:
+        nonlocal close_requested
+        while True:
+            msg = await websocket.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            chunk = msg.get("bytes")
+            if chunk:
+                try:
+                    await session.send_pcm16(chunk)
+                except stt.SttUnavailable as exc:
+                    await websocket.send_json({"type": "unavailable", "detail": str(exc)})
+                    break
+                continue
+            raw_text = msg.get("text")
+            if not raw_text:
+                continue
+            try:
+                ctrl = json.loads(raw_text)
+            except ValueError:
+                continue
+            if not isinstance(ctrl, dict):
+                continue
+            ctype = ctrl.get("type")
+            if ctype == "flush":
+                turn_complete_event.clear()
+                flushed = await session.flush()
+                if not flushed:
+                    await websocket.send_json(
+                        {"type": "turn_complete", "provider": streaming_stt.streaming_provider()}
+                    )
+            elif ctype == "ping":
+                await websocket.send_json({"type": "pong"})
+            elif ctype == "context":
+                setter = getattr(session, "set_context", None)
+                if callable(setter):
+                    await setter(role=str(ctrl.get("role") or "")[:120], skills=ctrl.get("skills"))
+            elif ctype == "close":
+                turn_complete_event.clear()
+                close_requested = await session.flush()
+                break
+
+    ev_task = asyncio.create_task(forward_events())
+    try:
+        await read_client()
+        if close_requested and not turn_complete_event.is_set():
+            try:
+                await asyncio.wait_for(turn_complete_event.wait(), timeout=0.65)
+            except asyncio.TimeoutError:
+                pass
+    except WebSocketDisconnect:
+        pass
+    finally:
+        ev_task.cancel()
+        await asyncio.gather(ev_task, return_exceptions=True)
+        await session.close()
+        try:
+            await websocket.close()
+        except Exception:
+            pass
 
 
 @router.post("/interview/stt")
@@ -166,7 +354,7 @@ async def transcribe_speech(request: Request):
 
     return {
         "text": result.text,
-        "provider": "gemini",
+        "provider": result.provider,
         "model": result.model,
         "latencyMs": result.latency_ms,
     }

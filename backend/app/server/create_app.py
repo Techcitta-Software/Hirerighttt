@@ -47,6 +47,7 @@ NATIVE_API_EXACT = frozenset(
         "/api/interview/tts/status",
         "/api/interview/stt",
         "/api/interview/stt/status",
+        "/api/interview/stt/ws-token",
     }
 )
 

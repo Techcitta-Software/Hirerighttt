@@ -62,6 +62,10 @@ def _reset(monkeypatch):
         "STT_MODEL",
         "STT_FALLBACK_MODELS",
         "STT_ENABLED",
+        "STT_STREAM_PROVIDER",
+        "DEEPGRAM_API_KEY",
+        "DEEPGRAM_STT_MODEL",
+        "DEEPGRAM_LANGUAGE",
         "PRIMARY_MODEL",
         "FAST_MODEL",
     ):
@@ -202,3 +206,105 @@ def test_stt_routes_require_auth_and_transcribe_multipart_and_json(client, monke
         files={"audio": ("empty.wav", b"", "audio/wav")},
     )
     assert bad.status_code == 400
+
+
+def test_deepgram_rest_stt_and_status(client, monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "dg-rest-key")
+
+    async def fake_auth(_req):
+        return "cand@example.com"
+
+    monkeypatch.setattr(runtime, "require_auth_email", fake_auth)
+    monkeypatch.setattr(runtime, "rate_limit", lambda *_a, **_kw: True)
+
+    status_res = client.get("/api/interview/stt/status", headers={"authorization": "Bearer tok"})
+    assert status_res.status_code == 200
+    assert status_res.json() == {"enabled": True, "provider": "deepgram"}
+
+    calls: list[dict] = []
+
+    class FakeDgHttp:
+        async def post(self, url, headers=None, content=None, **_kwargs):
+            calls.append({"url": url, "headers": headers, "content": content})
+            return FakeJsonResponse(
+                200,
+                {
+                    "results": {
+                        "channels": [
+                            {"alternatives": [{"transcript": "We scaled Redis clusters.", "confidence": 0.94}]}
+                        ]
+                    }
+                },
+            )
+
+    res = asyncio.run(
+        stt.transcribe_audio(
+            b"RIFF\x00\x00\x00\x00WAVEfmt ",
+            "audio/wav",
+            skills=["Redis"],
+            client=FakeDgHttp(),
+        )
+    )
+    assert res.provider == "deepgram"
+    assert res.model == "nova-3"
+    assert res.text == "We scaled Redis clusters."
+    assert calls[0]["headers"]["Authorization"] == "Token dg-rest-key"
+    assert "model=nova-3" in calls[0]["url"]
+    assert "keyterm=Redis" in calls[0]["url"]
+
+    # Low-confidence noise hallucination is filtered cleanly
+    class FakeNoisyDgHttp:
+        async def post(self, *_a, **_kw):
+            return FakeJsonResponse(
+                200,
+                {"results": {"channels": [{"alternatives": [{"transcript": "bye", "confidence": 0.12}]}]}},
+            )
+
+    noisy = asyncio.run(stt.transcribe_audio(b"RIFF\x00\x00\x00\x00WAVEfmt ", "audio/wav", client=FakeNoisyDgHttp()))
+    assert noisy.text == ""
+    assert noisy.provider == "deepgram"
+
+
+def test_deepgram_rest_retries_once_then_fails_over_to_gemini(monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "dg-rest-key")
+
+    # Case 1: 1st Deepgram attempt returns 503 -> 2nd Deepgram attempt succeeds cleanly
+    dg_attempts = 0
+
+    class FlakyOnceDgHttp:
+        async def post(self, url, **_kw):
+            nonlocal dg_attempts
+            dg_attempts += 1
+            assert "api.deepgram.com" in url
+            if dg_attempts == 1:
+                return FakeJsonResponse(503, {"err": "busy"})
+            return FakeJsonResponse(
+                200,
+                {"results": {"channels": [{"alternatives": [{"transcript": "Retried on Deepgram.", "confidence": 0.91}]}]}},
+            )
+
+    res = asyncio.run(stt.transcribe_audio(b"RIFF\x00\x00\x00\x00WAVEfmt ", "audio/wav", client=FlakyOnceDgHttp()))
+    assert dg_attempts == 2
+    assert res.provider == "deepgram"
+    assert res.text == "Retried on Deepgram."
+
+    # Case 2: Both Deepgram attempts fail (503 x2) -> Tier 3 fails over seamlessly to Gemini STT
+    urls_called: list[str] = []
+
+    class DeepgramDownGeminiUpHttp:
+        async def post(self, url, **_kw):
+            urls_called.append(url)
+            if "api.deepgram.com" in url:
+                return FakeJsonResponse(503, {"err": "outage"})
+            return FakeJsonResponse(
+                200,
+                {"candidates": [{"content": {"parts": [{"text": json.dumps({"text": "Fallback worked on Gemini."})}]}}]},
+            )
+
+    res2 = asyncio.run(
+        stt.transcribe_audio(b"RIFF\x00\x00\x00\x00WAVEfmt ", "audio/wav", client=DeepgramDownGeminiUpHttp())
+    )
+    assert sum(1 for u in urls_called if "api.deepgram.com" in u) == 2
+    assert any("generativelanguage.googleapis.com" in u for u in urls_called)
+    assert res2.provider == "gemini"
+    assert res2.text == "Fallback worked on Gemini."

@@ -59,8 +59,8 @@ describe('profile-based fresher topics', () => {
       ctx,
       roleOverride: 'Frontend Developer',
     })
-    // Default persona until a session has started; the live interview uses the session persona's name.
-    expect(intro?.text).toContain('Thanks for joining today — I am Ananya')
+    // Default persona is Ava (formerly Ananya).
+    expect(intro?.text).toContain('Thanks for joining today — I am Ava')
     expect(intro?.text.toLowerCase()).toContain('about yourself')
     expect(questionMatchesPlan(intro!, plan, 1)).toBe(true)
     const language = buildStructuredTurnQuestion({

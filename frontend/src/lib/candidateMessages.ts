@@ -66,6 +66,25 @@ export function waitForOnline(target: Pick<Window, 'addEventListener' | 'removeE
  * (onOffline), waits until the browser is back online, and retries — so the answer is queued, not lost. onSaved
  * fires when a send succeeded after at least one failure. Non-network errors are thrown as before.
  */
+function waitForOnlineOrAbort(waitOnline: () => Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return waitOnline()
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'))
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    waitOnline().then(
+      () => {
+        signal.removeEventListener('abort', onAbort)
+        resolve()
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      },
+    )
+  })
+}
+
 export async function sendWithReconnect<T>(
   send: () => Promise<T>,
   hooks: {
@@ -76,23 +95,39 @@ export async function sendWithReconnect<T>(
     maxAttempts?: number
     /** Stop retrying (the candidate left, the interview ended). */
     cancelled?: () => boolean
+    signal?: AbortSignal
   } = {},
 ): Promise<T> {
   const maxAttempts = hooks.maxAttempts ?? 20
   const waitOnline = hooks.waitOnline ?? (() => waitForOnline())
   let failed = false
   for (let attempt = 1; ; attempt++) {
+    if (hooks.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     try {
       const out = await send()
       if (failed) hooks.onSaved?.()
       return out
     } catch (err) {
-      if (!isNetworkError(err) || attempt >= maxAttempts || hooks.cancelled?.()) throw err
+      if (!isNetworkError(err) || attempt >= maxAttempts || hooks.cancelled?.() || hooks.signal?.aborted) throw err
       if (!failed) hooks.onOffline?.()
       failed = true
-      await waitOnline()
-      await new Promise((r) => setTimeout(r, hooks.retryDelayMs ?? 1_500))
-      if (hooks.cancelled?.()) throw err
+      await waitForOnlineOrAbort(waitOnline, hooks.signal)
+      await new Promise<void>((resolve, reject) => {
+        if (hooks.signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'))
+          return
+        }
+        const timer = setTimeout(() => {
+          hooks.signal?.removeEventListener('abort', onAbort)
+          resolve()
+        }, hooks.retryDelayMs ?? 1_500)
+        const onAbort = () => {
+          clearTimeout(timer)
+          reject(new DOMException('Aborted', 'AbortError'))
+        }
+        hooks.signal?.addEventListener('abort', onAbort, { once: true })
+      })
+      if (hooks.cancelled?.() || hooks.signal?.aborted) throw err
     }
   }
 }

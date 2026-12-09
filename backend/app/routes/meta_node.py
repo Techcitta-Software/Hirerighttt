@@ -44,8 +44,8 @@ async def _llm_status_core() -> dict:
         "model": "hireright-ai",
         "message": "AI interview is ready.",
         "models": {
-            "fast": os.environ.get("FAST_MODEL") or os.environ.get("PRIMARY_MODEL") or "gemini-3.1-flash-lite",
-            "quality": os.environ.get("QUALITY_MODEL") or os.environ.get("PRIMARY_MODEL") or "gemini-3.1-flash-lite",
+            "fast": os.environ.get("FAST_MODEL") or os.environ.get("PRIMARY_MODEL") or "gemini-3.5-flash-lite",
+            "quality": os.environ.get("QUALITY_MODEL") or os.environ.get("PRIMARY_MODEL") or "gemini-3.5-flash-lite",
         },
     }
 

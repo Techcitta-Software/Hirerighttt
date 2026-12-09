@@ -70,6 +70,7 @@ from app.services.interview_integrity import (
 )
 from app.services.interview_review import vendor_may_view_interview_session
 from app.services import interview_session_lifecycle as ivlife
+from app.services.interview_session_atomic import mutate_interview_session, read_fresh_interview_session
 from app.services import interviewer_persona as persona_mod
 from app.services.interview_jd_plan import JD_INTERVIEW_DURATION_MINUTES, JD_INTERVIEW_TURN_COUNT, is_jd_first_interview
 from app.services.mail_service import send_mail, smtp_configured
@@ -1528,6 +1529,28 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             is_job = retake_payments.verified_job_interview(
                 application=vendor_resolved.get("application"), invite_token=invite_token or None
             )
+            app_resume_text = ((vendor_resolved.get("application") or {}).get("data") or {}).get("resumeText") or ""
+            invite_ctx_resume = ""
+            if invite_token and invite:
+                invite_ctx_resume = parse_invite_context(invite).get("resumeText") or ""
+            effective_resume_text = str(
+                (profile.get("resumeText") if isinstance(profile, dict) else "")
+                or app_resume_text
+                or invite_ctx_resume
+                or ""
+            ).strip()
+            if len(effective_resume_text) < 30:
+                return _json(
+                    400,
+                    {
+                        "error": "Upload your resume before starting the interview — questions are tailored from your resume.",
+                        "code": "RESUME_REQUIRED",
+                    },
+                )
+            if isinstance(profile, dict) and len(str(profile.get("resumeText") or "").strip()) < 30:
+                profile = {**profile, "resumeText": effective_resume_text}
+                digest = ia.summarize_profile(profile, account.get("name") if account else None)
+                qmodel = classify_question_model(profile)
             # One prepared / resumable session per candidate + context (T5 B9/B12): a reload, a second waiting-room
             # load or a new tab gets the SAME session and questions back, without another question-generation call.
             context_key = ivlife.interview_context_key(
@@ -1540,6 +1563,22 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 job_description=str(body.get("jobDescription") or ""),
             )
             own_sessions = await asyncio.to_thread(session_items_for_email, db, email)
+            if (
+                not vendor_resolved.get("application")
+                and not invite_token
+                and isinstance(profile, dict)
+                and profile.get("completedSteps") is not None
+                and int(profile.get("completedSteps") or 0) < 3
+                and not str(profile.get("interviewNotes") or "").startswith("Scheduled:")
+                and not any(s.get("status") in ("active", "completed") for s in own_sessions)
+            ):
+                return _json(
+                    400,
+                    {
+                        "error": "Complete your onboarding tasks and upload your resume before starting the interview.",
+                        "code": "ONBOARDING_INCOMPLETE",
+                    },
+                )
             # One completed interview per job application. Without this, applying to any open job made every later
             # interview free (no retake payment), and a candidate could retake an employer's interview until the
             # score looked good (each /score overwrote the application's result). A fresh recruiter invite is the way
@@ -1597,6 +1636,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         reuse_session["questions"] = updated
                     reuse_session["lastActivityAt"] = ivlife.now_iso()
                 db.setdefault("interviewSessions", {})[reuse_id] = reuse_session
+                if resumed:
+                    runtime.mark_candidate_onboarding_complete(db, email, started_interview=True)
                 await ctx.save_db(db)
                 return _json(200, _session_start_payload(reuse_id, reuse_session, resumed=resumed))
             previous_attempt = ivlife.previous_attempt_notice(
@@ -1817,8 +1858,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = await _load_interview_session(db, session_id)
-            if not session or session.get("email") != email:
+            session = await read_fresh_interview_session(db, session_id, email)
+            if not session:
                 return _json(404, {"error": "Interview session not found."})
             if session.get("status") == "completed":
                 return _json(409, {"error": "This interview is already finished.", "code": "SESSION_COMPLETED"})
@@ -1827,17 +1868,44 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             ):
                 return _json(409, {"error": "You have already completed the interview for this invitation.", "code": "INVITE_ALREADY_USED"})
             refused = await _activate_interview_session(session, session_id, email)
-            db["interviewSessions"][session_id] = session
-            await ctx.save_db(db)
-            if refused:
-                return refused
+            claimed_billing = session.get("billing")
+            expired_now = session.get("status") == ivlife.STATUS_EXPIRED
+
+            def _apply_enter(latest: dict) -> tuple[bool, dict]:
+                st = latest.get("status")
+                if st == "completed":
+                    return False, {"completed": True}
+                if st in _ENDED_STATUSES:
+                    return False, {"ended": _session_ended_response(latest)}
+                if refused:
+                    if expired_now and latest.get("status") == ivlife.STATUS_PENDING:
+                        latest["status"] = ivlife.STATUS_EXPIRED
+                        return True, {"refused": refused}
+                    return False, {"refused": refused}
+                if claimed_billing and not latest.get("billing"):
+                    latest["billing"] = claimed_billing
+                ivlife.mark_entered(latest)
+                return True, {"status": latest.get("status")}
+
+            res_mut = await mutate_interview_session(db, session_id, email, _apply_enter)
+            if not res_mut.found or not res_mut.session:
+                return _json(404, {"error": "Interview session not found."})
+            val = res_mut.value or {}
+            if val.get("completed"):
+                return _json(409, {"error": "This interview is already finished.", "code": "SESSION_COMPLETED"})
+            if val.get("ended"):
+                return val["ended"]
+            if val.get("refused"):
+                return val["refused"]
+            if runtime.mark_candidate_onboarding_complete(db, email, started_interview=True):
+                await ctx.save_db(db)
             return _json(
                 200,
                 {
                     "ok": True,
                     "sessionId": session_id,
-                    "status": session.get("status"),
-                    "persona": persona_mod.public_persona(persona_mod.session_persona(session)),
+                    "status": res_mut.session.get("status"),
+                    "persona": persona_mod.public_persona(persona_mod.session_persona(res_mut.session)),
                 },
             )
 
@@ -1850,33 +1918,59 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             return _json(200, {"booking": booking, "serverNow": ivlife.now_iso()})
 
         if method == "POST" and path == "/api/interview/answer":
-            # Each answer is stored as it is given, so a reload / crash resumes with the answers kept (T5 B9).
+            # Each answer is stored atomically per session so parallel flushes / reloads never lose answers.
             email = await runtime.require_auth_email(request)
             if not ctx.rate_limit(f"ivanswer:{email}", 60):
                 return _json(429, {"error": "Answer rate limited."})
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = await _load_interview_session(db, session_id)
-            if not session or session.get("email") != email:
+            index = _int_param(body.get("questionIndex"), -1, lo=-1, hi=100)
+            if index < 0:
+                return _json(400, {"error": "questionIndex is required."})
+            session = await read_fresh_interview_session(db, session_id, email)
+            if not session:
                 return _json(404, {"error": "Interview session not found."})
             if session.get("status") == "completed":
                 return _json(409, {"error": "This interview is already finished.", "code": "SESSION_COMPLETED"})
             refused = await _activate_interview_session(session, session_id, email)
-            if refused:
-                db["interviewSessions"][session_id] = session
-                await ctx.save_db(db)
-                return refused
-            index = _int_param(body.get("questionIndex"), -1, lo=-1, hi=100)
-            if index < 0:
-                return _json(400, {"error": "questionIndex is required."})
-            history = ivlife.record_answer(
-                session, index, body.get("question"), str(body.get("answer") or ""),
-                advance_reason=str(body.get("advanceReason") or "") or None,
-            )
-            db["interviewSessions"][session_id] = session
-            await ctx.save_db(db)
-            return _json(200, {"ok": True, "answered": len(history)})
+            claimed_billing = session.get("billing")
+            expired_now = session.get("status") == ivlife.STATUS_EXPIRED
+            question_arg = body.get("question")
+            answer_arg = str(body.get("answer") or "")
+            reason_arg = str(body.get("advanceReason") or "") or None
+
+            def _apply_answer(latest: dict) -> tuple[bool, dict]:
+                st = latest.get("status")
+                if st == "completed":
+                    return False, {"completed": True}
+                if st in _ENDED_STATUSES:
+                    return False, {"ended": _session_ended_response(latest)}
+                if refused:
+                    if expired_now and latest.get("status") == ivlife.STATUS_PENDING:
+                        latest["status"] = ivlife.STATUS_EXPIRED
+                        return True, {"refused": refused}
+                    return False, {"refused": refused}
+                if claimed_billing and not latest.get("billing"):
+                    latest["billing"] = claimed_billing
+                if latest.get("status") == ivlife.STATUS_PENDING:
+                    ivlife.mark_entered(latest)
+                history = ivlife.record_answer(
+                    latest, index, question_arg, answer_arg, advance_reason=reason_arg
+                )
+                return True, {"answered": len(history)}
+
+            res_mut = await mutate_interview_session(db, session_id, email, _apply_answer)
+            if not res_mut.found:
+                return _json(404, {"error": "Interview session not found."})
+            val = res_mut.value or {}
+            if val.get("completed"):
+                return _json(409, {"error": "This interview is already finished.", "code": "SESSION_COMPLETED"})
+            if val.get("ended"):
+                return val["ended"]
+            if val.get("refused"):
+                return val["refused"]
+            return _json(200, {"ok": True, "answered": int(val.get("answered") or 0)})
 
         if method == "POST" and path == "/api/contact":
             # Public contact / demo-request form. IP rate limited, stored, and emailed when mail is configured.
@@ -1929,8 +2023,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = await _load_interview_session(db, session_id)
-            if not session or session.get("email") != email:
+            session = await read_fresh_interview_session(db, session_id, email)
+            if not session:
                 return _json(404, {"error": "Interview session not found."})
             if session.get("status") == "completed" and session.get("result"):
                 # Already scored: return the stored result. Re-scoring would let a candidate resubmit answers.
@@ -1949,6 +2043,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             refused = await _activate_interview_session(session, session_id, email)
             if refused:
                 return refused
+            # Re-read fresh session so any in-flight background /answer just committed is visible to authoritative_answers.
+            session = await read_fresh_interview_session(db, session_id, email) or session
             # V-14: role, level (rubric difficulty) and profile come from the server's session / stored profile only.
             profile = await asyncio.to_thread(runtime.merge_interview_profile, db, email, None)
             # The server's own question list is authoritative; client-sent questions only if the session has none.
@@ -1964,21 +2060,22 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     questions.append({"text": q, "category": "Technical", "keywords": [], "hint": ""})
             if not questions:
                 return _json(400, {"error": "Questions required to score interview."})
+            from app.services.answer_quality import normalize_answer_text
+
             # Answers the server recorded turn by turn win; the browser only supplies the final turn's answer.
-            answers = authoritative_answers(session, answers, questions)
+            answers = [normalize_answer_text(a) for a in authoritative_answers(session, answers, questions)]
             pair_count = min(len(questions), len(answers))
             # Skipped / silent turns are stored as "". A session where nothing was said is not an interview:
             # scoring it would save a 0/100 result that replaces the candidate's real dashboard and report.
-            if not pair_count or not any(str(a).strip() for a in answers[:pair_count]):
+            if not pair_count or not any(a for a in answers[:pair_count]):
                 return _json(400, {"error": "At least one answer is required to score the interview."})
             scored_questions = questions[:pair_count]
             scored_answers = answers[:pair_count]
             user = await asyncio.to_thread(find_user, db, email=email)
             # V-14: proctoring is detected in the browser, but the client may only ADD flags, never remove the ones the
             # server already recorded (session integrity counters and persisted review events).
-            client_integrity = merge_server_integrity(
-                session, body.get("integrity") if isinstance(body.get("integrity"), dict) else {}
-            )
+            raw_client_integrity = body.get("integrity") if isinstance(body.get("integrity"), dict) else {}
+            client_integrity = merge_server_integrity(session, raw_client_integrity)
             duration_seconds = None
             try:
                 started = datetime.fromisoformat(str(session.get("startedAt") or "").replace("Z", "+00:00"))
@@ -2012,24 +2109,46 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             }
             deviations = count_face_proctor_deviations(client_integrity, proctoring)
             apply_face_deviation_penalty_to_result(result, deviations)
+            completed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            claimed_billing = session.get("billing")
+
+            def _commit_score(latest: dict) -> tuple[bool, dict]:
+                if latest.get("status") == "completed" and isinstance(latest.get("result"), dict):
+                    return False, {"alreadyScored": latest["result"]}
+                if claimed_billing and not latest.get("billing"):
+                    latest["billing"] = claimed_billing
+                latest["status"] = "completed"
+                latest["answers"] = scored_answers
+                latest["questions"] = scored_questions
+                latest["result"] = result
+                latest["completedAt"] = completed_at
+                return True, {"session": latest}
+
+            res_mut = await mutate_interview_session(db, session_id, email, _commit_score)
+            if not res_mut.found or not res_mut.session:
+                return _json(404, {"error": "Interview session not found."})
+            if (res_mut.value or {}).get("alreadyScored"):
+                return _json(
+                    200,
+                    {
+                        "interview": strip_interview_result_for_candidate(res_mut.value["alreadyScored"]),
+                        "sessionId": session_id,
+                        "alreadyScored": True,
+                    },
+                )
+            committed_session = res_mut.session
             db.setdefault("interviews", {})[email] = result
             # A job interview belongs to that job's application: the vendor sees this score for this job,
             # not whatever interview the candidate took last.
             scored_application = None
-            if session.get("applicationId") and session.get("organizationId"):
+            if committed_session.get("applicationId") and committed_session.get("organizationId"):
                 scored_application = update_application_interview(
                     db,
-                    str(session["applicationId"]),
-                    str(session["organizationId"]),
+                    str(committed_session["applicationId"]),
+                    str(committed_session["organizationId"]),
                     result,
                     {"interviewSessionId": session_id, "interviewSource": "job"},
                 )
-            session["status"] = "completed"
-            session["answers"] = scored_answers
-            session["questions"] = scored_questions
-            session["result"] = result
-            session["completedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            db["interviewSessions"][session_id] = session
             await ctx.save_db(db)
             if scored_application and persistence_ready(config.database_url):
                 try:
@@ -2277,69 +2396,135 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = await _load_interview_session(db, session_id)
-            if not session or session.get("email") != email:
+            session = await read_fresh_interview_session(db, session_id, email)
+            if not session:
                 return _json(404, {"error": "Interview session not found."})
+            if session.get("status") == "completed":
+                return _json(409, {"error": "This interview is already finished.", "code": "SESSION_COMPLETED"})
             refused = await _activate_interview_session(session, session_id, email)
-            if refused:
-                db["interviewSessions"][session_id] = session
-                await ctx.save_db(db)
-                return refused
-            session["lastActivityAt"] = ivlife.now_iso()
+            claimed_billing = session.get("billing")
+            expired_now = session.get("status") == ivlife.STATUS_EXPIRED
+            answered_index = _int_param(body.get("questionIndex"), -1, lo=-1, hi=100)
+            last_question = body.get("lastQuestion")
+            last_answer = str(body.get("lastAnswer") or "")
+            last_answer_clean = last_answer.strip()
+            advance_reason = str(body.get("advanceReason") or "") or None
+            client_history = body.get("history")
+
+            def _stage1_next(latest: dict) -> tuple[bool, dict]:
+                st = latest.get("status")
+                if st == "completed":
+                    return False, {"completed": True}
+                if st in _ENDED_STATUSES:
+                    return False, {"ended": _session_ended_response(latest)}
+                if refused:
+                    if expired_now and latest.get("status") == ivlife.STATUS_PENDING:
+                        latest["status"] = ivlife.STATUS_EXPIRED
+                        return True, {"refused": refused}
+                    return False, {"refused": refused}
+                if claimed_billing and not latest.get("billing"):
+                    latest["billing"] = claimed_billing
+                if latest.get("status") == ivlife.STATUS_PENDING:
+                    ivlife.mark_entered(latest)
+                latest["lastActivityAt"] = ivlife.now_iso()
+                previous = [dict(t) for t in latest.get("history") or [] if isinstance(t, dict)]
+                base_history = previous if previous else (client_history if isinstance(client_history, list) else [])
+                history = runtime.merge_turn_into_interview_history(
+                    base_history,
+                    last_question if answered_index < 0 else None,
+                    last_answer if answered_index < 0 else "",
+                )
+                if answered_index >= 0 and last_question:
+                    history = ivlife.record_answer(
+                        {"questions": latest.get("questions") or [], "history": history},
+                        answered_index,
+                        last_question,
+                        last_answer,
+                        advance_reason=advance_reason,
+                    )
+                for i, turn in enumerate(history):
+                    if i < len(previous) and "advanceReason" not in turn and previous[i].get("advanceReason"):
+                        turn["advanceReason"] = previous[i]["advanceReason"]
+                    if i < len(previous) and not str(turn.get("answer") or "").strip():
+                        kept = str(previous[i].get("answer") or "")
+                        if kept.strip():
+                            turn["answer"] = kept
+                latest["history"] = history
+                total_turns = int(latest.get("totalTurns") or ia.INTERVIEW_TURN_COUNT)
+                if len(history) >= total_turns:
+                    return True, {"complete": True, "turn": len(history)}
+                next_turn = len(history) + 1
+                fallback_turn = latest.get("fallbackTurn")
+                closing_turn = latest.get("closingTurn")
+                deferred_turn = next_turn in (fallback_turn, closing_turn)
+                qs = latest.get("questions") or []
+                cached = qs[next_turn - 1] if latest.get("preloadedQuestionBatch") and next_turn - 1 < len(qs) else None
+                closing_cached = isinstance(cached, dict) and str(cached.get("focus") or "") in (
+                    "structured-closing",
+                    "pending-closing",
+                )
+                cached_valid = isinstance(cached, dict) and len(str(cached.get("text") or "").strip()) >= 24
+                return True, {
+                    "snapshot": {
+                        "history": [dict(t) for t in history],
+                        "role": latest.get("role"),
+                        "level": latest.get("level"),
+                        "jobDescription": latest.get("jobDescription") or "",
+                        "varietySeed": latest.get("varietySeed") or "",
+                        "totalTurns": total_turns,
+                        "questionModel": latest.get("questionModel"),
+                        "personaName": persona_mod.session_persona(latest)["name"],
+                        "preloadedQuestionBatch": bool(latest.get("preloadedQuestionBatch")),
+                        "deferredTurn": deferred_turn,
+                        "closingCached": closing_cached,
+                        "cached": dict(cached) if isinstance(cached, dict) else None,
+                        "cachedValid": cached_valid,
+                        "nextTurn": next_turn,
+                    }
+                }
+
+            stage1 = await mutate_interview_session(db, session_id, email, _stage1_next)
+            if not stage1.found or not stage1.session:
+                return _json(404, {"error": "Interview session not found."})
+            s1 = stage1.value or {}
+            if s1.get("completed"):
+                return _json(409, {"error": "This interview is already finished.", "code": "SESSION_COMPLETED"})
+            if s1.get("ended"):
+                return s1["ended"]
+            if s1.get("refused"):
+                return s1["refused"]
+            if s1.get("complete"):
+                return _json(200, {"complete": True, "turn": s1["turn"]})
+            snap = s1["snapshot"]
+            next_turn = int(snap["nextTurn"])
+            cached = snap["cached"]
+            cached_valid = bool(snap["cachedValid"])
+            if (
+                snap["preloadedQuestionBatch"]
+                and not snap["deferredTurn"]
+                and (not last_answer_clean or snap["closingCached"])
+                and cached_valid
+            ):
+                return _json(200, {"question": cached, "turn": next_turn, "preloaded": True})
             profile = await asyncio.to_thread(runtime.merge_interview_profile, db, email, body.get("profile"))
             account = await asyncio.to_thread(find_user, db, email=email)
             digest = ia.summarize_profile(profile, account.get("name") if account else None)
-            # A copy: the merge below may edit the session's own turn dicts in place.
-            previous = [dict(t) for t in session.get("history") or [] if isinstance(t, dict)]
-            history = runtime.merge_turn_into_interview_history(
-                body.get("history") or session.get("history") or [], body.get("lastQuestion"), body.get("lastAnswer")
-            )
-            # The client may send /answer and /next at the same time: /next records the answer the same way (same
-            # empty-overwrite guard, advance reason kept), so whichever write lands last still has it.
-            answered_index = _int_param(body.get("questionIndex"), -1, lo=-1, hi=100)
-            if answered_index >= 0 and body.get("lastQuestion"):
-                history = ivlife.record_answer(
-                    {"questions": session.get("questions") or [], "history": history},
-                    answered_index, body.get("lastQuestion"), str(body.get("lastAnswer") or ""),
-                    advance_reason=str(body.get("advanceReason") or "") or None,
-                )
-            for i, turn in enumerate(history):
-                if i < len(previous) and "advanceReason" not in turn and previous[i].get("advanceReason"):
-                    turn["advanceReason"] = previous[i]["advanceReason"]
-                if i < len(previous) and not str(turn.get("answer") or "").strip():
-                    kept = str(previous[i].get("answer") or "")
-                    if kept.strip():
-                        turn["answer"] = kept
-            session["history"] = history
-            total_turns = session.get("totalTurns") or ia.INTERVIEW_TURN_COUNT
-            if len(history) >= total_turns:
-                await ctx.save_db(db)
-                return _json(200, {"complete": True, "turn": len(history)})
-            next_turn = len(history) + 1
-            fallback_turn = session.get("fallbackTurn")
-            closing_turn = session.get("closingTurn")
-            deferred_turn = next_turn in (fallback_turn, closing_turn)
-            if session.get("preloadedQuestionBatch") and not deferred_turn:
-                cached = (session.get("questions") or [])[next_turn - 1] if session.get("questions") else None
-                if isinstance(cached, dict) and len(str(cached.get("text") or "")) >= 24:
-                    db["interviewSessions"][session_id] = session
-                    await ctx.save_db(db)
-                    return _json(200, {"question": cached, "turn": next_turn, "preloaded": True})
             try:
                 nxt = await ia.generate_adaptive_question(
                     {
                         "ctx": digest,
                         "profile": profile,
-                        "role": body.get("role") or session.get("role"),
-                        "level": body.get("level") or session.get("level"),
-                        "jobDescription": body.get("jobDescription") or session.get("jobDescription") or "",
-                        "history": history,
-                        "lastAnswer": str(body.get("lastAnswer") or ""),
+                        "role": snap["role"] or body.get("role"),
+                        "level": snap["level"] or body.get("level"),
+                        "jobDescription": snap["jobDescription"] or body.get("jobDescription") or "",
+                        "history": snap["history"],
+                        "lastAnswer": last_answer_clean,
+                        "plannedQuestion": cached if cached_valid else None,
                         "accountName": account.get("name") if account else None,
-                        "varietySeed": str(body.get("varietySeed") or session.get("varietySeed") or ""),
-                        "totalTurns": total_turns,
-                        "questionModel": session.get("questionModel"),
-                        "interviewerName": persona_mod.session_persona(session)["name"],
+                        "varietySeed": str(snap["varietySeed"] or body.get("varietySeed") or ""),
+                        "totalTurns": snap["totalTurns"],
+                        "questionModel": snap["questionModel"],
+                        "interviewerName": snap["personaName"],
                         # Earlier interviews on this account: the live follow-up must not repeat them either.
                         "previousQuestions": ivlife.previous_question_texts(
                             [
@@ -2353,19 +2538,45 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             except Exception as err:
                 from app.services.interview_llm_questions import InterviewLlmQuestionError
 
-                if isinstance(err, InterviewLlmQuestionError):
+                if cached_valid:
+                    nxt = cached
+                elif isinstance(err, InterviewLlmQuestionError):
                     return _json(err.status, {"error": str(err), "code": err.code})
-                raise
-            if session.get("preloadedQuestionBatch") and deferred_turn:
-                updated = list(session.get("questions") or [])
-                while len(updated) < next_turn:
-                    updated.append({"text": "", "focus": "pending"})
-                updated[next_turn - 1] = nxt
-                session["questions"] = updated
-            else:
-                session.setdefault("questions", []).append(nxt)
-            db["interviewSessions"][session_id] = session
-            await ctx.save_db(db)
+                else:
+                    raise
+            if not isinstance(nxt, dict) or len(str(nxt.get("text") or "").strip()) < 12:
+                if cached_valid:
+                    nxt = cached
+                else:
+                    return _json(503, {"error": "Could not generate next interview question.", "code": "QUESTION_UNAVAILABLE"})
+            if isinstance(cached, dict):
+                merged_q = dict(nxt)
+                for meta_key in ("planSlot", "scoringProfile", "questionModel", "lookFor", "jdTarget", "resumeAnchor", "category"):
+                    if not merged_q.get(meta_key) and cached.get(meta_key):
+                        merged_q[meta_key] = cached[meta_key]
+                nxt = merged_q
+
+            def _stage2_store_question(latest: dict) -> tuple[bool, bool]:
+                if latest.get("status") == "completed":
+                    return False, False
+                if latest.get("preloadedQuestionBatch"):
+                    updated = list(latest.get("questions") or [])
+                    while len(updated) < next_turn:
+                        updated.append({"text": "", "focus": "pending"})
+                    updated[next_turn - 1] = nxt
+                    latest["questions"] = updated
+                else:
+                    updated = list(latest.get("questions") or [])
+                    while len(updated) < next_turn - 1:
+                        updated.append({"text": "", "focus": "pending"})
+                    if next_turn - 1 < len(updated):
+                        updated[next_turn - 1] = nxt
+                    else:
+                        updated.append(nxt)
+                    latest["questions"] = updated
+                return True, True
+
+            await mutate_interview_session(db, session_id, email, _stage2_store_question)
             return _json(200, {"question": nxt, "turn": next_turn, "preloaded": False})
 
         if method == "POST" and path == "/api/interview/turn":
@@ -2414,21 +2625,21 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = await runtime.read_json_body(request)
             db = ctx.load_db()
             session_id = str(body.get("sessionId") or "")
-            session = await _load_interview_session(db, session_id)
-            if not session or session.get("email") != email:
-                return _json(404, {"error": "Interview session not found."})
             face_count = _int_param(body.get("faceCount"), 1, lo=0, hi=20)
-            integrity = session.setdefault(
-                "integrity", {"faceViolations": 0, "singlePersonOk": True, "maxFacesSeen": 1}
-            )
-            integrity["maxFacesSeen"] = max(int(integrity.get("maxFacesSeen") or 1), face_count)
-            if face_count != 1:
-                integrity["faceViolations"] = int(integrity.get("faceViolations") or 0) + 1
-                integrity["singlePersonOk"] = False
-            session["integrity"] = integrity
-            db["interviewSessions"][session_id] = session
-            await ctx.save_db(db)
-            return _json(200, {"integrity": integrity})
+
+            def _apply_integrity(latest: dict) -> tuple[bool, dict]:
+                integrity = dict(latest.get("integrity") or {"faceViolations": 0, "singlePersonOk": True, "maxFacesSeen": 1})
+                integrity["maxFacesSeen"] = max(int(integrity.get("maxFacesSeen") or 1), face_count)
+                if face_count != 1:
+                    integrity["faceViolations"] = int(integrity.get("faceViolations") or 0) + 1
+                    integrity["singlePersonOk"] = False
+                latest["integrity"] = integrity
+                return True, integrity
+
+            res_mut = await mutate_interview_session(db, session_id, email, _apply_integrity)
+            if not res_mut.found:
+                return _json(404, {"error": "Interview session not found."})
+            return _json(200, {"integrity": res_mut.value})
 
         if method == "POST" and path == "/api/interview":
             # V-04: a candidate used to be able to store ANY result here (e.g. overall=100), which employers then saw
@@ -2481,26 +2692,51 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             body = {} if method == "GET" else await runtime.read_json_body(request)
             session_id = str(body.get("sessionId") or request.query_params.get("sessionId") or "")
             db = ctx.load_db()
-            session = await _load_interview_session(db, session_id)
-            if not session or session.get("email") != email:
-                return _json(404, {"error": "Interview not found."})
+            if method == "GET":
+                session = await read_fresh_interview_session(db, session_id, email)
+                if not session:
+                    return _json(404, {"error": "Interview not found."})
+                return _json(200, {"events": session.get("reviewEvents") or []})
             if method == "POST":
-                try:
-                    session["reviewEvents"] = merge_review_events(session.get("reviewEvents"), body.get("events"))
-                except ValueError as err:
-                    return _json(400, {"error": str(err)})
-            if method == "PATCH":
-                event = next((e for e in session.get("reviewEvents") or [] if e.get("id") == body.get("eventId")), None)
-                if not event:
-                    return _json(404, {"error": "Event not found."})
-                expl = body.get("explanation")
-                if not isinstance(expl, str) or len(expl) > 2000:
-                    return _json(400, {"error": "Explanation must be at most 2000 characters."})
-                event["candidateExplanation"] = expl.strip()
-                event["explainedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            if method != "GET":
-                await ctx.save_db(db)
-            return _json(200, {"events": session.get("reviewEvents") or []})
+                raw_events = body.get("events")
+
+                def _post_events(latest: dict) -> tuple[bool, dict]:
+                    try:
+                        latest["reviewEvents"] = merge_review_events(latest.get("reviewEvents"), raw_events)
+                    except ValueError as err:
+                        return False, {"error": str(err)}
+                    return True, {"events": latest.get("reviewEvents") or []}
+
+                res_mut = await mutate_interview_session(db, session_id, email, _post_events)
+                if not res_mut.found:
+                    return _json(404, {"error": "Interview not found."})
+                if (res_mut.value or {}).get("error"):
+                    return _json(400, {"error": res_mut.value["error"]})
+                return _json(200, {"events": (res_mut.value or {}).get("events") or []})
+
+            # PATCH
+            expl = body.get("explanation")
+            if not isinstance(expl, str) or len(expl) > 2000:
+                return _json(400, {"error": "Explanation must be at most 2000 characters."})
+            event_id = body.get("eventId")
+            explained_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+            def _patch_event(latest: dict) -> tuple[bool, dict]:
+                events = [dict(e) for e in (latest.get("reviewEvents") or []) if isinstance(e, dict)]
+                target = next((e for e in events if e.get("id") == event_id), None)
+                if not target:
+                    return False, {"missing": True}
+                target["candidateExplanation"] = expl.strip()
+                target["explainedAt"] = explained_at
+                latest["reviewEvents"] = events
+                return True, {"events": events}
+
+            res_mut = await mutate_interview_session(db, session_id, email, _patch_event)
+            if not res_mut.found:
+                return _json(404, {"error": "Interview not found."})
+            if (res_mut.value or {}).get("missing"):
+                return _json(404, {"error": "Event not found."})
+            return _json(200, {"events": (res_mut.value or {}).get("events") or []})
 
         if method == "POST" and path == "/api/resume/parse":
             if is_prod_like:
@@ -2688,7 +2924,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 )
                 resume_text = invitee_profile.get("resumeText") or ""
             job_description = ctx_json.get("jobDescription") or (job or {}).get("jobDescription") or (app or {}).get("data", {}).get("jobDescription") or ""
-            resume_ready = len(str(resume_text or "").strip()) > 20
+            resume_ready = len(str(resume_text or "").strip()) >= 30
             if not is_invitee or email_verification_required:
                 # Anyone holding the link can see the invite details, but not the candidate's resume or the job description.
                 resume_text = ""

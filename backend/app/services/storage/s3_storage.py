@@ -220,6 +220,19 @@ def _guard_bucket_and_key(key: str) -> tuple[str, str]:
     return bucket, assert_writable_object_key(key)
 
 
+class _NoCloseFileProxy:
+    """Prevents s3transfer/urllib3 from closing a SpooledTemporaryFile before _put_with_optional_tags retries."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def close(self) -> None:
+        return None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
 def upload_fileobj(*, key: str, fileobj: Any, content_type: str, tags: dict[str, str] | None = None) -> dict[str, str]:
     """Stream a (spooled) file to S3 without reading it into memory first (multipart for large files)."""
     bucket, safe_key = _guard_bucket_and_key(key)
@@ -227,13 +240,14 @@ def upload_fileobj(*, key: str, fileobj: Any, content_type: str, tags: dict[str,
     if tags and not _tagging_disabled["value"]:
         extra["Tagging"] = "&".join(f"{k}={v}" for k, v in tags.items())
     start_pos = fileobj.tell() if hasattr(fileobj, "tell") else None
+    proxy = _NoCloseFileProxy(fileobj)
 
     def _rewind() -> None:
         if start_pos is not None and hasattr(fileobj, "seek"):
             fileobj.seek(start_pos)
 
     _put_with_optional_tags(
-        lambda args: _client().upload_fileobj(fileobj, bucket, safe_key, ExtraArgs=args), extra, rewind=_rewind
+        lambda args: _client().upload_fileobj(proxy, bucket, safe_key, ExtraArgs=args), extra, rewind=_rewind
     )
     return {"bucket": bucket, "key": safe_key}
 

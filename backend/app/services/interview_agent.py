@@ -186,6 +186,47 @@ def _extract_projects(resume_text: str) -> list[str]:
     return _unique(projectish)[:5]
 
 
+def _resolve_question_category(question: dict[str, Any]) -> str:
+    """Canonical display category for Q&A tables (e.g. Technical, Experience, Problem Solving, Communication)."""
+    from app.services.interview_rubric_scoring import (
+        classify_question_scoring_profile,
+        non_technical_scoring_profile,
+    )
+
+    aliases = {
+        "tech": "Technical",
+        "technical": "Technical",
+        "problem solving": "Problem Solving",
+        "problem_solving": "Problem Solving",
+        "communication": "Communication",
+        "experience": "Experience",
+        "behavioral": "Behavioral",
+        "behavioural": "Behavioral",
+    }
+    raw = _clean(question.get("category"))
+    if raw:
+        return aliases.get(raw.lower(), raw)
+    if str(question.get("questionModel") or "") == "non_technical":
+        nt = non_technical_scoring_profile(question)
+        return {
+            "opening": "Communication",
+            "experience": "Experience",
+            "situational": "Problem Solving",
+            "stakeholder": "Problem Solving",
+        }.get(nt, "Behavioral")
+    profile = classify_question_scoring_profile(question)
+    mapped = {
+        "technical": "Technical",
+        "project": "Experience",
+        "experience": "Experience",
+        "opening_generic": "Communication",
+        "behavioral": "Behavioral",
+    }.get(profile)
+    if mapped:
+        return mapped
+    return _clean(question.get("topic")) or "General"
+
+
 def _analyze_answer(question: dict[str, Any], answer: str, ctx: dict[str, Any]) -> dict[str, Any]:
     text = _clean(answer)
     lower = text.lower()
@@ -243,6 +284,7 @@ def _analyze_answer(question: dict[str, Any], answer: str, ctx: dict[str, Any]) 
     return {
         "question": question.get("text", ""),
         "answer": text,
+        "category": _resolve_question_category(question),
         "score": score,
         "wordCount": word_count,
         "keywordsHit": _unique([*keywords_hit, *skills_hit]),
@@ -437,43 +479,20 @@ def _build_interview_scorecard(
         {**d, "icon": ["📎", "🧭", "📈"][i] if i < 3 else "🎯"} for i, d in enumerate(donuts)
     ]
 
-    def _rubric_map(rubrics: list[dict[str, Any]] | None) -> dict[str, int | None]:
-        return {str(r.get("id")): r.get("score") for r in (rubrics or []) if r.get("id")}
-
     qa_rows = []
     for i, a in enumerate(analyses):
         fb = int(a.get("score") or 0)
-        rub = _rubric_map(a.get("rubrics"))
-        correctness_score = int(rub["correctness"]) if rub.get("correctness") is not None else None
-        depth_score = int(rub["depth"]) if rub.get("depth") is not None else fb
-        communication_score = int(rub["communication"]) if rub.get("communication") is not None else fb
-        role_skills_fit_score = int(rub["roleSkillsFit"]) if rub.get("roleSkillsFit") is not None else None
-        accuracy = min(10, round((correctness_score or 0) / 10)) if correctness_score is not None else 0
-        clarity = min(10, round(communication_score / 10))
-        depth = min(10, round(depth_score / 10))
-        understanding = min(10, round(((correctness_score or communication_score) + communication_score) / 20))
-        total30 = min(30, accuracy + clarity + depth)
         stars = "★" * max(1, round(fb / 20)) + "☆" * (5 - max(1, round(fb / 20)))
         qa_rows.append(
             {
                 "index": i + 1,
+                "category": a.get("category") or "General",
                 "topic": a.get("topic") or "Interview",
                 "question": a.get("question"),
                 "questionScore": fb,
-                "correctnessScore": correctness_score,
-                "depthScore": depth_score,
-                "communicationScore": communication_score,
-                "roleSkillsFitScore": role_skills_fit_score,
-                "accuracy": accuracy,
-                "clarity": clarity,
-                "understanding": understanding,
-                "depth": depth,
-                "total30": total30,
-                "total40": total30,
                 "stars": stars[:5],
                 "performance": a.get("performance"),
                 "feedback": a.get("feedback"),
-                "rubrics": a.get("rubrics"),
             }
         )
 
@@ -524,6 +543,7 @@ def _finalize_score_payload(
 ) -> dict[str, Any]:
     from app.services.interview_rubric_scoring import INTERVIEW_RUBRICS
     from app.services.interview_weighting import compute_weighted_score
+    from app.services.report_dimensions import analyze_report_dimensions
 
     llm_scored = bool(analyses) and all(a.get("rubricSource") == "llm" for a in analyses)
     scoring = {
@@ -550,13 +570,23 @@ def _finalize_score_payload(
     weighted = compute_weighted_score(
         questions=questions, analyses=analyses, fresher=fresher, role_fit_score=role_fit_score
     )
-    categories = [{"label": d["label"], "score": d["score"]} for d in weighted["dimensions"]]
     rubric_agg: dict[str, list[int]] = {r["id"]: [] for r in INTERVIEW_RUBRICS}
     for a in analyses:
         for r in a.get("rubrics") or []:
             if r.get("score") is not None:
                 rubric_agg.setdefault(r["id"], []).append(int(r.get("score") or 0))
     overall = int(weighted["overall"])
+    report_dimensions = analyze_report_dimensions(
+        questions=questions,
+        analyses=analyses,
+        overall=overall,
+        resume_fit_score=role_fit_score,
+        fresher=fresher,
+    )
+    categories = [
+        {"id": d["id"], "label": d["label"], "caption": d["caption"], "score": d["score"]}
+        for d in report_dimensions
+    ]
     score_model = weighted["model"]
     if score_model["answeredQuestions"] < score_model["plannedQuestions"]:
         incomplete = (
@@ -604,7 +634,7 @@ def _finalize_score_payload(
 
     comm_scores = rubric_agg.get("communication") or []
     if comm_scores and round(sum(comm_scores) / len(comm_scores)) >= 75 and content_ok and weak_share <= 1 / 3:
-        strengths.append("Communication is clear and well structured.")
+        strengths.append("Responses are clear, structured, and easy to follow.")
     if avg_correctness is not None and avg_correctness < 55:
         nontech_interview = any(str((q or {}).get("questionModel") or "") == "non_technical" for q in questions)
         if nontech_interview:
@@ -616,22 +646,19 @@ def _finalize_score_payload(
 
     if role_skills_analysis.get("requiredSkills"):
         req = role_skills_analysis["requiredSkills"]
-        on_resume = role_skills_analysis.get("onResume") or []
         evidenced = role_skills_analysis.get("evidencedInAnswers") or []
-        if on_resume:
-            strengths.append(f"Role skills on résumé: {len(on_resume)}/{len(req)} ({', '.join(on_resume)}).")
         if len(evidenced) >= min(2, len(req)) and content_ok:
             strengths.append(
-                f"Answers evidenced {len(evidenced)}/{len(req)} required role skills in this interview."
+                f"Answers demonstrated practical experience across {', '.join(evidenced[:3])}."
             )
         elif len(evidenced) < min(2, len(req)):
             missing = [s for s in req if s not in evidenced]
             if missing:
-                improvements.append(f"Show depth in these role skills: {', '.join(missing)}.")
+                improvements.append(f"Demonstrate applied experience with these core areas: {', '.join(missing)}.")
     elif len(skills_referenced) >= 2:
-        strengths.append(f"Resume alignment: you evidenced {', '.join(skills_referenced[:3])}.")
+        strengths.append(f"Demonstrated practical alignment across {', '.join(skills_referenced[:3])}.")
     elif ctx["skills"]:
-        improvements.append(f"Reference skills from your resume ({', '.join(ctx['skills'][:3])}).")
+        improvements.append(f"Anchor examples in your hands-on experience ({', '.join(ctx['skills'][:3])}).")
 
     if categories:
         best = max(categories, key=lambda c: c["score"])
@@ -765,6 +792,9 @@ async def score_session_async(
         if llm_by_index:
             agent = "python-resume-agent+llm"
 
+    from app.services.answer_quality import normalize_answer_text
+
+    answers = [normalize_answer_text(a) for a in (answers or [])]
     analyses = [
         _analyze_answer_detailed(
             q,
@@ -806,6 +836,9 @@ def score_session(
     ctx = summarize_profile(profile, name=name)
     integrity = integrity or {}
     role_skills, fit_skills, skill_source = _resolve_fit_skills(role, profile, ctx, required_skills)
+    from app.services.answer_quality import normalize_answer_text
+
+    answers = [normalize_answer_text(a) for a in (answers or [])]
     fresher = _candidate_is_fresher(profile, level, ctx)
     analyses = [
         _analyze_answer_detailed(q, answers[i] if i < len(answers) else "", ctx, None, role_skills)

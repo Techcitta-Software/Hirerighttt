@@ -173,7 +173,7 @@ class MoonshineSttService {
     }
 
     if (this.state.status !== 'ready') {
-      const ok = await this.waitUntilReady(90_000)
+      const ok = await this.waitUntilReady(25_000)
       if (!ok) {
         throw new Error('Local speech model is still loading. Use the keyboard or wait a moment.')
       }

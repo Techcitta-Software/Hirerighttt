@@ -18,6 +18,7 @@ import {
   persistScheduledInvite,
 } from '../lib/interviewInviteGate'
 import { beginImmediateInterviewTest, isImmediateInterviewTestEnabled } from '../lib/interviewTestMode'
+import { hasValidResumeForInterview } from '../lib/interviewReadiness'
 import styles from './InterviewInvitePage.module.css'
 import { writeTargetJob, clearTargetJob } from '../lib/targetJob'
 
@@ -294,7 +295,10 @@ export function InterviewInvitePage() {
   const isOpenLink = invite ? new Date(invite.scheduledEnd).getTime() - new Date(invite.scheduledStart).getTime() > 24 * 3600 * 1000 : false
   const end = invite ? new Date(invite.scheduledEnd) : null
   const hasEmployerContext = invite?.contextSource === 'employer' || Boolean(invite?.applicationId)
-  const resumeReady = Boolean(invite?.resumeReady || (invite?.resumeText && invite.resumeText.trim().length > 20))
+  const resumeReady = Boolean(
+    hasValidResumeForInterview(null, invite?.resumeText) ||
+      (invite?.resumeReady && (!invite?.resumeText || hasValidResumeForInterview(null, invite.resumeText))),
+  )
   const jdReady = Boolean(invite?.jobDescription && invite.jobDescription.trim().length > 20)
 
   const istTime: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' }

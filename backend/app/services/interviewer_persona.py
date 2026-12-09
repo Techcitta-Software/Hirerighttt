@@ -1,29 +1,22 @@
-"""The AI interviewer's persona: one of two Indian interviewers, chosen once per interview session.
+"""The AI interviewer's persona: Ava, using the warm Erinome voice for every session.
 
-Face, name and voice always match for the whole session (reloads and resumes included): the persona id is stored on
-the session, every interviewer line the server writes uses its name, and /api/interview/tts speaks with its voice
+Name and voice always match for the whole session (reloads and resumes included): the persona id is stored on
+the session, every interviewer line the server writes uses "Ava", and /api/interview/tts speaks with "Erinome"
 (derived on the server from the session, so a client cannot pick an arbitrary voice).
-
-Change names / voices here; the browser has the same table in frontend/src/lib/interviewerPersona.ts (photos too).
-
-    INTERVIEWER_PERSONA=random|male|female   (default random)
 """
 
 from __future__ import annotations
 
 import os
-import random
-import threading
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
+import threading
 from typing import Any, Callable, Iterator
 
 PERSONAS: dict[str, dict[str, str]] = {
-    "male": {"id": "male", "name": "Arjun", "gender": "male", "voice": "Charon"},
-    "female": {"id": "female", "name": "Ananya", "gender": "female", "voice": "Erinome"},
+    "female": {"id": "female", "name": "Ava", "gender": "female", "voice": "Erinome"},
 }
-# Sessions created before personas existed (and offline / unknown sessions) keep the voice they always had.
 DEFAULT_PERSONA_ID = "female"
 
 _ENV = "INTERVIEWER_PERSONA"
@@ -31,7 +24,7 @@ _ENV = "INTERVIEWER_PERSONA"
 
 def persona_mode(env: dict[str, str] | None = None) -> str:
     raw = str((env if env is not None else os.environ).get(_ENV) or "").strip().lower()
-    return raw if raw in ("random", "male", "female") else "random"
+    return "female" if raw in ("", "female", "ava", "random", "male") else "female"
 
 
 def choose_persona_id(
@@ -40,22 +33,14 @@ def choose_persona_id(
     rand: Callable[[], float] | None = None,
     avoid_name: str | None = None,
 ) -> str:
-    """A new session's persona: the env override when set, otherwise 50/50. Never the candidate's own first name
-    ("Hi Arjun, meet your interviewer Arjun"): then the other persona is used, whatever the override says."""
-    mode = persona_mode(env)
-    if mode in PERSONAS:
-        chosen = mode
-    else:
-        roll = (rand or random.random)()
-        chosen = "male" if roll < 0.5 else "female"
-    first = str(avoid_name or "").strip().split(" ")[0].lower()
-    if first and PERSONAS[chosen]["name"].lower() == first:
-        chosen = next(pid for pid in PERSONAS if pid != chosen)
-    return chosen
+    """Always returns the single Ava ('female') persona."""
+    _ = env, rand, avoid_name
+    return DEFAULT_PERSONA_ID
 
 
 def get_persona(persona_id: Any) -> dict[str, str]:
-    return dict(PERSONAS.get(str(persona_id or ""), PERSONAS[DEFAULT_PERSONA_ID]))
+    _ = persona_id
+    return dict(PERSONAS[DEFAULT_PERSONA_ID])
 
 
 def session_persona(session: dict | None) -> dict[str, str]:
@@ -63,12 +48,9 @@ def session_persona(session: dict | None) -> dict[str, str]:
 
 
 def ensure_session_persona(session: dict) -> dict[str, str]:
-    """The session's persona, stored on it. An older session without one keeps the default (its voice never changes)."""
-    pid = session.get("interviewerPersona")
-    if pid not in PERSONAS:
-        pid = DEFAULT_PERSONA_ID
-        session["interviewerPersona"] = pid
-    return get_persona(pid)
+    """Always normalize legacy or active session personas to Ava ('female')."""
+    session["interviewerPersona"] = DEFAULT_PERSONA_ID
+    return get_persona(DEFAULT_PERSONA_ID)
 
 
 def public_persona(persona: dict[str, str]) -> dict[str, str]:
@@ -104,10 +86,11 @@ _session_lock = threading.Lock()
 
 
 def remember_session_persona(session_id: str, email: str, persona_id: str) -> None:
-    if not session_id or persona_id not in PERSONAS:
+    if not session_id:
         return
+    normalized_id = persona_id if persona_id in PERSONAS else DEFAULT_PERSONA_ID
     with _session_lock:
-        _session_cache[session_id] = (str(email or ""), persona_id)
+        _session_cache[session_id] = (str(email or ""), normalized_id)
         _session_cache.move_to_end(session_id)
         while len(_session_cache) > _SESSION_CACHE_MAX:
             _session_cache.popitem(last=False)

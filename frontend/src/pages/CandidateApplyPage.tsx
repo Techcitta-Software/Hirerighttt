@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { SiteNav } from '../components/SiteNav'
@@ -12,9 +12,18 @@ import {
   getProfile,
   getUser,
   isLoggedIn,
+  saveProfile,
   type EmployerJob,
 } from '../lib/store'
-import { parseResumeFile } from '../lib/resumeParser'
+import { initialFormData } from '../data/wizard'
+import { legacyCompletedAfterUiStep } from '../lib/onboardingProgress'
+import { hasValidResumeForInterview, MIN_RESUME_TEXT_CHARS } from '../lib/interviewReadiness'
+import {
+  parseResumeFile,
+  resumeExtractToProfilePatch,
+  type ResumeExtract,
+} from '../lib/resumeParser'
+import { syncProfileToApi } from '../lib/apiSession'
 import { HrIcon } from '../components/HrIcon'
 import { isJobClosedError, resolvePublicJob } from '../lib/resolvePublicJob'
 import { vendorJobToEmployerJob } from '../lib/employerCandidateUtils'
@@ -75,6 +84,7 @@ export function CandidateApplyPage() {
   const profileResumeName = savedProfile?.resumeText?.trim() ? savedProfile?.resumeName || 'Your profile résumé' : ''
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const lastExtractRef = useRef<ResumeExtract | null>(null)
   const [applyConsent, setApplyConsent] = useState(false)
   const [atsSummary, setAtsSummary] = useState<{
     atsScore: number
@@ -153,13 +163,44 @@ export function CandidateApplyPage() {
     setResumeFile(file)
     try {
       const extracted = await parseResumeFile(file)
+      lastExtractRef.current = extracted
       setResumeText(extracted.resumeText || extracted.whoAreYou || `Resume: ${file.name}`)
       // The candidate's name comes from the resume they upload.
       if (extracted.fullName) {
         setName(extracted.fullName)
       }
     } catch {
+      lastExtractRef.current = null
       setResumeText(`Resume file: ${file.name}`)
+    }
+  }
+
+  function persistApplyResumeToProfile(submittedResumeText: string, submittedResumeName: string, syncRemote: boolean) {
+    const cleanText = submittedResumeText.trim()
+    if (!signedInCandidate || cleanText.length < MIN_RESUME_TEXT_CHARS) return
+    const existing = getProfile()
+    if (existing && hasValidResumeForInterview(existing) && !resumeFile) return
+
+    const extractPatch = lastExtractRef.current ? resumeExtractToProfilePatch(lastExtractRef.current) : {}
+    const merged = saveProfile(
+      {
+        ...initialFormData,
+        ...(existing || {}),
+        ...extractPatch,
+        resumeFile,
+        resumeName: submittedResumeName || existing?.resumeName || 'Candidate_Resume.pdf',
+        resumeText: cleanText,
+        currentRole: existing?.currentRole || extractPatch.currentRole || job?.roleTrack || job?.title || '',
+        totalExperience:
+          existing?.totalExperience ||
+          extractPatch.totalExperience ||
+          experience.trim() ||
+          initialFormData.totalExperience,
+      },
+      Math.max(existing?.completedSteps ?? 0, legacyCompletedAfterUiStep(1)),
+    )
+    if (syncRemote) {
+      void syncProfileToApi(merged)
     }
   }
 
@@ -249,9 +290,19 @@ export function CandidateApplyPage() {
             atsScore: applied.ats.atsScore,
             jdMatchScore: applied.ats.jdMatchScore,
           })
+        persistApplyResumeToProfile(
+          resumeText.trim(),
+          resumeFile ? resumeFile.name : profileResumeName || 'Candidate_Resume.pdf',
+          true,
+        )
         return
       }
 
+      persistApplyResumeToProfile(
+        resumeText.trim(),
+        resumeFile ? resumeFile.name : profileResumeName || 'Candidate_Resume.pdf',
+        false,
+      )
       writeTargetJob({
           title: job.title,
           company: job.company,

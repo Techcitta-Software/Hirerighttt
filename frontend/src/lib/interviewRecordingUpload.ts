@@ -157,7 +157,7 @@ export async function fetchInterviewRecordingPlayback(
     error?: string
     skipped?: boolean
   }
-  if (res.status === 404 || (res.status === 503 && data.skipped)) return null
+  if (res.status === 403 || res.status === 404 || (res.status === 503 && data.skipped)) return null
   if (!res.ok) {
     throw new Error(data.error || `Could not load recording (${res.status}).`)
   }

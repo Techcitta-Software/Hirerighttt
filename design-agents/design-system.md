@@ -70,14 +70,14 @@ Currently, [main.tsx](file:///c:/Users/ADMIN/Desktop/testss/HireRighttt-backend/
   --ds-danger-soft: #fff1f2;
   --ds-danger-border: #fecdd3;
 
-  /* ── 6. Unified Container & Rhythm Tokens ── */
+  /* ── 6. Unified Container & Tighter Rhythm Tokens (Revision v2) ── */
   --content-max: 1280px;
   --layout-gutter: clamp(1rem, 3.5vw, 3rem);
   --nav-offset: 84px;
-  --section-y: clamp(3.5rem, 6vw, 5.5rem);
-  --section-y-compact: clamp(2.5rem, 4vw, 3.75rem);
-  --hero-y: clamp(2.75rem, 5vw, 4.75rem);
-  --grid-gap: clamp(1.25rem, 3vw, 2.5rem);
+  --section-y: clamp(2rem, 3.2vw, 2.85rem);        /* 32px -> 45.6px (tightened v2) */
+  --section-y-compact: clamp(1.65rem, 2.5vw, 2.25rem); /* 26.4px -> 36px */
+  --hero-y: clamp(2rem, 3vw, 2.75rem);             /* 32px -> 44px */
+  --grid-gap: clamp(1rem, 2.2vw, 2rem);            /* 16px -> 32px */
 
   /* ── 7. Unified Radius Grammar ── */
   --radius-badge: 6px;                /* Inline transcript/evidence tags */

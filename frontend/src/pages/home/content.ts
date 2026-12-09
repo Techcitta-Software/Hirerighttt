@@ -1,120 +1,103 @@
-import type { HrIconName } from '../../components/HrIcon'
+/**
+ * Minimalist, truthful content for the HireRighttt Home Page.
+ * Kept short and simple so visitors understand the product in seconds;
+ * full report, comparison, and pricing details live on dedicated routes.
+ */
 
-/** Home page copy rendered from structured lists. One-off headlines stay inline in each section. */
+export const HERO_CONTENT = {
+  eyebrow: 'AI voice & keyboard interviews',
+  headlinePlain: 'Prove real skill,',
+  serifItalicAccent: 'beyond the résumé.',
+  subheadline:
+    'A 15-minute structured interview with Ava. Speak or type anytime, and leave with a clear 360° Career Report.',
+  reassuranceLine: 'First interview ₹0 · Employer invites always ₹0',
+  preview: {
+    avaName: 'Ava',
+    avaRole: 'AI Interviewer',
+    badge: 'Sample',
+    userLine: 'We moved webhooks to an idempotent queue and cut p95 latency from 680 ms to 110 ms.',
+    avaLine: 'How did you prevent duplicate charges when the payment gateway timed out?',
+    footnote: 'Speak via Deepgram Nova-3 or use your keyboard · 8–10 turns',
+  },
+} as const
 
-export type Step = { num: string; title: string; text: string }
+export type Step = {
+  num: string
+  title: string
+  text: string
+}
 
 export const STEPS: readonly Step[] = [
   {
     num: '01',
-    title: 'Add your background',
-    text: 'Create a free account and upload a résumé (PDF, DOCX, or TXT up to 2 MB) or fill in your details.',
+    title: 'Share your résumé',
+    text: 'Upload PDF, DOCX, or TXT (up to 2 MB), or write a short summary.',
   },
   {
     num: '02',
-    title: 'Talk it through with Ava',
-    text: 'Take a 15-minute interview now or book a slot. Speak aloud or switch to keyboard anytime.',
+    title: 'Talk or type with Ava',
+    text: 'Answer 8 adaptive questions in 15 minutes — speak or use your keyboard anytime.',
   },
   {
     num: '03',
     title: 'Get your 360° Report',
-    text: 'Get your Career Score, matching roles, top strengths, growth areas, and coach notes.',
+    text: 'Receive your Career Score (0–1000), role fit matches, Q&A notes, and PDF.',
   },
 ]
 
-export type FairnessPoint = { icon: HrIconName; title: string; text: string }
-
-export const FAIRNESS_POINTS: readonly FairnessPoint[] = [
-  {
-    icon: 'shield-check',
-    title: 'Résumé-grounded follow-ups',
-    text: 'Follow-ups reflect your real projects rather than trivia. AI signals are advisory — people always decide.',
-  },
-  {
-    icon: 'message',
-    title: 'Speak or type equality',
-    text: 'Answer aloud by microphone, or switch to keyboard typing anytime without penalty.',
-  },
-  {
-    icon: 'eye',
-    title: 'Single-person camera check',
-    text: 'Confirms one person is facing the screen during the session — never biometric facial recognition.',
-  },
-  {
-    icon: 'lock',
-    title: 'Visibility on your terms',
-    text: 'Keep your profile private or share it in the talent marketplace. Switch or export anytime.',
-  },
-]
-
-/** Short answers to what candidates ask before they start. Each item matches how the product works today. */
-export type Question = { q: string; a: string }
+export type Question = {
+  id: string
+  q: string
+  a: string
+}
 
 export const QUESTIONS: readonly Question[] = [
   {
-    q: 'Is it free to start?',
-    a: 'Yes — ₹0 for your account, first 15-minute career interview, 360° Report, and all employer job invites. Optional retakes are ₹89.',
+    id: 'pricing-free-retake',
+    q: 'Is my first interview really free?',
+    a: 'Yes. Your account, first 15-minute career interview, and 360° Report are ₹0, and employer job invites are always ₹0. Only an optional later career retake costs ₹89.',
   },
   {
-    q: 'What do I need to take the interview?',
-    a: 'A device with a camera and microphone, ~15 quiet minutes, and an optional résumé (PDF, DOCX, or TXT up to 2 MB).',
+    id: 'voice-keyboard-parity',
+    q: 'Can I type instead of speaking?',
+    a: 'Yes. You can speak in real time via Deepgram Nova-3 or click "Use keyboard" on any turn with the exact same scoring rubric and zero penalty.',
   },
   {
-    q: 'Who is Ava, and what if I’d rather type?',
-    a: 'Ava is our AI interviewer, guided by Ananya or Arjun. Speak aloud, or switch to the keyboard and type anytime.',
-  },
-  {
-    q: 'Why does the interview need my camera?',
-    a: 'A single-person camera check confirms one person is facing the screen — with no facial recognition.',
-  },
-  {
-    q: 'What is recorded?',
-    a: 'Nothing records until you consent. Session audio and video are transcribed and scored to build your 360° Career Report.',
-  },
-  {
-    q: 'Who can see my profile?',
-    a: 'You choose anytime: share your profile in the talent marketplace or keep it private to you, and export your data whenever you want.',
+    id: 'privacy-human-decisions',
+    q: 'Does AI auto-reject people or use facial recognition?',
+    a: 'Never. Camera checks only confirm a single person is present without biometrics, and human reviewers always make every hiring decision.',
   },
 ]
 
-export const REPORT_INCLUDES: readonly string[] = [
-  'Overall Career Score and skill-area scores',
-  'Roles that fit you with match percentages',
-  'Top strengths and clear growth areas',
-  'Practical next steps with Ava’s coach notes',
-  'Résumé suggestions when a résumé is added',
-]
-
-/** One option in the conversation preview dialog and the follow-up Ava would ask. */
 export type DemoAnswer = { id: string; label: string; lead: string; follow: string }
 
 export const DEMO_ANSWERS: readonly DemoAnswer[] = [
   {
-    id: 'direction',
-    label: "I'm not sure which career is right for me",
-    lead: 'Let’s look at what you enjoy doing.',
+    id: 'system-depth',
+    label: 'Prove system depth beyond my CV',
+    lead: 'Let’s unpack a real decision.',
     follow:
-      'What’s one thing you’ve done — at college, at work, or on your own — that you genuinely enjoyed?',
+      'Pick one workflow you owned end-to-end — what bottleneck broke first under load, and how did you verify the fix?',
   },
   {
-    id: 'interviews',
-    label: "I'm applying but not getting interviews",
-    lead: 'Let’s look at the roles you want.',
+    id: 'role-fit',
+    label: 'Discover which roles fit me best',
+    lead: 'Let’s map strengths to real roles.',
     follow:
-      'What sort of jobs have you been applying for, and is there one part of your experience you wish stood out more?',
+      'Think of a recent project where teammates leaned on you — were you untangling data, shaping architecture, or aligning delivery?',
   },
   {
-    id: 'growth',
-    label: "I'm ready for a bigger opportunity",
-    lead: 'What would you like to change?',
+    id: 'jd-job-link',
+    label: 'Open a company /apply link (20-min screen)',
+    lead: 'Here’s how a JD-first screen opens.',
     follow:
-      'More responsibility, a new kind of work, or a different pace? What’s the change you’re hoping for?',
+      'Looking at the core ownership in this job description, which past project best shows you’ve delivered that scope?',
   },
   {
-    id: 'change',
-    label: 'I want to switch careers',
-    lead: 'Let’s look at the skills you could bring with you.',
+    id: 'domain-switch',
+    label: 'Switch domains past keyword filters',
+    lead: 'Let’s surface transferable problem-solving.',
     follow:
-      'Which parts of your work would you happily keep doing, even in a completely different job?',
+      'What’s one debugging, analytical, or stakeholder habit from your previous field that translates directly to this role?',
   },
 ]

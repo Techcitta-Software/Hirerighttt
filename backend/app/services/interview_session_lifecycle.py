@@ -228,9 +228,19 @@ def record_answer(
         session["history"] = history
         session["lastActivityAt"] = now_iso(now)
         return history
-    if index < len(history):
-        history = history[:index] + [turn]
+    if 0 <= index < len(history):
+        existing = history[index]
+        merged = dict(turn)
+        if not _q_text(merged.get("question")) and _q_text(existing.get("question")):
+            merged["question"] = existing["question"]
+        if advance_reason is None and "advanceReason" not in merged and existing.get("advanceReason"):
+            merged["advanceReason"] = existing["advanceReason"]
+        history[index] = merged
     else:
+        while len(history) < index:
+            gap_idx = len(history)
+            gap_q = questions[gap_idx] if gap_idx < len(questions) else {"text": ""}
+            history.append({"question": gap_q if isinstance(gap_q, dict) else {"text": _q_text(gap_q)}, "answer": ""})
         history.append(turn)
     session["history"] = history
     session["lastActivityAt"] = now_iso(now)

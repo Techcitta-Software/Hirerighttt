@@ -23,7 +23,13 @@ import os
 import time
 from typing import Any, AsyncIterator
 
-from app.services.gemini_client import API_ROOT, gemini_keys, shared_http_client
+from app.services.gemini_client import (
+    API_ROOT,
+    _health as _gemini_health,
+    _llm_gate,
+    gemini_keys,
+    shared_http_client,
+)
 
 logger = logging.getLogger("hireright.tts")
 
@@ -165,7 +171,15 @@ async def open_speech(text: str, voice: str | None = None, *, client: Any = None
     }
     now = time.time()
     combos = [(m, i) for m in _models() for i in range(len(keys))]
-    ready = [(m, i) for (m, i) in combos if _key_until.get(i, 0) <= now and _model_until.get(m, 0) <= now]
+    ready = [
+        (m, i)
+        for (m, i) in combos
+        if _key_until.get(i, 0) <= now
+        and _model_until.get(m, 0) <= now
+        and _gemini_health.key_until.get(i, 0) <= now
+        and _gemini_health.rate_until.get((i, m), 0) <= now
+        and _gemini_health.model_until.get(m, 0) <= now
+    ]
     order = ready or combos
 
     http = client or shared_http_client()  # keep-alive: no new TLS handshake per sentence
@@ -182,24 +196,27 @@ async def open_speech(text: str, voice: str | None = None, *, client: Any = None
                 json=body,
                 **({"timeout": timeout} if client is None else {}),
             )
-            response = await http.send(request, stream=True)
-            if response.status_code != 200:
-                if response.status_code == 429:
-                    _key_until[idx] = time.time() + KEY_COOLDOWN_SECONDS
-                elif response.status_code in (401, 403):
-                    _key_until[idx] = time.time() + 15 * 60
-                elif response.status_code == 404:
-                    _model_until[model] = time.time() + 30 * 60
-                last_error = f"{model}: HTTP {response.status_code}"
-                await response.aclose()
-                continue
+            async with _llm_gate():
+                response = await http.send(request, stream=True)
+                if response.status_code != 200:
+                    stamp = time.time()
+                    if response.status_code == 429:
+                        _key_until[idx] = stamp + KEY_COOLDOWN_SECONDS
+                        _gemini_health.rate_until[(idx, model)] = stamp + KEY_COOLDOWN_SECONDS
+                    elif response.status_code in (401, 403):
+                        _key_until[idx] = stamp + 15 * 60
+                    elif response.status_code == 404:
+                        _model_until[model] = stamp + 30 * 60
+                    last_error = f"{model}: HTTP {response.status_code}"
+                    await response.aclose()
+                    continue
 
-            lines = response.aiter_lines()
-            first = b""
-            async for line in lines:
-                first = _pcm_from_event(line)
-                if first:
-                    break
+                lines = response.aiter_lines()
+                first = b""
+                async for line in lines:
+                    first = _pcm_from_event(line)
+                    if first:
+                        break
             if not first:
                 last_error = f"{model}: no audio"
                 await response.aclose()

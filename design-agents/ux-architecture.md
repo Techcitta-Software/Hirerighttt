@@ -82,3 +82,13 @@
 - Minimum `44px` tap targets (`min-height: 44px`) on mobile links, accordion triggers, tabs, and buttons.
 - High-contrast focus rings (`2px solid #5046e5`, `3px` offset) preserved everywhere.
 - Full `@media (prefers-reduced-motion: reduce)` parity shutting down ambient motion, transitions, and auto-advancing visuals safely.
+
+
+---
+
+## Revision v2 — Layout Simplification & Section Spacing Reduction
+
+1. **Home Hero Declutter:** Remove the right-side hero preview card (`.heroFigure`) from `HeroSection.tsx`; render a single-column editorial hero (`max-width: 760px` inside `.mkContainer`), keeping `ReportPreview` in `#report` immediately below `How it works`.
+2. **Restored Classic 4-Band `Why Us` (`/why`):** Reconstruct the 4-band `e7f094e` hierarchy (Hero + animated orbital `? / POSSIBILITY / OPPORTUNITY` SVG honoring `prefers-reduced-motion: reduce`, 3-row Audience Comparison with fixed `.compareRow.tableHead { display: none; }` mobile collapse, 3-tab Listening Workbench, and `#141638` Dark Closing Band pointing to `/signup` and `/organizations`). Drop the v1 extra Band 4 Governance wall while preserving key privacy/advisory assurances within Bands 2–3.
+3. **Global Section Spacing Compression:** Update `system.css` tokens (`--section-y: clamp(2rem, 3.2vw, 2.85rem)`, `--section-y-compact: clamp(1.65rem, 2.5vw, 2.25rem)`, `--hero-y: clamp(2rem, 3vw, 2.75rem)`, `--grid-gap: clamp(1rem, 2.2vw, 2rem)`) and trim excessive internal top/bottom margins across all 5 page stylesheets.
+4. **Concise Scanability Across Pricing, Organisations & Contact:** Condense bullets to 1 short line (`<= 14` words), trim redundant sub-badges and duplicate checklists, and preserve >= 44px mobile hit targets and zero horizontal overflow across all 8 breakpoints (`360–1920px`).

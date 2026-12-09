@@ -713,6 +713,15 @@ class KeyedTable(MutableMapping):
         self._missing.discard(key)
         return value
 
+    def sync_clean(self, key: str, value: Any) -> Any:
+        """Record an externally committed row state as clean so uow.flush() will not overwrite it."""
+        key = str(key)
+        self._values[key] = value
+        self._snaps[key] = _snap(value)
+        self._missing.discard(key)
+        self._deleted.discard(key)
+        return value
+
     def mark_missing(self, key: Any) -> None:
         """A batch query found no row for this key: later reads must not query it again one by one."""
         key = str(key)

@@ -1,46 +1,48 @@
-import { InterviewerPortrait } from '../../components/interview/InterviewerPortrait'
-import { defaultInterviewer } from '../../lib/interviewerPersona'
-import { useMarketingReveal } from '../../lib/useMarketingReveal'
+import { Link } from 'react-router-dom'
 import { STEPS } from './content'
 import { SECTION_ID } from './scrollToSection'
 import styles from '../HomePage.module.css'
 
-/** Three steps on one hairline, with a short aside next to the heading. */
+/** Compact three-step workflow row on open hairline dividers (zero card boxes). */
 export function HowItWorksSection() {
-  const { ref, revealProps } = useMarketingReveal<HTMLOListElement>()
-
   return (
-    <section className={styles.section} id={SECTION_ID.how} tabIndex={-1} aria-labelledby="how-title">
+    <section
+      className={`${styles.section} ${styles.sectionTinted}`}
+      id={SECTION_ID.how}
+      tabIndex={-1}
+      aria-labelledby="how-title"
+    >
       <div className={styles.mkContainer}>
         <div className={styles.sectionHead}>
-          <div className={styles.sectionHeadMain}>
+          <div>
             <p className={styles.eyebrow}>How it works</p>
             <h2 id="how-title" className={styles.sectionTitle}>
-              Three steps. One conversation.
+              Three simple steps.
             </h2>
           </div>
           <p className={styles.sectionAside}>
-            Nothing to prepare. Ava asks about your real work, one question at a time.
+            Whether you are proving your skills or shortlisting applicants, every session stays structured and calm.
           </p>
         </div>
 
-        <ol ref={ref} {...revealProps} className={`${styles.steps} ${styles.reveal}`}>
-          {STEPS.map((step, i) => (
-            <li key={step.title} className={styles.step}>
-              {i === 1 ? (
-                <span className={`${styles.stepNumber} ${styles.stepAva}`} aria-hidden="true">
-                  <InterviewerPortrait persona={defaultInterviewer()} px={36} alt="" name="Ava" fallback={step.num} />
-                </span>
-              ) : (
-                <span className={styles.stepNumber} aria-hidden="true">
-                  {step.num}
-                </span>
-              )}
+        <ol className={styles.steps}>
+          {STEPS.map((step) => (
+            <li key={step.num} className={styles.stepItem}>
+              <span className={styles.stepNumber}>{step.num}</span>
               <h3 className={styles.stepTitle}>{step.title}</h3>
               <p className={styles.stepText}>{step.text}</p>
             </li>
           ))}
         </ol>
+
+        <div className={styles.howLinks}>
+          <Link to="/career-view" className={styles.inlineLink}>
+            Explore sample 360° Report <span aria-hidden="true">→</span>
+          </Link>
+          <Link to="/organizations" className={styles.inlineLink}>
+            Hiring with Ava <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       </div>
     </section>
   )

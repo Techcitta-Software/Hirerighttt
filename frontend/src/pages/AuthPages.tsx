@@ -54,7 +54,12 @@ import {
   restoreOnboardingFromServer,
   resolveAuthenticatedDestination,
   setAuthInvalidMessage,
+  type AuthFlowMode,
 } from '../lib/authSession'
+import {
+  markExistingUserLoginSession,
+  markNewSignupSession,
+} from '../lib/onboardingProgress'
 import { requireApiForAuth } from '../lib/authConfig'
 import { isSupabaseEnabled } from '../lib/supabaseClient'
 import { supabaseSignIn, supabaseSignOut, supabaseSignUp } from '../lib/supabaseAuth'
@@ -312,6 +317,8 @@ export function LoginPage({
   const formRef = useRef<HTMLFormElement | null>(null)
   // Synchronous guard: `loading` state is not updated yet when Enter is pressed twice in the same tick.
   const submittingRef = useRef(false)
+  // Remembers an email that just completed signup in this view if auto-login failed and fell back to the login form.
+  const pendingFreshSignupEmailRef = useRef('')
   // Where the visitor came from (a recruiter's job link or an emailed interview invite): shown above the form so
   // signing in clearly continues that journey. Read once; the stores themselves are untouched here.
   const [arrivalContext] = useState(() => {
@@ -410,10 +417,17 @@ export function LoginPage({
     }
   }
 
-  async function navigateAfterLogin(authenticatedUser: StoredUser, forcedPath?: string) {
+  async function navigateAfterAuth(
+    authenticatedUser: StoredUser,
+    authMode: AuthFlowMode,
+    forcedPath?: string,
+  ) {
+    if (authMode === 'login') {
+      markExistingUserLoginSession(authenticatedUser.email)
+    }
     await restoreOnboardingFromServer()
     const from = (location.state as { from?: string })?.from
-    navigate(resolveAuthenticatedDestination(authenticatedUser, from, forcedPath), {
+    navigate(resolveAuthenticatedDestination(authenticatedUser, from, forcedPath, { authMode }), {
       replace: true,
     })
   }
@@ -474,7 +488,15 @@ export function LoginPage({
         setError(authError ?? 'Sign-in failed.')
         return
       }
-      navigateAfterLogin(user, isAdminUser() ? '/admin' : undefined)
+      const isFreshSignupRetry =
+        Boolean(pendingFreshSignupEmailRef.current) &&
+        pendingFreshSignupEmailRef.current === targetEmail
+      pendingFreshSignupEmailRef.current = ''
+      await navigateAfterAuth(
+        user,
+        isFreshSignupRetry ? 'signup' : 'login',
+        isAdminUser() ? '/admin' : undefined,
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed. Check your details and try again.')
     } finally {
@@ -506,6 +528,23 @@ export function LoginPage({
     setError('')
     submittingRef.current = true
     setLoading(true)
+
+    async function finishSignupAndNavigate(createdEmail: string): Promise<void> {
+      setLoginEmail(createdEmail)
+      clearProfileForEmail(createdEmail)
+      markNewSignupSession(createdEmail)
+      const signedIn = await authenticateWithEmailPassword(createdEmail, signupPassword, signupRole)
+      markNewSignupSession(createdEmail)
+      if (!signedIn.user) {
+        pendingFreshSignupEmailRef.current = createdEmail
+        setError(signedIn.error ?? 'Account created. Sign in with your email and password to continue.')
+        setLoginPassword(signupPassword)
+        setAuthMode('login')
+        return
+      }
+      pendingFreshSignupEmailRef.current = ''
+      await navigateAfterAuth(signedIn.user, 'signup', isAdminUser() ? '/admin' : undefined)
+    }
 
     try {
       if (isSupabaseEnabled()) {
@@ -539,17 +578,7 @@ export function LoginPage({
           )
           return
         }
-        const createdEmailSb = signupEmail.trim().toLowerCase()
-        setLoginEmail(createdEmailSb)
-        clearProfileForEmail(createdEmailSb)
-        const signedIn = await authenticateWithEmailPassword(createdEmailSb, signupPassword, signupRole)
-        if (!signedIn.user) {
-          setError(signedIn.error ?? 'Account created. Sign in with your email and password to continue.')
-          setLoginPassword(signupPassword)
-          setAuthMode('login')
-          return
-        }
-        navigateAfterLogin(signedIn.user, isAdminUser() ? '/admin' : undefined)
+        await finishSignupAndNavigate(signupEmail.trim().toLowerCase())
         return
       } else if (await apiHealth()) {
         const phoneNorm = normalizePhone(signupPhone) || signupPhone.trim()
@@ -568,16 +597,7 @@ export function LoginPage({
           )
           return
         }
-        setLoginEmail(createdEmail)
-        clearProfileForEmail(createdEmail)
-        const signedIn = await authenticateWithEmailPassword(createdEmail, signupPassword, signupRole)
-        if (!signedIn.user) {
-          setError(signedIn.error ?? 'Account created. Sign in with your email and password to continue.')
-          setLoginPassword(signupPassword)
-          setAuthMode('login')
-          return
-        }
-        navigateAfterLogin(signedIn.user, isAdminUser() ? '/admin' : undefined)
+        await finishSignupAndNavigate(createdEmail)
         return
       } else if (requireApiForAuth()) {
         setError(apiConnectionHint())
@@ -597,16 +617,7 @@ export function LoginPage({
       )
       // Offline-only account: keep a salted digest (never the password) so it can sign in again in this browser.
       await setLocalOfflinePassword(createdEmailLocal, signupPassword)
-      setLoginEmail(createdEmailLocal)
-      clearProfileForEmail(createdEmailLocal)
-      const signedIn = await authenticateWithEmailPassword(createdEmailLocal, signupPassword, signupRole)
-      if (!signedIn.user) {
-        setError(signedIn.error ?? 'Account created. Sign in with your email and password to continue.')
-        setLoginPassword(signupPassword)
-        setAuthMode('login')
-        return
-      }
-      navigateAfterLogin(signedIn.user, isAdminUser() ? '/admin' : undefined)
+      await finishSignupAndNavigate(createdEmailLocal)
       return
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create account.')

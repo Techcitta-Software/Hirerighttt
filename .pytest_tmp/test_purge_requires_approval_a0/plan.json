@@ -1,0 +1,258 @@
+{
+ "generated_at": "2026-12-08T13:34:42.705110Z",
+ "source": {
+  "bucket": "src",
+  "region": "us-east-1",
+  "prefix": ""
+ },
+ "dest": {
+  "bucket": "dst",
+  "region": "ap-south-2",
+  "env": "dev"
+ },
+ "refs_provided": false,
+ "summary": {
+  "objects": 9,
+  "bytes": 77,
+  "by_prefix": {
+   "tenants/*/resumes/": {
+    "objects": 1,
+    "bytes": 11,
+    "moves": 0
+   },
+   "tenants/*/videos/*/flags/": {
+    "objects": 1,
+    "bytes": 4,
+    "moves": 0
+   },
+   "users/*/report/": {
+    "objects": 2,
+    "bytes": 21,
+    "moves": 0
+   },
+   "users/*/resume/": {
+    "objects": 3,
+    "bytes": 28,
+    "moves": 0
+   },
+   "users/*/transcript/": {
+    "objects": 1,
+    "bytes": 2,
+    "moves": 0
+   },
+   "users/*/video/": {
+    "objects": 1,
+    "bytes": 11,
+    "moves": 0
+   }
+  },
+  "by_class": {
+   "orphan": 1,
+   "biometric": 1,
+   "unknown": 3,
+   "duplicate": 1,
+   "unmapped": 1,
+   "qa": 2
+  },
+  "by_action": {
+   "purge-candidate": 4,
+   "copy": 3,
+   "skip": 1,
+   "keep-fixture": 1
+  },
+  "by_state": {
+   "planned": 3,
+   "purged": 2,
+   "verified": 4
+  },
+  "moves_pending": 0,
+  "moves_bytes": 41,
+  "orphans": 1,
+  "qa_test_objects": 2,
+  "duplicate_redundant_copies": 1,
+  "duplicate_groups": 1,
+  "biometric": 1,
+  "email_in_key": 1,
+  "unmapped_reasons": {
+   "email-based-owner-id": 1
+  },
+  "purge_candidates": 4
+ },
+ "rows": [
+  {
+   "old_key": "tenants/platform/resumes/0da8fb5444dce4a1/resume_v1_7f3c9a1e-2b4d-4e5f-8a9b-0c1d2e3f4a5b.pdf",
+   "new_key": "dev/candidates/0da8fb5444dce4a1/resumes/7f3c9a1e-2b4d-4e5f-8a9b-0c1d2e3f4a5b/original.pdf",
+   "size": 11,
+   "etag": "db1fe857cd79615c557af6378fe2e47a",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "application/pdf",
+   "group": "tenants/*/resumes/",
+   "kind": "resume",
+   "cls": "orphan",
+   "action": "purge-candidate",
+   "flags": [
+    "dead-layout"
+   ],
+   "retention": "doc-keep",
+   "file_id": "7f3c9a1e-2b4d-4e5f-8a9b-0c1d2e3f4a5b",
+   "reason": null,
+   "state": "planned",
+   "error": null
+  },
+  {
+   "old_key": "tenants/platform/videos/039fb70e3a6fdbeeb4fb260c/flags/flag_1_1.jpg",
+   "new_key": null,
+   "size": 4,
+   "etag": "ab4f3ccba74857c5f2ba0d5b7dbf65e1",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "image/jpeg",
+   "group": "tenants/*/videos/*/flags/",
+   "kind": null,
+   "cls": "biometric",
+   "action": "purge-candidate",
+   "flags": [
+    "biometric",
+    "dead-layout"
+   ],
+   "retention": null,
+   "file_id": null,
+   "reason": "biometric",
+   "state": "purged",
+   "error": null
+  },
+  {
+   "old_key": "users/0da8fb5444dce4a1/report/039fb70e3a6fdbeeb4fb260c.pdf",
+   "new_key": "dev/candidates/0da8fb5444dce4a1/interviews/039fb70e3a6fdbeeb4fb260c/report.pdf",
+   "size": 11,
+   "etag": "0f2bf6add95e0440ecd40a17ade51764",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "application/pdf",
+   "group": "users/*/report/",
+   "kind": "report",
+   "cls": "unknown",
+   "action": "copy",
+   "flags": [],
+   "retention": "doc-keep",
+   "file_id": null,
+   "reason": null,
+   "state": "verified",
+   "error": null
+  },
+  {
+   "old_key": "users/0da8fb5444dce4a1/resume/resume.pdf",
+   "new_key": "dev/candidates/0da8fb5444dce4a1/resumes/237d34de-07c1-580a-9356-2de4a0fcc12b/original.pdf",
+   "size": 9,
+   "etag": "635b3969c08c7cac341c01f017ab0e0a",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "application/pdf",
+   "group": "users/*/resume/",
+   "kind": "resume",
+   "cls": "unknown",
+   "action": "copy",
+   "flags": [],
+   "retention": "doc-keep",
+   "file_id": "237d34de-07c1-580a-9356-2de4a0fcc12b",
+   "reason": null,
+   "state": "verified",
+   "error": null
+  },
+  {
+   "old_key": "users/0da8fb5444dce4a1/video/039fb70e3a6fdbeeb4fb260c.webm",
+   "new_key": "dev/candidates/0da8fb5444dce4a1/interviews/039fb70e3a6fdbeeb4fb260c/recording.webm",
+   "size": 11,
+   "etag": "a48430af7aa4e5de44c140e595ae2a9c",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "video/webm",
+   "group": "users/*/video/",
+   "kind": "recording",
+   "cls": "unknown",
+   "action": "copy",
+   "flags": [],
+   "retention": "media-30d",
+   "file_id": null,
+   "reason": null,
+   "state": "verified",
+   "error": null
+  },
+  {
+   "old_key": "users/aaaaaaaaaaaaaaaa/resume/resume.pdf",
+   "new_key": "dev/candidates/aaaaaaaaaaaaaaaa/resumes/cc6e23c1-ae77-5334-b9da-cba0f16b4a76/original.pdf",
+   "size": 9,
+   "etag": "635b3969c08c7cac341c01f017ab0e0a",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "application/pdf",
+   "group": "users/*/resume/",
+   "kind": "resume",
+   "cls": "duplicate",
+   "action": "purge-candidate",
+   "flags": [
+    "duplicate"
+   ],
+   "retention": "doc-keep",
+   "file_id": "cc6e23c1-ae77-5334-b9da-cba0f16b4a76",
+   "reason": null,
+   "state": "purged",
+   "error": null
+  },
+  {
+   "old_key": "users/anita_at_example.com/resume/resume.pdf",
+   "new_key": null,
+   "size": 10,
+   "etag": "94fd91015821457c0b3baa4ebc068042",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "application/pdf",
+   "group": "users/*/resume/",
+   "kind": null,
+   "cls": "unmapped",
+   "action": "skip",
+   "flags": [
+    "email-in-key"
+   ],
+   "retention": null,
+   "file_id": null,
+   "reason": "email-based-owner-id",
+   "state": "planned",
+   "error": null
+  },
+  {
+   "old_key": "users/bbbbbbbbbbbbbbbb/transcript/cccccccccccccccccccccccc.json",
+   "new_key": "dev/candidates/bbbbbbbbbbbbbbbb/interviews/cccccccccccccccccccccccc/transcript.json",
+   "size": 2,
+   "etag": "99914b932bd37a50b983c5e7c90ae93b",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "application/json",
+   "group": "users/*/transcript/",
+   "kind": "transcript",
+   "cls": "qa",
+   "action": "purge-candidate",
+   "flags": [
+    "qa:transcript-only"
+   ],
+   "retention": "doc-keep",
+   "file_id": null,
+   "reason": null,
+   "state": "planned",
+   "error": null
+  },
+  {
+   "old_key": "users/smoke-verification/report/smoke-session-demo.pdf",
+   "new_key": "test/fixtures/smoke-verification/report/smoke-session-demo.pdf",
+   "size": 10,
+   "etag": "dde3a9c2489033c412abf5aaf5236e40",
+   "last_modified": "2026-11-01T00:00:00Z",
+   "content_type": "application/pdf",
+   "group": "users/*/report/",
+   "kind": "report",
+   "cls": "qa",
+   "action": "keep-fixture",
+   "flags": [
+    "qa:smoke-verification"
+   ],
+   "retention": "test",
+   "file_id": null,
+   "reason": null,
+   "state": "verified",
+   "error": null
+  }
+ ]
+}

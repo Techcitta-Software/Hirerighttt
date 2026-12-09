@@ -16,6 +16,7 @@ logger = logging.getLogger("hireright.ratelimit")
 
 _buckets: dict[str, list[float]] = {}
 _SWEEP_AT = 5000  # distinct keys before stale ones are swept
+_MAX_MEMORY_KEYS = 20000
 
 _redis: Any = None
 _redis_checked = False
@@ -25,16 +26,23 @@ _redis_down_until = 0.0
 def _sweep(now_ms: float) -> None:
     for k in [k for k, b in _buckets.items() if not b or now_ms - b[-1] > 3_600_000]:
         _buckets.pop(k, None)
+    if len(_buckets) > _MAX_MEMORY_KEYS:
+        excess = len(_buckets) - _MAX_MEMORY_KEYS
+        for k in list(_buckets.keys())[:excess]:
+            _buckets.pop(k, None)
 
 
 def _memory_allow(key: str, limit: int, window_ms: int) -> bool:
     now = time.time() * 1000
     if len(_buckets) > _SWEEP_AT:
         _sweep(now)
-    bucket = [t for t in _buckets.get(key, []) if now - t < window_ms]
+    bucket = [t for t in _buckets.pop(key, []) if now - t < window_ms]
     if len(bucket) >= limit:
+        _buckets[key] = bucket
         return False
     bucket.append(now)
+    while len(_buckets) >= _MAX_MEMORY_KEYS:
+        _buckets.pop(next(iter(_buckets)))
     _buckets[key] = bucket
     return True
 

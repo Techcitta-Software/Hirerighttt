@@ -25,6 +25,12 @@ def _stt_configured() -> bool:
     return stt_enabled()
 
 
+def _streaming_stt_configured() -> bool:
+    from app.services.streaming_stt import streaming_stt_enabled
+
+    return streaming_stt_enabled()
+
+
 def _failover_summary() -> dict:
     from app.services.gemini_client import status_snapshot
 
@@ -133,6 +139,7 @@ async def _health_full() -> dict:
             "openrouterActive": bool(os.environ.get("OPENROUTER_API_KEY")),
             "groqWhisper": False,
             "geminiStt": _stt_configured(),
+            "streamingStt": _streaming_stt_configured(),
             "sileroVadClient": True,
             "moonshineSttClient": True,
             "deepFilterNet3Client": True,

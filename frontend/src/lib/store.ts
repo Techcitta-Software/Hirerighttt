@@ -1,6 +1,7 @@
 import type { ProfileFormData } from '../data/wizard'
 import { normalizeMetrics } from '../data/wizard'
 import { resolveCandidateNameFrom } from './candidateName'
+import { clearCrossAccountSessionFlags } from './onboardingProgress'
 
 export type UserRole = 'jobseeker' | 'employer'
 
@@ -53,6 +54,7 @@ export type SavedProfile = Omit<ProfileFormData, 'resumeFile'> & {
 export type AnswerAnalysis = {
   question: string
   answer: string
+  category?: string
   score: number
   wordCount: number
   keywordsHit: string[]
@@ -589,6 +591,7 @@ export async function login(email: string, password: string): Promise<User | nul
 export function logout() {
   localStorage.removeItem(SESSION_KEY)
   localStorage.removeItem('hireright.apiToken')
+  clearCrossAccountSessionFlags()
   window.dispatchEvent(new Event('hireright-auth'))
 }
 

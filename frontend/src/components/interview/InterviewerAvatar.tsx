@@ -1,20 +1,32 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { useShownInterviewer, type InterviewerPersona } from '../../lib/interviewerPersona'
-import { neuralSpeechLevel } from '../../lib/neuralVoice'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import {
+  interviewerPhotoStatus,
+  useShownInterviewer,
+  type InterviewerPersona,
+} from '../../lib/interviewerPersona'
+import { neuralSpeechMetrics, type SpeechVisemeMetrics } from '../../lib/neuralVoice'
+import { deviceSpeechMetrics } from '../../lib/speech'
+import { createAvaRigBuffers, renderAvaFrame, type AvaRigBuffers } from './avaLandmarkRig'
 import { InterviewerPortrait } from './InterviewerPortrait'
 import {
   avatarAnnouncement,
   avatarMotion,
   avatarStatusLabel,
+  BLINK_DURATION_MS,
+  blinkEnvelope,
   createSpeechSimulator,
-  emphasisFromOpen,
-  mouthOpenFromLevel,
   nextBlinkDelayMs,
+  REST_AVA_POSE,
   shouldReadVoiceLevel,
+  simulatedVisemeFromLevel,
+  smoothVisemeState,
   speakingWeave,
+  visemeTargetFromMetrics,
+  type AvaPose,
   type AvatarMotion,
   type AvatarState,
   type SpeechSimulator,
+  type VisemeTarget,
 } from './interviewerAvatarState'
 import styles from './InterviewerAvatar.module.css'
 
@@ -29,18 +41,124 @@ export type InterviewerAvatarProps = {
   reducedMotion?: boolean
   /** Ava's voice level while speaking; defaults to the neural voice's analyser. `null` = no level (device voice). */
   readLevel?: () => number | null
+  /** Ava's formant + loudness viseme metrics while speaking; takes precedence over `readLevel` when provided. */
+  readMetrics?: () => SpeechVisemeMetrics | null
   /** Tests / previews: a fixed persona; defaults to the session's persona (else the default one). */
   persona?: InterviewerPersona
 }
 
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)'
-/** ~30 Hz: enough for lips, light next to the face tracker on the main thread. */
+const PHONE_QUERY = '(max-width: 640px)'
+/** ~30 Hz: voice metric read + CSS variable write rate, light next to the face tracker on the main thread. */
 const LEVEL_READ_MS = 33
 const TALKING_HOLD_MS = 1_800
 /** No voice level this long into a turn = the device voice: simulate the speaking rhythm. */
 const DEVICE_GRACE_MS = 350
 /** After a live level, a longer gap than this is no longer a pause between chunks (the device voice took over). */
 const CHUNK_GAP_MS = 1_200
+
+const ZERO_TARGET: VisemeTarget = { open: 0, wide: 0, round: 0 }
+const ZERO_VISEME: Omit<AvaPose, 'blink'> = {
+  open: REST_AVA_POSE.open,
+  emph: REST_AVA_POSE.emph,
+  wide: REST_AVA_POSE.wide,
+  round: REST_AVA_POSE.round,
+}
+
+type CanvasViewport = {
+  cssW: number
+  cssH: number
+  dpr: number
+  isPhone: boolean
+}
+
+type RigStatus = {
+  photo: string
+  ready: boolean
+  error: boolean
+}
+
+type RigContextRefs = {
+  frameRef: RefObject<HTMLDivElement | null>
+  canvasRef: RefObject<HTMLCanvasElement | null>
+  ctxRef: RefObject<CanvasRenderingContext2D | null>
+  rigImgRef: RefObject<HTMLImageElement | null>
+  rigImgSizeRef: RefObject<{ w: number; h: number }>
+  rigBuffersRef: RefObject<AvaRigBuffers | null>
+  rigReadyRef: RefObject<boolean>
+  personaPhotoRef: RefObject<string>
+  viewportRef: RefObject<CanvasViewport>
+  visemeRef: RefObject<Omit<AvaPose, 'blink'>>
+  blinkStartAtRef: RefObject<number>
+}
+
+function currentBlinkValue(blinkStartAt: number, nowMs: number): number {
+  if (blinkStartAt < 0) return 0
+  const elapsed = nowMs - blinkStartAt
+  return elapsed > 0 && elapsed < BLINK_DURATION_MS ? blinkEnvelope(elapsed) : 0
+}
+
+function drawRigPose(refs: RigContextRefs, pose: AvaPose): void {
+  if (!refs.rigReadyRef.current) return
+  if (interviewerPhotoStatus(refs.personaPhotoRef.current) === 'missing') return
+  const canvas = refs.canvasRef.current
+  const ctx = refs.ctxRef.current ?? canvas?.getContext('2d') ?? null
+  const img = refs.rigImgRef.current
+  const buffers = refs.rigBuffersRef.current
+  const vp = refs.viewportRef.current
+  if (!canvas || !ctx || !img || !buffers || vp.cssW <= 0 || vp.cssH <= 0) return
+  refs.ctxRef.current = ctx
+  renderAvaFrame(
+    ctx,
+    img,
+    refs.rigImgSizeRef.current.w,
+    refs.rigImgSizeRef.current.h,
+    buffers,
+    vp.cssW,
+    vp.cssH,
+    vp.dpr,
+    vp.isPhone,
+    pose,
+  )
+}
+
+function syncRigCanvasSize(refs: RigContextRefs, forceDraw: boolean): void {
+  const frameEl = refs.frameRef.current
+  const canvas = refs.canvasRef.current
+  if (!frameEl || !canvas) return
+  const cssW = frameEl.clientWidth
+  const cssH = frameEl.clientHeight
+  if (cssW <= 0 || cssH <= 0) return
+
+  const rawDpr =
+    typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+      ? window.devicePixelRatio
+      : 1
+  const dpr = Math.min(rawDpr, 3)
+  const isPhone =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(PHONE_QUERY).matches
+      : false
+  const pixelW = Math.round(cssW * dpr)
+  const pixelH = Math.round(cssH * dpr)
+  if (pixelW <= 0 || pixelH <= 0) return
+
+  const prev = refs.viewportRef.current
+  const sizeChanged = canvas.width !== pixelW || canvas.height !== pixelH
+  const layoutChanged =
+    sizeChanged || prev.cssW !== cssW || prev.cssH !== cssH || prev.dpr !== dpr || prev.isPhone !== isPhone
+
+  if (sizeChanged) {
+    canvas.width = pixelW
+    canvas.height = pixelH
+  }
+  refs.viewportRef.current = { cssW, cssH, dpr, isPhone }
+
+  if (forceDraw || layoutChanged) {
+    const blink = currentBlinkValue(refs.blinkStartAtRef.current, performance.now())
+    drawRigPose(refs, { ...refs.visemeRef.current, blink })
+  }
+}
 
 function subscribeReducedMotion(onChange: () => void) {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined
@@ -69,10 +187,11 @@ function useAvatarMotion(variant: 'tile' | 'badge', forced?: boolean): AvatarMot
 /**
  * Ava, the AI interviewer, as a video-call participant: the persona's portrait photo (an AI-generated, fictional
  * person) in the call tile, framed by a status ring driven by the room's real state. The tile never looks like a
- * still: a slow camera drift and breath, a posture per turn (leans in to listen, glances aside to think), and while
- * she speaks a halo and a gentle lean that follow her real voice level (a simulated speaking rhythm for the device
- * voice). No warping of the face. If the photo cannot load, the original illustrated portrait (inline SVG, with
- * blinking and lip sync) stands in for the female persona, the initial for any other.
+ * still: a slow camera drift and breath, a posture per turn (leans in to listen, glances aside to think), a
+ * Canvas2D facial rig that blinks naturally and syncs her lips to her real voice (or a simulated rhythm for the
+ * device voice), and a halo + gentle lean that follow her phrasing. If the photo cannot load, the original
+ * illustrated portrait (inline SVG, with blinking and lip sync) stands in for the female persona, the initial for
+ * any other.
  */
 export function InterviewerAvatar({
   state,
@@ -80,37 +199,395 @@ export function InterviewerAvatar({
   candidateActivity,
   className,
   reducedMotion,
-  readLevel = neuralSpeechLevel,
+  readLevel,
+  readMetrics,
   persona: personaProp,
 }: InterviewerAvatarProps) {
   const motion = useAvatarMotion(variant, reducedMotion)
   const shown = useShownInterviewer()
   const persona = personaProp ?? shown
+  const animated = motion === 'full'
+  const staticMode = motion === 'static'
+  const readVoice = shouldReadVoiceLevel(state, motion)
+  const photoMissing = interviewerPhotoStatus(persona.photo) === 'missing'
+
+  const [rigStatus, setRigStatus] = useState<RigStatus>({ photo: '', ready: false, error: false })
+  const rigReady = !staticMode && !photoMissing && rigStatus.photo === persona.photo && rigStatus.ready
+  const rigError = rigStatus.photo === persona.photo && rigStatus.error
+  const mountRigCanvas = variant !== 'badge' && !staticMode && !rigError && !photoMissing
+
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const frameRef = useRef<HTMLDivElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
+  const rigImgRef = useRef<HTMLImageElement | null>(null)
+  const rigImgSizeRef = useRef({ w: 0, h: 0 })
+  const rigBuffersRef = useRef<AvaRigBuffers | null>(null)
+  const rigReadyRef = useRef(false)
+  const personaPhotoRef = useRef(persona.photo)
+  const viewportRef = useRef<CanvasViewport>({ cssW: 0, cssH: 0, dpr: 1, isPhone: false })
+  const visemeRef = useRef<Omit<AvaPose, 'blink'>>({ ...ZERO_VISEME })
+  const targetRef = useRef<VisemeTarget>({ ...ZERO_TARGET })
+  const blinkStartAtRef = useRef(-1)
+
   const readLevelRef = useRef(readLevel)
+  const readMetricsRef = useRef(readMetrics)
+  const animatedRef = useRef(false)
+  const readVoiceRef = useRef(readVoice)
+  const voiceGenRef = useRef(0)
+  const wakeRafRef = useRef<() => void>(() => undefined)
+
+  const rigRefs = useMemo<RigContextRefs>(
+    () => ({
+      frameRef,
+      canvasRef,
+      ctxRef,
+      rigImgRef,
+      rigImgSizeRef,
+      rigBuffersRef,
+      rigReadyRef,
+      personaPhotoRef,
+      viewportRef,
+      visemeRef,
+      blinkStartAtRef,
+    }),
+    [],
+  )
+
   useEffect(() => {
     readLevelRef.current = readLevel
-  }, [readLevel])
-  const animated = motion === 'full'
+    readMetricsRef.current = readMetrics
+  }, [readLevel, readMetrics])
 
-  // Natural blinking at random intervals (attribute toggle only: no React render).
+  useEffect(() => {
+    personaPhotoRef.current = persona.photo
+  }, [persona.photo])
+
+  // High-DPI sizing from .frame's un-transformed CSS box (clientWidth/clientHeight) + phone breakpoint + DPR.
+  useEffect(() => {
+    if (!mountRigCanvas) {
+      ctxRef.current = null
+      return
+    }
+    const frameEl = frameRef.current
+    const canvas = canvasRef.current
+    if (!frameEl || !canvas) return
+
+    ctxRef.current = canvas.getContext('2d')
+    syncRigCanvasSize(rigRefs, false)
+
+    const onLayoutChange = () => syncRigCanvasSize(rigRefs, false)
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onLayoutChange) : null
+    ro?.observe(frameEl)
+
+    const hasMatchMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    const phoneMq = hasMatchMedia ? window.matchMedia(PHONE_QUERY) : null
+    phoneMq?.addEventListener?.('change', onLayoutChange)
+
+    let dprMq: MediaQueryList | null = null
+    const onDprChange = () => {
+      onLayoutChange()
+      watchDpr()
+    }
+    const watchDpr = () => {
+      dprMq?.removeEventListener?.('change', onDprChange)
+      dprMq = null
+      if (!hasMatchMedia) return
+      const rawDpr =
+        Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
+      dprMq = window.matchMedia(`(resolution: ${rawDpr}dppx)`)
+      dprMq.addEventListener?.('change', onDprChange)
+    }
+    watchDpr()
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', onLayoutChange)
+    }
+
+    return () => {
+      ro?.disconnect()
+      phoneMq?.removeEventListener?.('change', onLayoutChange)
+      dprMq?.removeEventListener?.('change', onDprChange)
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', onLayoutChange)
+      }
+      ctxRef.current = null
+    }
+  }, [mountRigCanvas, rigRefs])
+
+  // Preload the 640x640 portrait and bake offscreen Canvas2D buffers once per persona photo when animated/paused.
+  useEffect(() => {
+    if (variant === 'badge' || staticMode || photoMissing) {
+      rigReadyRef.current = false
+      rigImgRef.current = null
+      rigBuffersRef.current = null
+      setRigStatus((prev) => (prev.ready || prev.error ? { photo: '', ready: false, error: false } : prev))
+      return
+    }
+    const photoUrl = persona.photo
+    if (!photoUrl || interviewerPhotoStatus(photoUrl) === 'missing') return
+
+    let cancelled = false
+    let settled = false
+    const img = new Image()
+    img.decoding = 'async'
+
+    const handleError = () => {
+      if (cancelled || settled) return
+      settled = true
+      rigReadyRef.current = false
+      rigImgRef.current = null
+      rigBuffersRef.current = null
+      setRigStatus({ photo: photoUrl, ready: false, error: true })
+    }
+
+    const handleLoad = () => {
+      if (cancelled || settled) return
+      if (interviewerPhotoStatus(photoUrl) === 'missing') return
+      const w = img.naturalWidth
+      const h = img.naturalHeight
+      if (w <= 0 || h <= 0) {
+        handleError()
+        return
+      }
+      settled = true
+      const buffers = createAvaRigBuffers(img, w, h)
+      const canvas = canvasRef.current
+      const ctx = canvas ? (ctxRef.current ?? canvas.getContext('2d')) : null
+      if (!buffers || !ctx) {
+        rigReadyRef.current = false
+        rigImgRef.current = null
+        rigBuffersRef.current = null
+        setRigStatus({ photo: photoUrl, ready: false, error: true })
+        return
+      }
+      ctxRef.current = ctx
+      rigImgRef.current = img
+      rigImgSizeRef.current = { w, h }
+      rigBuffersRef.current = buffers
+      rigReadyRef.current = true
+      syncRigCanvasSize(rigRefs, true)
+      setRigStatus({ photo: photoUrl, ready: true, error: false })
+      if (readVoiceRef.current || blinkStartAtRef.current >= 0) {
+        wakeRafRef.current()
+      }
+    }
+
+    img.onload = handleLoad
+    img.onerror = handleError
+    img.src = photoUrl
+
+    if (img.complete && img.naturalWidth > 0) {
+      handleLoad()
+    }
+
+    return () => {
+      cancelled = true
+      img.onload = null
+      img.onerror = null
+      rigReadyRef.current = false
+      rigImgRef.current = null
+      rigBuffersRef.current = null
+    }
+  }, [variant, staticMode, persona.photo, photoMissing, rigRefs])
+
+  // Coordinated 60fps Canvas2D animation loop + ~30Hz voice metric read and CSS variable updates.
+  // Stops rAF once mouth settles to 0 and blink finishes so idle/listening/thinking/ended use zero CPU.
+  useEffect(() => {
+    const root = rootRef.current
+    if (!animated || !root) {
+      animatedRef.current = false
+      wakeRafRef.current = () => undefined
+      return
+    }
+    animatedRef.current = true
+    let raf = 0
+    let lastFrameAt = 0
+    let lastRead = -1
+    let sawLive = false
+    let nullSince = -1
+    let sim: SpeechSimulator | null = null
+    let samplerGen = voiceGenRef.current
+    const written = { mouth: -1, emph: -1, weave: 9 }
+
+    const clearVoiceCss = () => {
+      root.style.removeProperty('--mouth')
+      root.style.removeProperty('--emph')
+      root.style.removeProperty('--weave')
+      delete root.dataset.voice
+      written.mouth = -1
+      written.emph = -1
+      written.weave = 9
+      lastRead = -1
+      sawLive = false
+      nullSince = -1
+      sim = null
+    }
+
+    const writeVar = (
+      name: '--mouth' | '--emph' | '--weave',
+      key: keyof typeof written,
+      value: number,
+      step: number,
+    ) => {
+      if (Math.abs(value - written[key]) < step) return
+      written[key] = value
+      root.style.setProperty(name, value.toFixed(3))
+    }
+
+    const sampleVoiceTarget = (now: number): VisemeTarget => {
+      let metrics: SpeechVisemeMetrics | null
+      if (readMetricsRef.current) {
+        metrics = readMetricsRef.current()
+      } else if (readLevelRef.current) {
+        const lvl = readLevelRef.current()
+        metrics = lvl === null ? null : simulatedVisemeFromLevel(lvl, now)
+      } else {
+        metrics = neuralSpeechMetrics() ?? deviceSpeechMetrics()
+      }
+
+      if (metrics !== null) {
+        sawLive = true
+        nullSince = -1
+        if (root.dataset.voice !== 'live') root.dataset.voice = 'live'
+        return visemeTargetFromMetrics(metrics)
+      }
+
+      // No metrics yet (neural stream warming up) or brief pause between chunks; past grace, simulate speech.
+      if (nullSince < 0) nullSince = now
+      if (now - nullSince < (sawLive ? CHUNK_GAP_MS : DEVICE_GRACE_MS)) {
+        return ZERO_TARGET
+      }
+      if (root.dataset.voice !== 'device') root.dataset.voice = 'device'
+      sim ??= createSpeechSimulator()
+      const lvl = sim.level(now)
+      return visemeTargetFromMetrics(simulatedVisemeFromLevel(lvl, now))
+    }
+
+    const stepFrame = (now: number) => {
+      raf = 0
+      const dtMs = lastFrameAt > 0 ? now - lastFrameAt : 16.6667
+      lastFrameAt = now
+
+      if (samplerGen !== voiceGenRef.current) {
+        samplerGen = voiceGenRef.current
+        clearVoiceCss()
+      }
+
+      const reading = readVoiceRef.current
+      let sampledThisTick = false
+      if (reading) {
+        if (lastRead < 0 || now - lastRead >= LEVEL_READ_MS) {
+          lastRead = now
+          sampledThisTick = true
+          targetRef.current = sampleVoiceTarget(now)
+        }
+      } else {
+        targetRef.current = ZERO_TARGET
+        if (lastRead >= 0 || root.dataset.voice !== undefined) {
+          clearVoiceCss()
+        }
+      }
+
+      const viseme = smoothVisemeState(targetRef.current, visemeRef.current, dtMs)
+      visemeRef.current = viseme
+
+      if (reading && sampledThisTick) {
+        writeVar('--mouth', 'mouth', viseme.open, 0.015)
+        writeVar('--emph', 'emph', viseme.emph, 0.01)
+        writeVar('--weave', 'weave', speakingWeave(now), 0.02)
+      }
+
+      let blink = 0
+      if (blinkStartAtRef.current >= 0) {
+        const elapsed = now - blinkStartAtRef.current
+        if (elapsed >= BLINK_DURATION_MS) {
+          blinkStartAtRef.current = -1
+        } else if (elapsed > 0) {
+          blink = blinkEnvelope(elapsed)
+        }
+      }
+
+      drawRigPose(rigRefs, { ...viseme, blink })
+
+      const keepGoing =
+        reading ||
+        blink > 0 ||
+        blinkStartAtRef.current >= 0 ||
+        viseme.open > 0 ||
+        viseme.emph > 0 ||
+        viseme.wide > 0 ||
+        viseme.round > 0
+
+      if (keepGoing) {
+        raf = window.requestAnimationFrame(stepFrame)
+      } else {
+        lastFrameAt = 0
+      }
+    }
+
+    const wakeRaf = () => {
+      if (raf === 0) {
+        raf = window.requestAnimationFrame(stepFrame)
+      }
+    }
+    wakeRafRef.current = wakeRaf
+    wakeRaf()
+
+    return () => {
+      animatedRef.current = false
+      if (raf !== 0) window.cancelAnimationFrame(raf)
+      raf = 0
+      lastFrameAt = 0
+      wakeRafRef.current = () => undefined
+      clearVoiceCss()
+      targetRef.current = { ...ZERO_TARGET }
+      visemeRef.current = { ...ZERO_VISEME }
+    }
+  }, [animated, rigRefs])
+
+  // Sync speaking state changes without tearing down the rAF mouth-release tail.
+  useEffect(() => {
+    readVoiceRef.current = readVoice
+    voiceGenRef.current += 1
+    if (!readVoice) {
+      targetRef.current = { ...ZERO_TARGET }
+      const root = rootRef.current
+      if (root) {
+        root.style.removeProperty('--mouth')
+        root.style.removeProperty('--emph')
+        root.style.removeProperty('--weave')
+        delete root.dataset.voice
+      }
+      return
+    }
+    if (animated) wakeRafRef.current()
+  }, [readVoice, animated])
+
+  // Natural blinking at random intervals (attribute toggle + rAF Canvas2D blink wake, no React render).
   useEffect(() => {
     const root = rootRef.current
     if (!root || !animated || state === 'ended') return
     let timer = 0
     const blink = (thenDouble: boolean) => {
       root.dataset.blink = 'true'
+      blinkStartAtRef.current = performance.now()
+      wakeRafRef.current()
       timer = window.setTimeout(() => {
         delete root.dataset.blink
         timer = thenDouble
           ? window.setTimeout(() => blink(false), 180)
           : window.setTimeout(() => blink(Math.random() < 0.15), nextBlinkDelayMs())
-      }, 140)
+      }, BLINK_DURATION_MS)
     }
     timer = window.setTimeout(() => blink(false), nextBlinkDelayMs())
     return () => {
       window.clearTimeout(timer)
       delete root.dataset.blink
+      if (blinkStartAtRef.current >= 0) {
+        blinkStartAtRef.current = -1
+        if (animatedRef.current) wakeRafRef.current()
+      }
     }
   }, [animated, state])
 
@@ -128,65 +605,6 @@ export function InterviewerAvatar({
   useEffect(() => {
     if (state !== 'listening' && rootRef.current) delete rootRef.current.dataset.talking
   }, [state])
-
-  // While Ava speaks, her voice drives three CSS variables on the tile (one rAF loop, read at ~30 Hz, written only
-  // when they change): --mouth (fast: the voice halo / inner glow, and the lips on the fallback illustration),
-  // --emph (slow phrasing envelope) and --weave (-1..1), which lean the portrait gently with her speech. With no
-  // level to read (device voice) a natural simulated speaking rhythm stands in. Everything else is CSS.
-  const readVoice = shouldReadVoiceLevel(state, motion)
-  useEffect(() => {
-    const root = rootRef.current
-    if (!readVoice || !root) return
-    let raf = 0
-    let lastRead = 0
-    let open = 0
-    let emph = 0
-    let sawLive = false
-    let nullSince = -1
-    let sim: SpeechSimulator | null = null
-    const written = { mouth: -1, emph: -1, weave: 9 }
-    const write = (name: '--mouth' | '--emph' | '--weave', key: keyof typeof written, value: number, step: number) => {
-      if (Math.abs(value - written[key]) < step) return
-      written[key] = value
-      root.style.setProperty(name, value.toFixed(3))
-    }
-    const frame = (now: number) => {
-      raf = window.requestAnimationFrame(frame)
-      if (now - lastRead < LEVEL_READ_MS) return
-      lastRead = now
-      let level = readLevelRef.current()
-      if (level !== null) {
-        sawLive = true
-        nullSince = -1
-        if (root.dataset.voice !== 'live') root.dataset.voice = 'live'
-      } else {
-        // No level: the neural voice has not started yet (it usually does within a moment) or is between chunks
-        // (silence). Past the grace it is the device voice speaking: simulate its rhythm.
-        if (nullSince < 0) nullSince = now
-        if (now - nullSince < (sawLive ? CHUNK_GAP_MS : DEVICE_GRACE_MS)) {
-          level = 0
-        } else {
-          if (root.dataset.voice !== 'device') root.dataset.voice = 'device'
-          sim ??= createSpeechSimulator()
-          level = sim.level(now)
-        }
-      }
-      open = mouthOpenFromLevel(level, open)
-      emph = emphasisFromOpen(open, emph)
-      write('--mouth', 'mouth', open, 0.015)
-      write('--emph', 'emph', emph, 0.01)
-      write('--weave', 'weave', speakingWeave(now), 0.02)
-    }
-    raf = window.requestAnimationFrame(frame)
-    return () => {
-      window.cancelAnimationFrame(raf)
-      // Back to rest: the CSS transitions ease the halo and the lean out (no jump at the end of a sentence).
-      root.style.removeProperty('--mouth')
-      root.style.removeProperty('--emph')
-      root.style.removeProperty('--weave')
-      delete root.dataset.voice
-    }
-  }, [readVoice])
 
   // Screen readers hear turn changes only, and only once a state has settled (no flicker between turns).
   const [announced, setAnnounced] = useState('')
@@ -230,7 +648,7 @@ export function InterviewerAvatar({
       <div className={styles.stage}>
         {/* Outer halo: follows her voice while she speaks, breathes while she listens or thinks. */}
         <span className={styles.halo} aria-hidden="true" />
-        <div className={styles.frame}>
+        <div ref={frameRef} className={styles.frame}>
           {/* cam = the slow "live camera" drift and breath; pose = state posture + the lean with her speech. */}
           <div className={styles.cam}>
             <div className={styles.pose}>
@@ -243,6 +661,13 @@ export function InterviewerAvatar({
                 className={styles.photo}
                 fallback={fallback}
               />
+              {mountRigCanvas ? (
+                <canvas
+                  ref={canvasRef}
+                  className={`${styles.rigCanvas} ${rigReady ? styles.rigCanvasReady : ''}`}
+                  aria-hidden="true"
+                />
+              ) : null}
             </div>
           </div>
           <span className={styles.glow} aria-hidden="true" />

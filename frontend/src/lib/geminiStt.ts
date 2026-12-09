@@ -13,6 +13,14 @@ export const GEMINI_STT_REST_MS = 20_000
 
 export type GeminiSttPath = 'unknown' | 'gemini' | 'unavailable'
 
+export type SttWsConfig = {
+  enabled: boolean
+  provider: string
+  streamPath: string
+  wsUrl?: string | null
+  token?: string | null
+}
+
 export type GeminiSttContext = {
   role?: string
   question?: string
@@ -27,6 +35,7 @@ export class GeminiSttUnavailableError extends Error {
 }
 
 let sttPath: GeminiSttPath = 'unknown'
+let sttUnavailableAt = 0
 let restUntil = 0
 
 export function geminiSttPath(): GeminiSttPath {
@@ -35,6 +44,7 @@ export function geminiSttPath(): GeminiSttPath {
 
 export function resetGeminiSttState(): void {
   sttPath = 'unknown'
+  sttUnavailableAt = 0
   restUntil = 0
 }
 
@@ -45,7 +55,14 @@ function geminiSttSupported(): boolean {
 }
 
 export function isGeminiSttEnabled(): boolean {
-  if (!geminiSttSupported() || sttPath === 'unavailable') return false
+  if (!geminiSttSupported()) return false
+  if (sttPath === 'unavailable') {
+    if (Date.now() - sttUnavailableAt >= GEMINI_STT_REST_MS) {
+      sttPath = 'unknown'
+    } else {
+      return false
+    }
+  }
   return Date.now() >= restUntil
 }
 
@@ -89,13 +106,36 @@ export function encodeFloat32Wav(samples: Float32Array, sampleRate = SAMPLE_RATE
   return new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/wav' })
 }
 
+/** Fetch short-lived WebSocket auth & endpoint metadata for Path A streaming STT. */
+export async function fetchSttWsConfig(): Promise<SttWsConfig | null> {
+  if (!isGeminiSttEnabled()) return null
+  const timeoutSig = () =>
+    typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(STT_STATUS_TIMEOUT_MS) : undefined
+  try {
+    const res = await apiFetch('/api/interview/stt/ws-token', {
+      background: true,
+      signal: timeoutSig(),
+    })
+    if (!res.ok) return null
+    const data = (await res.json().catch(() => null)) as SttWsConfig | null
+    if (!data || typeof data.enabled !== 'boolean') return null
+    return data
+  } catch {
+    return null
+  }
+}
+
 /** Probe `/api/interview/stt/status` (and fall back to `/api/health` if auth isn't synced yet). */
 export async function chooseGeminiSttPath(): Promise<GeminiSttPath> {
   if (!geminiSttSupported()) {
     sttPath = 'unavailable'
+    sttUnavailableAt = Date.now()
     return sttPath
   }
   if (sttPath === 'gemini') return sttPath
+  if (sttPath === 'unavailable' && Date.now() - sttUnavailableAt < GEMINI_STT_REST_MS) {
+    return sttPath
+  }
   const timeoutSig = () =>
     typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(STT_STATUS_TIMEOUT_MS) : undefined
   try {
@@ -106,10 +146,12 @@ export async function chooseGeminiSttPath(): Promise<GeminiSttPath> {
     if (res.ok) {
       const data = (await res.json().catch(() => ({}))) as { enabled?: boolean }
       sttPath = data.enabled ? 'gemini' : 'unavailable'
+      sttUnavailableAt = sttPath === 'unavailable' ? Date.now() : 0
       return sttPath
     }
     if (res.status === 404 || res.status === 410 || res.status === 503) {
       sttPath = 'unavailable'
+      sttUnavailableAt = Date.now()
       return sttPath
     }
     if (res.status === 401 || res.status === 403) {
@@ -118,6 +160,7 @@ export async function chooseGeminiSttPath(): Promise<GeminiSttPath> {
         const health = (await healthRes.json().catch(() => ({}))) as { features?: { geminiStt?: boolean } }
         if (typeof health.features?.geminiStt === 'boolean') {
           sttPath = health.features.geminiStt ? 'gemini' : 'unavailable'
+          sttUnavailableAt = sttPath === 'unavailable' ? Date.now() : 0
           return sttPath
         }
       }
@@ -132,7 +175,7 @@ export async function transcribeWithGemini(
   audio: Float32Array | Blob,
   context?: GeminiSttContext,
   signal?: AbortSignal,
-): Promise<{ text: string; latencyMs: number; provider: 'gemini' }> {
+): Promise<{ text: string; latencyMs: number; provider: 'gemini' | 'deepgram' }> {
   if (!isGeminiSttEnabled()) {
     throw new GeminiSttUnavailableError()
   }
@@ -202,13 +245,13 @@ export async function transcribeWithGemini(
     throw new Error(errBody.error || `Transcription failed (${res.status})`)
   }
 
-  const data = (await res.json()) as { text?: string; latencyMs?: number }
+  const data = (await res.json()) as { text?: string; latencyMs?: number; provider?: string }
   sttPath = 'gemini'
   restUntil = 0
   const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt
   return {
     text: String(data.text || '').trim(),
     latencyMs: typeof data.latencyMs === 'number' ? data.latencyMs : Math.round(elapsed),
-    provider: 'gemini',
+    provider: data.provider === 'deepgram' ? 'deepgram' : 'gemini',
   }
 }

@@ -5,17 +5,38 @@ import {
   clearImmediateInterviewFlag,
   isImmediateInterviewAllowed,
 } from './interviewInviteGate'
-import { isOnboardingComplete, onboardingResumeStep, ONBOARDING_STEP_COUNT } from './onboardingProgress'
-import { getProfile, saveProfile, type SavedProfile } from './store'
+import {
+  hasInterviewStartedOrBooked,
+  INTERVIEW_STARTED_KEY,
+  isOnboardingComplete,
+  onboardingResumeStep,
+  ONBOARDING_STEP_COUNT,
+} from './onboardingProgress'
+import { getProfile, getUser, saveProfile, type SavedProfile } from './store'
 
 const RETURN_TO_WIZARD_KEY = 'hireright.returnToWizard'
 
+export function markInterviewStartedFlag(): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return
+    sessionStorage.setItem(INTERVIEW_STARTED_KEY, '1')
+    sessionStorage.removeItem(RETURN_TO_WIZARD_KEY)
+    sessionStorage.removeItem('hireright.wizardStep')
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
- * Where to send a candidate who exits the interview room before finishing onboarding.
- * /dashboard and /profile are gated — incomplete users must return to the wizard (usually step 5).
+ * Where to send a candidate who exits the interview room:
+ * Once they started an interview or booked a slot, never send them back to onboarding — go directly to /dashboard.
  */
 export function getCandidateInterviewExitPath(): string {
   const profile = getProfile()
+  const email = getUser()?.email
+  if (hasInterviewStartedOrBooked(profile, email)) {
+    return '/dashboard'
+  }
   if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(RETURN_TO_WIZARD_KEY) === '1') {
     return `/onboarding?step=${onboardingResumeStep(profile)}`
   }
@@ -26,6 +47,11 @@ export function getCandidateInterviewExitPath(): string {
 }
 
 export function leaveInterviewRoom(navigate: NavigateFunction): void {
+  const profile = getProfile()
+  const email = getUser()?.email
+  if (hasInterviewStartedOrBooked(profile, email) && !isOnboardingComplete(profile)) {
+    void markCandidateOnboardingCompleteAfterInterview()
+  }
   navigate(getCandidateInterviewExitPath(), { replace: true })
 }
 
@@ -42,8 +68,7 @@ export function goToInterviewReportAfterCompletion(
   navigate: NavigateFunction,
   options?: { uploadReport?: boolean },
 ): void {
-  sessionStorage.removeItem('hireright.returnToWizard')
-  sessionStorage.removeItem('hireright.wizardStep')
+  markInterviewStartedFlag()
   if (options?.uploadReport) {
     sessionStorage.setItem(PENDING_REPORT_UPLOAD_KEY, '1')
   }
@@ -58,26 +83,29 @@ export function goToInterviewReportAfterCompletion(
 
 /** From the report — continue to the candidate workspace (SaaS home). */
 export function goToCandidateDashboardAfterInterview(navigate: NavigateFunction): void {
-  sessionStorage.removeItem('hireright.returnToWizard')
-  sessionStorage.removeItem('hireright.wizardStep')
+  markInterviewStartedFlag()
   navigate('/dashboard', { replace: true })
 }
 
-/** Step 5 (AI interview done) — unlocks /dashboard and job matches. */
-export async function markCandidateOnboardingCompleteAfterInterview(): Promise<SavedProfile | null> {
+/** Step 5 (interview started/booked/completed) — unlocks /dashboard directly without returning to onboarding. */
+export async function markCandidateOnboardingCompleteAfterInterview(
+  profileOverride?: ProfileFormData | null,
+): Promise<SavedProfile | null> {
+  markInterviewStartedFlag()
   const current = getProfile()
-  if ((current?.completedSteps ?? 0) >= ONBOARDING_STEP_COUNT) {
+  if ((current?.completedSteps ?? 0) >= ONBOARDING_STEP_COUNT && !profileOverride) {
     return current
   }
   const merged: ProfileFormData = {
     ...initialFormData,
     ...(current || {}),
+    ...(profileOverride || {}),
     resumeFile: null,
-    resumeName: current?.resumeName ?? null,
+    resumeName: profileOverride?.resumeName ?? current?.resumeName ?? null,
   }
   const saved = saveProfile(merged, ONBOARDING_STEP_COUNT)
   try {
-    // Runs in the interview finish job / before opening the dashboard: never raise the loading veil.
+    // Runs on start/booking/finish: never raise the full-page loading veil.
     if (await apiHealth()) await apiSaveProfile(saved, { background: true })
   } catch {
     // local profile still marks onboarding complete

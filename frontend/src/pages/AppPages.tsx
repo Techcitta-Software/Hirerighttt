@@ -1891,10 +1891,21 @@ export function ProfilePage() {
                         Upload one so employers and AI interviews can use your background.
                       </p>
                       <div className="ds-empty__actions">
-                        <Link to="/onboarding" className="ds-btn ds-btn--secondary">
-                          Upload résumé
-                        </Link>
+                        <button
+                          type="button"
+                          className="ds-btn ds-btn--secondary"
+                          disabled={resumeReplaceStatus === 'updating'}
+                          aria-busy={resumeReplaceStatus === 'updating'}
+                          onClick={() => resumeFileInputRef.current?.click()}
+                        >
+                          {resumeReplaceStatus === 'updating' ? 'Uploading…' : 'Upload résumé'}
+                        </button>
                       </div>
+                      {resumeReplaceError ? (
+                        <p className={styles.fieldError} role="alert">
+                          {resumeReplaceError}
+                        </p>
+                      ) : null}
                     </div>
                   )}
                 </div>
