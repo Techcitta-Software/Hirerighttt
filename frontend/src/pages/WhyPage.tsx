@@ -57,7 +57,7 @@ const DEMOS: readonly Demo[] = [
     tab: 'The conversation',
     label: '01 / First, a conversation',
     title: 'Tell us the bits a CV leaves out.',
-    desc: 'No perfect answers. Speak naturally or type by keyboard — no résumé required to begin.',
+    desc: 'Upload your résumé during onboarding, then speak naturally or type by keyboard — tailored to your real background.',
     quote: 'What kind of work makes you feel most like yourself?',
   },
   {
@@ -175,7 +175,7 @@ export function WhyPage() {
             </div>
 
             <div className={styles.heroVisual} aria-hidden="true">
-              <svg viewBox="0 0 520 490" role="img" aria-hidden="true">
+              <svg viewBox="-16 -16 552 522" role="img" aria-hidden="true">
                 <circle cx="253" cy="246" r="170" className={styles.pathBase} />
                 <circle cx="253" cy="246" r="121" className={styles.pathBase} />
                 <path d="M40 394 C124 370 120 183 249 246 S380 142 488 82" className={styles.pathBase} />

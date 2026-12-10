@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { handleLoginNavigation, handleSignupNavigation } from '../lib/authSession'
 import { AnimatePresence, motion } from 'framer-motion'
+import { isAdminUser } from '../lib/adminAccess'
 import { accountDisplayName, getUser, isLoggedIn } from '../lib/store'
 import { CandidateNotificationBell } from './CandidateNotificationBell'
 import { EmployerNotificationBell } from './EmployerNotificationBell'
@@ -34,6 +35,11 @@ const EMPLOYER_NAV = [
   { to: '/employer/dashboard', label: 'Dashboard' },
   { to: '/employer/jobs', label: 'Jobs' },
   { to: '/employer/candidates', label: 'Candidates' },
+]
+
+const ADMIN_NAV = [
+  { to: '/admin', label: 'Admin Console' },
+  { to: '/employer/dashboard', label: 'Employer View' },
 ]
 
 type SiteNavProps = {
@@ -139,7 +145,9 @@ export function SiteNav({ variant = 'default', suppressSignOut = false }: SiteNa
     ? MARKETING_NAV
     : loggedIn
       ? user?.role === 'employer'
-        ? EMPLOYER_NAV
+        ? isAdminUser()
+          ? ADMIN_NAV
+          : EMPLOYER_NAV
         : JOBSEEKER_NAV
       : isLanding
         ? LANDING_NAV
@@ -173,9 +181,11 @@ export function SiteNav({ variant = 'default', suppressSignOut = false }: SiteNa
           size="md"
           to={
             loggedIn
-              ? user?.role === 'employer'
-                ? '/employer/dashboard'
-                : '/dashboard'
+              ? isAdminUser()
+                ? '/admin'
+                : user?.role === 'employer'
+                  ? '/employer/dashboard'
+                  : '/dashboard'
               : '/'
           }
           className={isHomeRoute ? styles.homeLogo : undefined}

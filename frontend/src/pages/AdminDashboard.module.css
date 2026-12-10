@@ -697,3 +697,257 @@
     text-align: left;
   }
 }
+
+
+/* ── Polished Admin Console: Organisation Requests & Contact/Complaints ── */
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tabBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  margin-left: var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--ds-brand-soft, #eef2ff);
+  color: var(--ds-brand, #4f46e5);
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+}
+
+.adminStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.adminPanel {
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-xs);
+}
+
+.panelHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--ds-text);
+  letter-spacing: -0.01em;
+}
+
+.toolbarRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.searchBox {
+  min-width: 220px;
+  height: var(--control-h-sm);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-md);
+  background: var(--ds-surface-subtle);
+  color: var(--ds-text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.searchBox:focus {
+  outline: 2px solid var(--ds-brand);
+  outline-offset: 1px;
+  background: var(--ds-surface);
+}
+
+.filterPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+.requestList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.requestCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface-subtle);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.requestCard:hover {
+  border-color: var(--ds-border-strong, #cbd5e1);
+  box-shadow: var(--shadow-xs);
+}
+
+.requestCardComplaint {
+  background: #fff8f3;
+  border-color: #fed7aa;
+}
+
+.requestMeta {
+  flex: 1;
+  min-width: 260px;
+}
+
+.requestHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.requestCompany {
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--ds-text);
+}
+
+.requestSub {
+  margin-top: var(--space-1);
+  font-size: var(--fs-sm);
+  color: var(--ds-text-muted);
+}
+
+.requestNotes {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--ds-text);
+  line-height: 1.5;
+}
+
+.requestTime {
+  margin-top: var(--space-1-5);
+  font-size: var(--fs-xs);
+  color: var(--ds-text-muted);
+}
+
+.requestActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.badgePending,
+.badgeReview {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.badgeProvisioned,
+.badgeResolved {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.badgeRejected,
+.badgeComplaint {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.badgeSupport {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.badgeNeutral {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.provisionForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.provisionInput {
+  height: var(--control-h-md, 40px);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-md);
+  background: var(--ds-surface-subtle);
+  color: var(--ds-text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.provisionInput:focus {
+  outline: 2px solid var(--ds-brand);
+  outline-offset: 1px;
+  background: var(--ds-surface);
+}
+
+.credentialBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-md);
+  background: #ecfdf5;
+  border: 1px solid #86efac;
+  color: #14532d;
+  font-size: var(--fs-sm);
+}
+
+.credentialCodeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.emptyState {
+  margin: 0;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--ds-text-muted);
+  font-size: var(--fs-sm);
+  background: var(--ds-surface-subtle);
+  border: 1px dashed var(--ds-border);
+  border-radius: var(--radius-md);
+}

@@ -22,7 +22,8 @@ async def persist_proctoring_flags(*, tenant_id: str, session_id: str, flagged_s
             counts["noFace"] += 1
     return {
         "integrityScore": max(0, 100 - counts["total"] * 5),
-        "status": "CLEAR" if counts["total"] == 0 else "REVIEW",
+        "status": "CLEAR" if counts["total"] == 0 else "DEVIATED",
+        "deviated": counts["total"] > 0,
         "counts": counts,
         "flaggedSections": sanitized,
     }

@@ -162,7 +162,7 @@ export function resolveAuthenticatedDestination(
     sessionStorage.removeItem('hireright.intent')
     if (user.role === 'employer') return '/employer/dashboard'
     const profile = getProfile()
-    if (authMode === 'login' || isOnboardingComplete(profile)) return '/profile'
+    if (isOnboardingComplete(profile)) return '/profile'
     return `/onboarding?step=${onboardingResumeStep(profile)}`
   }
 
@@ -191,11 +191,7 @@ export function resolveAuthenticatedDestination(
   // A retake purchase must stay on the pricing page even when onboarding is unfinished.
   if (fromPath === '/pricing/retake') return fromPath
 
-  if (
-    authMode !== 'login' &&
-    !hasInterviewStartedOrBooked(profile, user.email) &&
-    !hasExistingUserLoginSession(user.email)
-  ) {
+  if (!isOnboardingComplete(profile) && !hasInterviewStartedOrBooked(profile, user.email)) {
     return `/onboarding?step=${onboardingResumeStep(profile)}`
   }
 

@@ -31,7 +31,10 @@
   top: 12px;
   left: 12px;
   z-index: 1100;
-  padding: 10px 18px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.625rem 1.25rem;
   border-radius: var(--radius-pill, 9999px);
   background: var(--ds-ink-panel);
   color: var(--ds-on-dark) !important;
@@ -734,6 +737,10 @@
     padding: 0.5rem 0.625rem;
     font-size: 0.8125rem;
     line-height: 1.25;
+  }
+
+  .modeBtn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .successActions {

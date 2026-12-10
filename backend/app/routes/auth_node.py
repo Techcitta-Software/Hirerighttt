@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from app.admin_account import is_admin_email
 from app.auth_passwords import hash_password, verify_password
 from app.auth_register import UniqueAccountError, register_account
 from app.auth_roles import login_role_mismatch_message, validate_employer_signup
@@ -201,6 +202,8 @@ async def login(request: Request, body: dict) -> JSONResponse:
                 "companyName": user.get("companyName"),
                 "phone": user.get("phone"),
                 "primaryOrganizationId": user.get("primaryOrganizationId"),
+            "isAdmin": is_admin_email(user["email"]),
+            "mustChangePassword": bool(user.get("mustChangePassword")),
             },
         },
         token,
@@ -308,6 +311,7 @@ async def change_password(request: Request, body: dict) -> JSONResponse:
     if len(current) > 1024 or not await asyncio.to_thread(verify_password, current, user.get("passwordHash") or ""):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
     user["passwordHash"] = await asyncio.to_thread(hash_password, new_password)
+    user["mustChangePassword"] = False
     await runtime.save_db(db)
     runtime.forget_sessions(email=email)
     if config.database_url:
@@ -348,6 +352,8 @@ def _me_payload(email: str, lite: bool) -> dict:
             "companyName": user.get("companyName"),
             "phone": user.get("phone"),
             "primaryOrganizationId": user.get("primaryOrganizationId"),
+            "isAdmin": is_admin_email(user["email"]),
+            "mustChangePassword": bool(user.get("mustChangePassword")),
         },
         "organization": tenant.get("organization"),
         "subscription": tenant.get("subscription"),

@@ -46,7 +46,10 @@
   top: 12px;
   left: 12px;
   z-index: 1100;
-  padding: 10px 18px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.625rem 1.25rem;
   border-radius: var(--radius-pill, 9999px);
   background: var(--ds-ink-panel);
   color: var(--ds-on-dark);
@@ -81,7 +84,7 @@
 
 .section {
   scroll-margin-top: var(--nav-offset);
-  padding: clamp(2.25rem, 3.8vw, 3.125rem) 0;
+  padding: clamp(2.75rem, 5vw, 4.25rem) 0;
   background: var(--ds-surface);
   border-top: 1px solid var(--ds-border);
 }
@@ -127,7 +130,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
   align-items: end;
   gap: 1rem 2.5rem;
-  margin-bottom: clamp(1.5rem, 2.8vw, 2.125rem);
+  margin-bottom: clamp(1.75rem, 3.2vw, 2.5rem);
 }
 
 .sectionTitle {
@@ -207,7 +210,9 @@
   transition:
     background-color var(--mk-dur-fast, 140ms) var(--mk-ease-out),
     border-color var(--mk-dur-fast, 140ms) var(--mk-ease-out),
-    color var(--mk-dur-fast, 140ms) var(--mk-ease-out);
+    color var(--mk-dur-fast, 140ms) var(--mk-ease-out),
+    transform var(--mk-dur-fast, 140ms) var(--mk-ease-out),
+    box-shadow var(--mk-dur-fast, 140ms) var(--mk-ease-out);
 }
 
 .btnCompact {
@@ -226,6 +231,11 @@
 .btnPrimary:hover {
   background: var(--ds-brand-hover);
   border-color: var(--ds-brand-hover);
+  transform: translateY(-1px);
+}
+
+.btnPrimary:active {
+  transform: translateY(0);
 }
 
 .btnSecondary {
@@ -238,6 +248,11 @@
   border-color: var(--ds-brand-border);
   background: var(--ds-brand-soft);
   color: var(--ds-brand);
+  transform: translateY(-1px);
+}
+
+.btnSecondary:active {
+  transform: translateY(0);
 }
 
 .btnInverse {
@@ -250,6 +265,11 @@
   background: var(--ds-brand-soft);
   border-color: var(--ds-brand-soft);
   color: var(--ds-brand);
+  transform: translateY(-1px);
+}
+
+.btnInverse:active {
+  transform: translateY(0);
 }
 
 .btnGhostDark {
@@ -261,13 +281,18 @@
 .btnGhostDark:hover {
   border-color: var(--ds-on-dark);
   background: var(--ds-ink-panel-elevated);
+  transform: translateY(-1px);
+}
+
+.btnGhostDark:active {
+  transform: translateY(0);
 }
 
 /* ─── Band 1: Hero ─────────────────────────────────────────────────────── */
 
 .hero {
   scroll-margin-top: var(--nav-offset);
-  padding: clamp(2.25rem, 4.2vw, 3.5rem) 0 clamp(2.25rem, 4vw, 3.25rem);
+  padding: clamp(2.75rem, 5.5vw, 4.5rem) 0 clamp(2.75rem, 5vw, 4rem);
   background: linear-gradient(180deg, var(--ds-bg) 0%, var(--ds-surface) 100%);
 }
 
@@ -301,7 +326,7 @@
   max-width: 48ch;
   color: var(--ds-text-secondary);
   font-size: clamp(1rem, 1.35vw, 1.125rem);
-  line-height: 1.6;
+  line-height: 1.65;
   text-wrap: pretty;
 }
 
@@ -347,7 +372,7 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.9rem 1.25rem;
+  padding: 1rem 1.375rem;
   border-bottom: 1px solid var(--ds-border);
 }
 
@@ -392,20 +417,25 @@
 
 .previewTag {
   margin-left: auto;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-pill, 9999px);
+  background: var(--ds-surface-subtle);
   color: var(--ds-text-muted);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .previewTurn {
-  padding: 0.95rem 1.25rem;
+  padding: 1rem 1.375rem;
   border-bottom: 1px solid var(--ds-border);
 }
 
 .previewTurnAva {
   background: var(--ds-bg);
   border-left: 2px solid var(--ds-brand);
-  padding-left: calc(1.25rem - 2px);
+  padding-left: calc(1.375rem - 2px);
 }
 
 .turnSpeaker,
@@ -435,7 +465,7 @@
 
 .previewFoot {
   margin: 0;
-  padding: 0.8rem 1.25rem;
+  padding: 0.85rem 1.375rem;
   background: var(--ds-surface-subtle);
   color: var(--ds-text-muted);
   font-size: 0.8125rem;
@@ -455,13 +485,13 @@
 
 .stepItem {
   min-width: 0;
-  padding-top: 1.25rem;
+  padding-top: 1.375rem;
   border-top: 1px solid var(--ds-border-strong);
 }
 
 .stepNumber {
   display: inline-block;
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.5rem;
   color: var(--ds-brand);
   font-size: var(--mk-text-xs, 0.75rem);
   font-weight: 800;
@@ -478,10 +508,10 @@
 }
 
 .stepText {
-  margin: 0.4rem 0 0;
+  margin: 0.45rem 0 0;
   color: var(--ds-text-secondary);
   font-size: 0.9375rem;
-  line-height: 1.55;
+  line-height: 1.6;
   text-wrap: pretty;
 }
 
@@ -490,7 +520,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1.5rem;
-  margin-top: 1.5rem;
+  margin-top: 2rem;
 }
 
 /* ─── Band 3: Common Questions (3 Compact Hairline Rows) ──────────────── */
@@ -535,7 +565,7 @@
 .faqTrigger {
   width: 100%;
   min-height: 54px;
-  padding: 1rem 0;
+  padding: 1.125rem 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -548,6 +578,7 @@
   font-size: var(--mk-text-h4, clamp(1.0625rem, 1.3vw, 1.125rem));
   font-weight: 700;
   line-height: 1.38;
+  transition: color var(--mk-dur-fast, 140ms) var(--mk-ease-out);
 }
 
 .faqTrigger:hover {
@@ -570,7 +601,7 @@
 }
 
 .faqPanel {
-  padding: 0 2rem 1.125rem 0;
+  padding: 0 2rem 1.25rem 0;
 }
 
 .faqA {
@@ -585,7 +616,7 @@
 
 .closing {
   scroll-margin-top: var(--nav-offset);
-  padding: clamp(2.25rem, 4vw, 3.25rem) 0;
+  padding: clamp(3rem, 5.5vw, 4.25rem) 0;
   background: var(--ds-ink-panel);
   color: var(--ds-on-dark);
   border-top: 1px solid var(--ds-ink-border);
@@ -594,6 +625,13 @@
 
 .closing:focus {
   outline: none;
+}
+
+.page .closing a:focus-visible,
+.page .closing button:focus-visible,
+.page .closing [tabindex]:focus-visible {
+  outline: 2px solid var(--ds-on-dark);
+  outline-offset: 3px;
 }
 
 .closingInner {
@@ -955,5 +993,9 @@
 
   .bridgeSep {
     display: none;
+  }
+
+  .inlineLink {
+    min-height: 44px;
   }
 }

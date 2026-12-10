@@ -105,13 +105,18 @@ describe('post-auth navigation: new signup -> onboarding, existing login -> dash
     ).toBe('/admin')
   })
 
-  it('sends an existing user after login straight to /dashboard even with unfinished onboarding', () => {
+  it('sends an un-onboarded user after login to /onboarding, and an onboarded user to /dashboard', () => {
     completedSteps = 0
     markExistingUserLoginSession(mockUser!.email)
-    expect(isNewSignupOnboardingPending(mockUser!.email)).toBe(false)
-    expect(hasExistingUserLoginSession(mockUser!.email)).toBe(true)
-    expect(hasExistingUserLoginSession('someone-else@example.com')).toBe(false)
 
+    expect(
+      resolveAuthenticatedDestination(mockUser as never, undefined, undefined, { authMode: 'login' }),
+    ).toBe('/onboarding?step=1')
+    expect(
+      resolveAuthenticatedDestination(mockUser as never, '/dashboard', undefined, { authMode: 'login' }),
+    ).toBe('/onboarding?step=1')
+
+    completedSteps = 5
     expect(
       resolveAuthenticatedDestination(mockUser as never, undefined, undefined, { authMode: 'login' }),
     ).toBe('/dashboard')
@@ -123,7 +128,8 @@ describe('post-auth navigation: new signup -> onboarding, existing login -> dash
     ).toBe('/dashboard')
   })
 
-  it('sends existing user on login with upload_resume intent to /profile and keeps /pricing/retake', () => {
+  it('sends onboarded user on login with upload_resume intent to /profile and keeps /pricing/retake', () => {
+    completedSteps = 5
     markExistingUserLoginSession(mockUser!.email)
     sessionStorage.setItem('hireright.intent', 'upload_resume')
     expect(
@@ -134,30 +140,33 @@ describe('post-auth navigation: new signup -> onboarding, existing login -> dash
     ).toBe('/pricing/retake')
   })
 
-  it('reconcileAuthOnAuthPage resumes /dashboard for existing login sessions and /onboarding for pending signups', async () => {
+  it('reconcileAuthOnAuthPage resumes /dashboard for onboarded users and /onboarding for un-onboarded users', async () => {
+    completedSteps = 5
     markExistingUserLoginSession(mockUser!.email)
     expect(await reconcileAuthOnAuthPage()).toEqual({ action: 'redirect', path: '/dashboard' })
 
+    completedSteps = 0
     clearCrossAccountSessionFlags()
     markNewSignupSession(mockUser!.email)
     expect(await reconcileAuthOnAuthPage()).toEqual({ action: 'redirect', path: '/onboarding?step=1' })
   })
 
-  it('RequireCandidateOnboardingComplete renders /dashboard for existing logged-in users and redirects fresh signups to /onboarding', () => {
-    // Brand-new signup without existing login -> <Navigate to="/onboarding?step=1" replace />
-    markNewSignupSession(mockUser!.email)
-    const freshEl = RequireCandidateOnboardingComplete({
+  it('RequireCandidateOnboardingComplete blocks un-onboarded users (even after login) until onboarding is complete', () => {
+    // Un-onboarded user after login -> <Navigate to="/onboarding?step=1" replace />
+    completedSteps = 0
+    markExistingUserLoginSession(mockUser!.email)
+    const unOnboardedEl = RequireCandidateOnboardingComplete({
       children: createElement('div', null, 'DASHBOARD_OK'),
     })
-    expect(isValidElement(freshEl)).toBe(true)
-    expect((freshEl as { type: unknown }).type).toBe(Navigate)
-    expect((freshEl as { props: { to: string; replace?: boolean } }).props).toMatchObject({
+    expect(isValidElement(unOnboardedEl)).toBe(true)
+    expect((unOnboardedEl as { type: unknown }).type).toBe(Navigate)
+    expect((unOnboardedEl as { props: { to: string; replace?: boolean } }).props).toMatchObject({
       to: '/onboarding?step=1',
       replace: true,
     })
 
-    // Existing user login -> renders children (/dashboard) directly without redirecting
-    markExistingUserLoginSession(mockUser!.email)
+    // Onboarded user -> renders children (/dashboard)
+    completedSteps = 5
     const html = renderToStaticMarkup(
       createElement(
         MemoryRouter,

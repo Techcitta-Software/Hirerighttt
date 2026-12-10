@@ -14,6 +14,8 @@ import {
 } from '../lib/interviewFinishJob'
 import { formatPhoneForDisplay } from '../lib/phone'
 import { pullInterviewFromApi } from '../lib/apiSync'
+import { uploadInterviewRecordingToS3 } from '../lib/interviewRecordingUpload'
+import { flushPendingRecordings } from '../lib/recordingUploadQueue'
 import { buildInterviewCompleteQaRows, type QaCategoryTone } from '../lib/interviewCompleteQa'
 import { getInterviewResult, getProfile, getUser, type InterviewResult } from '../lib/store'
 import { interviewCompleteHeadline, interviewEndedEarly, interviewEndedEarlyReason } from '../lib/interviewCompleteCopy'
@@ -103,6 +105,20 @@ export function InterviewCompletePage() {
 
   useEffect(() => {
     document.title = 'Interview complete — HireRighttt'
+  }, [])
+
+  // Best-effort retry for any interview recording whose upload was interrupted before reaching this page.
+  useEffect(() => {
+    void flushPendingRecordings(async (item) => {
+      const outcome = await uploadInterviewRecordingToS3({
+        sessionId: item.sessionId,
+        blob: item.blob,
+        durationMs: 0,
+      })
+      if (!outcome.ok && !outcome.skipped) {
+        throw new Error(outcome.error || 'Recording upload failed')
+      }
+    }).catch(() => undefined)
   }, [])
 
   useEffect(() => {

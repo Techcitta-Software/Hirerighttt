@@ -1,4 +1,5 @@
 import type { InterviewResult } from './store'
+import { resolveReportDimensions } from './reportDimensions'
 
 export type CandidatePerformanceDimension = {
   key: string
@@ -97,28 +98,19 @@ export function toCandidateDimension(label: string, score: number, role: string)
   }
 }
 
-function isFitMetric(label: string, key: string) {
-  return key === 'alignment' || /\bfit\b/.test(normalizeKey(label))
-}
-
 /** Strength / focus lines that only restate a fit score (e.g. "Role skills on résumé: 3/3 (…)"). */
 const FIT_LINE = /^(role skills on r[ée]sum[ée]|role skills fit|role fit)(?![a-z])/i
 
 export function buildPerformanceDimensions(interview: InterviewResult | null | undefined): CandidatePerformanceDimension[] {
-  if (!interview?.categories?.length) return []
-  const role = interview.role || 'your target role'
-  const seen = new Set<string>()
-  const out: CandidatePerformanceDimension[] = []
-  for (const row of interview.categories) {
-    if (!Number.isFinite(row.score)) continue
-    const dim = toCandidateDimension(row.label, row.score, role)
-    // Fit scores ("Role fit", "Role Skills Fit") are for the hiring side only, never shown to the candidate.
-    if (isFitMetric(row.label, dim.key)) continue
-    if (seen.has(dim.key)) continue
-    seen.add(dim.key)
-    out.push(dim)
-  }
-  return out
+  if (!interview) return []
+  const pillars = resolveReportDimensions(interview)
+  return pillars.map((p) => ({
+    key: p.id,
+    title: p.label,
+    caption: p.caption,
+    score: p.score,
+    band: scoreBand(p.score),
+  }))
 }
 
 function uniqueLines(lines: string[], max: number) {

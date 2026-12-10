@@ -174,10 +174,18 @@ def _same_skill(a: str, b: str) -> bool:
     return bool(ca and cb) and (ca <= cb or cb <= ca)
 
 
-def _resume_grounded_role_skills(role: str, profile: dict[str, Any], ctx: dict[str, Any]) -> list[str]:
+def _resume_grounded_role_skills(
+    role: str,
+    profile: dict[str, Any],
+    ctx: dict[str, Any],
+    *,
+    seed: str = "",
+    previous_subtopics: list[str] | None = None,
+) -> list[str]:
     """The skills the three theory turns ask about: the role's standard skills that the candidate actually has,
-    topped up with the candidate's own skills. (Using the role catalog alone asked a Java engineer about Node.js and
-    a fresher about Git, neither of which was on their resume.)"""
+    topped up with the candidate's own skills. Rotates/samples across the candidate's full skill pool using
+    varietySeed so repeated interviews with the same resume explore different skills instead of the same 3."""
+    import random
     from app.services.interview_agent import _load_required_role_skills
     from app.services.role_skills_fit_scoring import skill_evidence_on_resume
 
@@ -187,20 +195,34 @@ def _resume_grounded_role_skills(role: str, profile: dict[str, Any], ctx: dict[s
         if skill_evidence_on_resume(s, ctx) and not any(_same_skill(s, c) for c in chosen):
             chosen.append(s)
     for s in ctx.get("skills") or []:
-        if len(chosen) >= MAX_ROLE_SKILLS:
+        if len(chosen) >= 12:
             break
         name = str(s).strip()
         if name and not any(_same_skill(name, c) for c in chosen):
             chosen.append(name)
-    if len(chosen) < MAX_ROLE_SKILLS and ctx.get("resumeSnippet"):
+    if len(chosen) < 12 and ctx.get("resumeSnippet"):
         from app.services.interview_agent import _extract_tokens
 
         for tok in _extract_tokens(str(ctx.get("resumeSnippet") or ""), catalog):
-            if len(chosen) >= MAX_ROLE_SKILLS:
+            if len(chosen) >= 12:
                 break
             if tok and not any(_same_skill(tok, c) for c in chosen):
                 chosen.append(tok)
-    return chosen[:MAX_ROLE_SKILLS] or catalog[:MAX_ROLE_SKILLS]
+    pool = chosen or list(catalog)
+    if not pool:
+        return []
+    if seed and len(pool) > 1:
+        rng = random.Random(f"{seed}|skills")
+        shuffled = list(pool)
+        rng.shuffle(shuffled)
+        prev_lower = " ".join(str(x or "").lower() for x in (previous_subtopics or []))
+        if prev_lower:
+            # Prefer skills not heavily covered in recent subtopics while keeping seeded randomness.
+            fresh = [s for s in shuffled if s.lower() not in prev_lower]
+            seen = [s for s in shuffled if s.lower() in prev_lower]
+            shuffled = fresh + seen
+        return shuffled[:MAX_ROLE_SKILLS]
+    return pool[:MAX_ROLE_SKILLS]
 
 
 def _resume_level(profile: Any, level: str, ctx: dict[str, Any] | None = None, *, fresher: bool | None = None) -> str:
@@ -212,12 +234,34 @@ def _resume_level(profile: Any, level: str, ctx: dict[str, Any] | None = None, *
     return experience_label(candidate_years(profile if isinstance(profile, dict) else {}, level, fresher))
 
 
-def _theory_purpose(skill: str, *, fresher: bool, job_note: str) -> str:
+_THEORY_ANGLES = (
+    "how a specific internal mechanism, API, or algorithm works under the hood",
+    "when to choose one option or pattern over another and the concrete trade-offs",
+    "how to diagnose and fix a subtle bug, edge case, or failure mode",
+    "performance, concurrency, or scaling behavior in real usage",
+)
+
+_PROJECT_ANGLES_FRESHER = (
+    "what the candidate built in a real academic or personal project from the resume and why they structured it that way (do not assume employment)",
+    "the hardest technical obstacle they hit in a resume project and how they debugged or solved it (do not assume employment)",
+    "how they chose the tools and data flow for a project on their resume and what they would improve next (do not assume employment)",
+)
+
+_PROJECT_ANGLES_EXPERIENCED = (
+    "a real project or achievement from the resume: its architecture, key design decisions, and how it was implemented using only evidenced tools",
+    "a tough production issue, bottleneck, or technical trade-off from a resume project or achievement and how they resolved it",
+    "how they ensured reliability, testing, or scalability on a project or achievement from their resume",
+    "an achievement or system they owned on the resume: constraints they worked under and what they would redesign today",
+)
+
+
+def _theory_purpose(skill: str, *, fresher: bool, job_note: str, seed: str = "", turn: int = 0) -> str:
     level = "beginner-level " if fresher else ""
+    angle = _THEORY_ANGLES[_seed_index(seed or "default", len(_THEORY_ANGLES), f"theory-angle-{turn}")]
     return (
-        f"Specific {level}technical question on {skill}. YOU choose ONE narrow sub-topic inside {skill} (a named "
-        "algorithm, technique, internal mechanism, API, parameter or configuration) and ask how it works, how two "
-        "options differ, or when to choose one over the other. Put that sub-topic in \"subtopic\". "
+        f"Specific {level}technical question on {skill}. Focus angle: {angle}. "
+        f"YOU choose ONE narrow sub-topic inside {skill} (a named algorithm, technique, internal mechanism, API, parameter or configuration) "
+        f"and put that sub-topic in \"subtopic\". "
         f"Do NOT ask what {skill} is, why anyone uses it, or its general benefits. Do NOT reuse a sub-topic from "
         f"previousSubtopics. No scenario, no story, no live coding.{job_note}"
     )
@@ -287,14 +331,14 @@ def _turn_plan(
     if fresher:
         plan[1] = _opening_purpose(seed, fresher=True)
         for i, s in enumerate(skills):
-            plan[2 + i] = _theory_purpose(s, fresher=True, job_note=job_note)
-        plan[5] = "Ask what the candidate built in a real academic or personal project from the resume (do not assume employment)."
+            plan[2 + i] = _theory_purpose(s, fresher=True, job_note=job_note, seed=seed, turn=2 + i)
+        plan[5] = "Ask " + _PROJECT_ANGLES_FRESHER[_seed_index(seed or "default", len(_PROJECT_ANGLES_FRESHER), "proj-fresher")] + "."
         plan[6] = "Technical follow-up on that same project: how it was built, tested or debugged."
         return plan
     plan[1] = _opening_purpose(seed, fresher=False)
     for i, s in enumerate(skills):
-        plan[2 + i] = _theory_purpose(s, fresher=False, job_note=job_note) + " Match the difficulty to the candidate's years of experience (see the difficulty rule)."
-    plan[5] = "A real project or achievement from the resume: how it was designed and implemented. Use only tools evidenced in the resume."
+        plan[2 + i] = _theory_purpose(s, fresher=False, job_note=job_note, seed=seed, turn=2 + i) + " Match the difficulty to the candidate's years of experience (see the difficulty rule)."
+    plan[5] = "Ask about " + _PROJECT_ANGLES_EXPERIENCED[_seed_index(seed or "default", len(_PROJECT_ANGLES_EXPERIENCED), "proj-exp")] + "."
     plan[6] = "Technical follow-up on that same project: testing, debugging or design trade-offs."
     return plan
 
@@ -476,7 +520,10 @@ def _technical_fallback_question(
             f"Tell me about the hardest problem you solved with {skill}. What was wrong, and how did you find it?",
             f"In a project that used {skill}, how did you test that your part worked before it shipped?",
             f"Describe one design decision you made in a {skill} project and what you chose against.",
+            f"If you had to rebuild your {skill} project from scratch today, what architectural change would you make first and why?",
         ]
+        start = _seed_index(seed or role, len(options), f"proj-fallback-{turn}-{skill}")
+        options = options[start:] + options[:start]
         category = "Experience"
     else:
         options = [
@@ -484,7 +531,10 @@ def _technical_fallback_question(
             f"What is one trade-off you accept when you use {skill} on a real piece of work?",
             f"Name one common mistake people make with {skill}. How would you spot it, and how would you fix it?",
             f"Choose two options or settings in {skill} that you have had to pick between. How do they differ?",
+            f"When {skill} becomes a bottleneck in production, what metrics or signals do you inspect first and why?",
         ]
+        start = _seed_index(seed or role, len(options), f"tech-fallback-{turn}-{skill}")
+        options = options[start:] + options[:start]
         category = "Technical"
     # The first wording not asked in this interview or an earlier one; past every option, the least similar one.
     text = next((o for o in options if not similar_to_any(o, prior)), options[-1])
@@ -674,10 +724,10 @@ async def generate_adaptive_question_llm(input: dict) -> dict:
     from app.services.interview_api import _is_fresher
 
     fresher = _is_fresher(profile, level, ctx)
+    seed = str(input.get("varietySeed") or "")
     role_skills = [str(s) for s in (input.get("skillFocus") or []) if str(s).strip()]
     if not role_skills:
-        role_skills = _resume_grounded_role_skills(role, profile, ctx)
-    seed = str(input.get("varietySeed") or "")
+        role_skills = _resume_grounded_role_skills(role, profile, ctx, seed=seed)
     plan = _turn_plan(
         total=total, fresher=fresher, role_skills=role_skills, from_job=bool(input.get("skillFocus")), seed=seed
     )
@@ -729,14 +779,17 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
         nt_plan = _fresh_nontech_plan(anchors, str(input.get("varietySeed") or ""), previous_questions)
         plan = {turn: str(meta["purpose"]) for turn, meta in nt_plan.items()}
     else:
-        role_skills = skill_focus or _resume_grounded_role_skills(role, profile or {}, ctx)
+        seed_val = str(input.get("varietySeed") or "")
+        role_skills = skill_focus or _resume_grounded_role_skills(
+            role, profile or {}, ctx, seed=seed_val, previous_subtopics=previous_subtopics
+        )
         theory_skills = (role_skills + ["your core stack"] * 3)[:3]
         plan = _turn_plan(
             total=total,
             fresher=fresher,
             role_skills=role_skills,
             from_job=bool(skill_focus),
-            seed=str(input.get("varietySeed") or ""),
+            seed=seed_val,
         )
     fresher_closing_turn = total if fresher else None
     turn_numbers = [
@@ -835,7 +888,7 @@ async def generate_adaptive_question_batch_llm(input: dict) -> dict[str, Any]:
     # (a much shorter answer) instead of regenerating the whole set, which used to double the start-up time.
     base_payload = json.loads(user)
     deadline = time.time() + REQUEST_DEADLINE_SECONDS
-    for temperature in (0.55, 0.42, 0.35, 0.28):
+    for temperature in (0.78, 0.55, 0.38, 0.28):
         if time.time() > deadline:
             break
         need = missing_turns()
@@ -929,6 +982,7 @@ async def _generate_jd_first_batch(
         if str(s).strip() and all(str(s).lower() != k.lower() for k in skills):
             skills.append(str(s))
     question_model = str(input.get("questionModel") or "")
+    seed_val = str(input.get("varietySeed") or "")
     plan = build_jd_first_plan(
         job_description=jd,
         jd_skills=skills[:8],
@@ -936,6 +990,7 @@ async def _generate_jd_first_batch(
         fresher=fresher,
         resume_jobs=[str(j) for j in (ctx.get("jobs") or [])[:2]],
         question_model=question_model,
+        seed=seed_val,
     )
     total = len(plan) + 1  # + spoken closing
     tier = seniority_tier(level, fresher)
@@ -992,7 +1047,7 @@ async def _generate_jd_first_batch(
                 ordered[turn - 1] = stamped
 
     deadline = time.time() + JD_REQUEST_DEADLINE_SECONDS
-    for temperature in (0.5, 0.4, 0.3):
+    for temperature in (0.72, 0.5, 0.32):
         need = missing()
         if not need or time.time() > deadline:
             break
@@ -1015,7 +1070,10 @@ async def _generate_jd_first_batch(
             (status_snapshot().get("lastError") or "no usable output")[:200],
         )
     for turn in missing():
-        ordered[turn - 1] = fallback_question_for_slot(by_turn[turn], role, question_model)
+        prior_texts = [str(q.get("text") or "") for q in ordered[:-1] if q and q.get("text")] + previous_questions
+        ordered[turn - 1] = fallback_question_for_slot(
+            by_turn[turn], role, question_model, seed=seed_val, prior=prior_texts
+        )
     questions = [q for q in ordered if q]
     return {
         "questions": questions,

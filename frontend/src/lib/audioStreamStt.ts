@@ -42,6 +42,8 @@ export type AudioStreamSttHandlers = MoonshineVadSttHandlers & {
   onFallbackNeeded?: (reason: string) => void
   fetchWsConfig?: () => Promise<SttWsConfig | null>
   createWebSocket?: (url: string) => WebSocket
+  calibratedNoiseFloor?: number
+  getCalibratedNoiseFloor?: () => number
 }
 
 type PendingUtteranceMeta = {
@@ -288,12 +290,20 @@ export async function createAudioStreamSttController(
         }
         break
       case 'activity_start':
-        handlers.onVoiceActivity?.(Date.now())
+        // Do not reset the answer silence timer on raw upstream acoustic activity alone — wait for
+        // actual recognized words (interim/final) or speech-band energy above the adaptive noise floor.
+        break
+      case 'activity_end':
+        // Finalize the turn briskly on Deepgram's UtteranceEnd instead of waiting out remaining hangoverMs.
+        if (speaking && (utteranceDirty || latestInterimText.trim())) {
+          commitCurrentUtterance(lastVoicedAt || Date.now(), false)
+        }
         break
       case 'interim':
         if (msg.text) {
           consecutiveStreamErrors = 0
           latestInterimText = msg.text
+          handlers.onVoiceActivity?.(Date.now())
           handlers.onInterimText?.(msg.text)
         }
         break
@@ -467,7 +477,9 @@ export async function createAudioStreamSttController(
       handlers.onEchoDropped?.()
       return
     }
-    handlers.onVoiceActivity?.(endedAt)
+    if (utteranceDirty || latestInterimText.trim()) {
+      handlers.onVoiceActivity?.(endedAt)
+    }
     if (!utteranceDirty && !latestInterimText.trim()) {
       commitFallbackInterimIfNeeded()
       if (awaitingFinalCount === 0) handlers.onTranscribing?.(false)
@@ -486,11 +498,24 @@ export async function createAudioStreamSttController(
     sendControl({ type: 'flush' })
   }
 
-  const onWorkletChunk = (data: { type?: string; pcm?: ArrayBuffer; rms?: number; peak?: number }) => {
+  const onWorkletChunk = (data: {
+    type?: string
+    pcm?: ArrayBuffer
+    rms?: number
+    peak?: number
+    noiseFloor?: number
+  }) => {
     if (!capturing || destroyed || data?.type !== 'chunk' || !data.pcm) return
     const now = Date.now()
     const rms = Number(data.rms || 0)
     const peak = Number(data.peak || 0)
+    const rawNoiseFloor = Number(data.noiseFloor || 0)
+    const noiseFloor = Number.isFinite(rawNoiseFloor) && rawNoiseFloor > 0 ? rawNoiseFloor : 0
+    const rawCalibratedFloor = Number(
+      handlers.getCalibratedNoiseFloor?.() ?? handlers.calibratedNoiseFloor ?? 0,
+    )
+    const calibratedFloor =
+      Number.isFinite(rawCalibratedFloor) && rawCalibratedFloor > 0 ? rawCalibratedFloor : 0
     const rawAiSpeaking = Boolean(handlers.isAiSpeaking())
     if (prevAiSpeaking && !rawAiSpeaking) {
       aiQuietHoldUntil = now + POST_TTS_ECHO_GUARD_MS
@@ -499,7 +524,8 @@ export async function createAudioStreamSttController(
     prevAiSpeaking = rawAiSpeaking
     const aiSpeaking = rawAiSpeaking || now < aiQuietHoldUntil
 
-    const speechLikely = rms >= MIN_SPEECH_RMS && peak >= MIN_SPEECH_PEAK
+    const adaptiveRms = Math.max(MIN_SPEECH_RMS, Math.max(noiseFloor, calibratedFloor) * 2.4)
+    const speechLikely = rms >= adaptiveRms && peak >= MIN_SPEECH_PEAK
     const action: BargeInAction = gate.frame({
       prob: speechLikely ? CANDIDATE_SPEECH_PROB : QUIET_FRAME_PROB,
       rms,

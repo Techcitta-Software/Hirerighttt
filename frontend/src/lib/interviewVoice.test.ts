@@ -16,12 +16,12 @@ describe('device voice ranking (used when the neural voice is unavailable)', () 
     expect(voiceScore(v('Google français', 'fr-FR'))).toBeLessThan(0)
   })
 
-  it('ranks neutral accents first: US, then UK, then Indian English, at equal quality', () => {
+  it('ranks Indian English first, then UK, then US English, at equal quality', () => {
     const us = voiceScore(v('Voice Natural', 'en-US'))
     const gb = voiceScore(v('Voice Natural', 'en-GB'))
     const inn = voiceScore(v('Voice Natural', 'en-IN'))
-    expect(us).toBeGreaterThan(gb)
-    expect(gb).toBeGreaterThan(inn)
+    expect(inn).toBeGreaterThan(gb)
+    expect(gb).toBeGreaterThan(us)
   })
 
   it('a natural Indian English voice still beats a plain US one', () => {

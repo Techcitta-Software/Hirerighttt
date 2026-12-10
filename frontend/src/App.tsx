@@ -23,6 +23,7 @@ const CareerViewPage = lazyPage('careerView', (m) => m.CareerViewPage)
 const LoginPage = lazyPage('auth', (m) => m.LoginPage)
 const LogoutPage = lazyPage('auth', (m) => m.LogoutPage)
 const SettingsPage = lazyPage('auth', (m) => m.SettingsPage)
+const ForceChangePasswordPage = lazyPage('auth', (m) => m.ForceChangePasswordPage)
 const SignupPage = lazyPage('auth', (m) => m.SignupPage)
 const OrganizationSignupPage = lazyPage('orgSignup', (m) => m.OrganizationSignupPage)
 const DashboardPage = lazyPage('appPages', (m) => m.DashboardPage)
@@ -419,6 +420,16 @@ function AnimatedRoutes() {
                 <Page>
                   <RequireAuth>
                     <SettingsPage />
+                  </RequireAuth>
+                </Page>
+              }
+            />
+            <Route
+              path="/change-password"
+              element={
+                <Page>
+                  <RequireAuth>
+                    <ForceChangePasswordPage />
                   </RequireAuth>
                 </Page>
               }

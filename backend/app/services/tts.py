@@ -17,10 +17,13 @@ Keys come from the same list as every other Gemini call (see gemini_client.gemin
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
+import tempfile
 import time
+from pathlib import Path
 from typing import Any, AsyncIterator
 
 from app.services.gemini_client import (
@@ -63,26 +66,42 @@ class TtsUnavailable(Exception):
 # ---------------------------------------------------------------------------------------------------------------
 from collections import OrderedDict  # noqa: E402
 
-CACHEABLE_MAX_CHARS = 160
-_CACHE_MAX_ENTRIES = 96
-_CACHE_MAX_BYTES = 24 * 1024 * 1024
+CACHEABLE_MAX_CHARS = 320
+_CACHE_MAX_ENTRIES = 512
+_CACHE_MAX_BYTES = 64 * 1024 * 1024
 _speech_cache: "OrderedDict[tuple[str, str], bytes]" = OrderedDict()
 _speech_cache_bytes = 0
+
+TTS_CACHE_DIR = os.path.join(tempfile.gettempdir(), "hireright_tts_cache")
+
+STATIC_WARM_LINES = (
+    "Thank you.",
+    "Got it.",
+    "Okay, thanks.",
+    "Okay, let’s move on.",
+)
 
 
 def cacheable(text: str) -> bool:
     return 0 < len(text) <= CACHEABLE_MAX_CHARS
 
 
-def cached_speech(voice: str, text: str) -> bytes | None:
-    key = (voice, text)
-    audio = _speech_cache.get(key)
-    if audio is not None:
-        _speech_cache.move_to_end(key)
-    return audio
+def _shared_cache_enabled() -> bool:
+    return os.environ.get("TTS_SHARED_CACHE", "true").strip().lower() not in {"0", "false", "no", "off"}
 
 
-def remember_speech(voice: str, text: str, audio: bytes) -> None:
+def _shared_cache_dir() -> Path | None:
+    if not _shared_cache_enabled():
+        return None
+    configured = (os.environ.get("TTS_CACHE_DIR") or "").strip()
+    return Path(configured) if configured else Path(TTS_CACHE_DIR)
+
+
+def _shared_cache_digest(voice: str, text: str) -> str:
+    return hashlib.sha256(f"{voice}\n{text}".encode("utf-8")).hexdigest()
+
+
+def _remember_memory(voice: str, text: str, audio: bytes) -> None:
     global _speech_cache_bytes
     if not audio or not cacheable(text) or len(audio) > _CACHE_MAX_BYTES // 8:
         return
@@ -97,10 +116,64 @@ def remember_speech(voice: str, text: str, audio: bytes) -> None:
         _speech_cache_bytes -= len(dropped)
 
 
-def clear_speech_cache() -> None:
+def cached_speech(voice: str, text: str) -> bytes | None:
+    key = (voice, text)
+    audio = _speech_cache.get(key)
+    if audio is not None:
+        _speech_cache.move_to_end(key)
+        return audio
+    if not cacheable(text):
+        return None
+    cache_dir = _shared_cache_dir()
+    if cache_dir is None:
+        return None
+    target = cache_dir / f"{_shared_cache_digest(voice, text)}.wav"
+    try:
+        disk_audio = target.read_bytes()
+    except OSError:
+        return None
+    if not disk_audio:
+        return None
+    _remember_memory(voice, text, disk_audio)
+    return disk_audio
+
+
+def remember_speech(voice: str, text: str, audio: bytes) -> None:
+    if not audio or not cacheable(text) or len(audio) > _CACHE_MAX_BYTES // 8:
+        return
+    _remember_memory(voice, text, audio)
+    cache_dir = _shared_cache_dir()
+    if cache_dir is None:
+        return
+    digest = _shared_cache_digest(voice, text)
+    target = cache_dir / f"{digest}.wav"
+    tmp = cache_dir / f"{digest}.wav.tmp.{os.getpid()}"
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(audio)
+        os.replace(tmp, target)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def clear_speech_cache(*, clear_memory_only: bool = False) -> None:
     global _speech_cache_bytes
     _speech_cache.clear()
     _speech_cache_bytes = 0
+    if clear_memory_only or not _shared_cache_enabled():
+        return
+    cache_dir = _shared_cache_dir()
+    if not os.path.isdir(cache_dir):
+        return
+    try:
+        for name in os.listdir(cache_dir):
+            if name.endswith(".wav"):
+                os.unlink(os.path.join(cache_dir, name))
+    except OSError:
+        pass
 
 
 def tts_enabled() -> bool:

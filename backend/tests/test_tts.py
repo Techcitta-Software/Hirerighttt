@@ -160,3 +160,48 @@ def test_long_text_is_capped():
 def test_disabled_by_env(monkeypatch):
     monkeypatch.setenv("TTS_ENABLED", "false")
     assert tts.tts_enabled() is False
+
+
+def test_cache_supports_longer_static_prompts_and_concurrent_coalescing(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.routes import tts_node
+    from app.server import runtime
+
+    tts.clear_speech_cache()
+    tts_node._INFLIGHT_CACHEABLE.clear()
+    assert tts.CACHEABLE_MAX_CHARS >= 320
+    assert tts.cacheable("Welcome back, Asha. Let's pick up from question 2.") is True
+
+    calls = 0
+
+    async def fake_open(text, voice=None, **_k):
+        nonlocal calls
+        calls += 1
+
+        async def rest():
+            yield b"\x02\x00"
+
+        async def close():
+            return None
+
+        return b"\x01\x00", rest(), close
+
+    monkeypatch.setattr(tts, "open_speech", fake_open)
+
+    async def fake_require_auth(_req):
+        return "cand@example.com"
+
+    monkeypatch.setattr(tts_node.runtime, "require_auth_email", fake_require_auth)
+    monkeypatch.setattr(runtime, "rate_limit", lambda *_a, **_k: True)
+
+    with TestClient(app) as client:
+        r1 = client.post("/api/interview/tts", json={"text": "Got it."})
+        assert r1.status_code == 200
+        assert r1.content == b"\x01\x00\x02\x00"
+        assert "max-age=86400" in r1.headers.get("cache-control", "")
+
+        r2 = client.post("/api/interview/tts", json={"text": "Got it."})
+        assert r2.status_code == 200
+        assert r2.content == b"\x01\x00\x02\x00"
+        assert calls == 1

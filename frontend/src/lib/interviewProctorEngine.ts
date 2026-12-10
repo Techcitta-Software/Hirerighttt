@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Debounced interview proctoring sections (head pose, eye gaze, no face, multi-face) for the employer review.
  *
  * It has no model of its own: the interview page feeds it each FaceTracker observation (same model, same frame) through
@@ -47,19 +47,18 @@ export class InterviewProctorEngine {
     this.externalMultiPerson = Boolean(options.externalMultiPerson)
   }
 
-  /** One multi-person incident phase. The flag is created when the incident ends (at the turn it started in). */
+  /** One multi-person incident phase. Recorded immediately on 'start' and updated through 'end' so abrupt finishes never lose it. */
   observeMultiPerson(incident: MultiPersonIncident, phase: 'start' | 'update' | 'end') {
     if (!this.running) return
     if (!this.multiTurn.has(incident.id)) {
       this.multiTurn.set(incident.id, { turnIndex: this.currentTurnIndex, questionText: this.currentQuestionText })
     }
-    if (phase !== 'end') return
     const ctx = this.multiTurn.get(incident.id)!
-    this.multiTurn.delete(incident.id)
     const startSec = Number((incident.startMs / 1000).toFixed(1))
     const endSec = Math.max(startSec + 0.1, Number((incident.endMs / 1000).toFixed(1)))
+    const flagId = `flag_multi_${ctx.turnIndex}_${Math.round(startSec * 10)}`
     const flag: InterviewFlagSection = {
-      id: `flag_multi_${ctx.turnIndex}_${Math.round(startSec * 10)}`,
+      id: flagId,
       type: 'MULTI_FACE',
       severity: 'high',
       turnIndex: ctx.turnIndex,
@@ -70,8 +69,16 @@ export class InterviewProctorEngine {
       reason: describeIncident(incident),
       peakMetrics: { faceCount: Math.max(2, incident.maxPeople) },
     }
-    this.completedFlags.push(flag)
-    this.onFlagCreated?.(flag)
+    const existingIdx = this.completedFlags.findIndex((f) => f.id === flagId)
+    if (existingIdx >= 0) {
+      this.completedFlags[existingIdx] = flag
+    } else {
+      this.completedFlags.push(flag)
+      this.onFlagCreated?.(flag)
+    }
+    if (phase === 'end') {
+      this.multiTurn.delete(incident.id)
+    }
   }
 
   setTurnContext(turnIndex: number, questionText: string) {

@@ -1,15 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { BrandLogo } from '../components/BrandLogo'
-import { apiConnectionHint, apiHealth, apiSignup, setApiToken } from '../lib/api'
-import { stashSignupLoginHandoff } from '../lib/authHandoff'
+import { apiConnectionHint, apiHealth, apiRequestOrganizationAccess } from '../lib/api'
 import { requireApiForAuth } from '../lib/authConfig'
-import { clearSessionValidationCache } from '../lib/authSession'
-import { passwordRuleError, PASSWORD_RULE_TEXT } from '../lib/passwordRules'
 import { isValidPhone, normalizePhone } from '../lib/phone'
-import { isSupabaseEnabled } from '../lib/supabaseClient'
-import { clearProfileForEmail, logout, saveUser } from '../lib/store'
-import { LoginPage } from './AuthPages'
 import styles from './OrganizationSignupPage.module.css'
 
 /** What a hiring team actually gets — mirrors the employer workspace. */
@@ -33,27 +27,24 @@ const OFFERINGS = [
 ]
 
 export function OrganizationSignupPage() {
-  // Supabase auth keeps its own flow in the shared auth page.
-  if (isSupabaseEnabled()) return <LoginPage initialMode="signup" fixedRole="employer" />
-  return <OrganizationSignupForm />
+  return <OrganizationRequestForm />
 }
 
-function OrganizationSignupForm() {
-  const navigate = useNavigate()
+function OrganizationRequestForm() {
   const [name, setName] = useState('')
   const [company, setCompany] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
-  const [password, setPassword] = useState('')
   const [agreed, setAgreed] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [submittedEmail, setSubmittedEmail] = useState('')
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     const cleanEmail = email.trim().toLowerCase()
-    if (!name.trim() || !company.trim() || !cleanEmail || !password) {
-      setError('Fill in all fields to create your account.')
+    if (!name.trim() || !company.trim() || !cleanEmail) {
+      setError('Fill in your name, organization name, and work email.')
       return
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -62,11 +53,6 @@ function OrganizationSignupForm() {
     }
     if (!isValidPhone(phone)) {
       setError('Enter a valid mobile number (10–15 digits).')
-      return
-    }
-    const passwordError = passwordRuleError(password)
-    if (passwordError) {
-      setError(passwordError)
       return
     }
     if (!agreed) {
@@ -78,36 +64,19 @@ function OrganizationSignupForm() {
     try {
       const phoneNorm = normalizePhone(phone) || phone.trim()
       if (await apiHealth()) {
-        await apiSignup(name.trim(), cleanEmail, password, {
-          role: 'employer',
+        await apiRequestOrganizationAccess({
+          name: name.trim(),
           companyName: company.trim(),
+          email: cleanEmail,
           phone: phoneNorm,
-          storeSessionToken: false,
         })
       } else if (requireApiForAuth()) {
         setError(apiConnectionHint())
         return
       }
-      saveUser(
-        {
-          name: name.trim(),
-          email: cleanEmail,
-          role: 'employer',
-          companyName: company.trim(),
-          phone: phoneNorm,
-        },
-        true,
-        false,
-      )
-      clearProfileForEmail(cleanEmail)
-      setApiToken(null)
-      logout()
-      clearSessionValidationCache()
-      const message = 'Account created. Sign in to open your workspace.'
-      stashSignupLoginHandoff({ email: cleanEmail, password, message })
-      navigate('/login', { replace: true, state: { explicitLogin: true } })
+      setSubmittedEmail(cleanEmail)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create your account.')
+      setError(err instanceof Error ? err.message : 'Could not submit your organization request.')
     } finally {
       setLoading(false)
     }
@@ -136,77 +105,100 @@ function OrganizationSignupForm() {
 
         <section className={styles.card} aria-labelledby="org-signup-title">
           <h2 id="org-signup-title" className={styles.cardTitle}>
-            Create your organisation account
+            Request organisation access
           </h2>
-          <form className={styles.form} onSubmit={handleSubmit} noValidate aria-describedby={error ? 'org-signup-error' : undefined}>
-            <div className={styles.field}>
-              <label htmlFor="org-name">Your name</label>
-              <input id="org-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="org-company">Organisation name</label>
-              <input
-                id="org-company"
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
-                autoComplete="organization"
-              />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="org-email">Work email</label>
-              <input
-                id="org-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
-              />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="org-phone">Mobile number</label>
-              <input id="org-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="org-password">Password</label>
-              <input
-                id="org-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                aria-describedby="org-password-help"
-              />
-              <p id="org-password-help" className={styles.help}>
-                {PASSWORD_RULE_TEXT}.
+          {submittedEmail ? (
+            <div className={styles.form} role="status">
+              <p className="ds-alert ds-alert--success">
+                Your request for <strong>{company}</strong> has been received. Our admin team will review it and email
+                your temporary login credentials to <strong>{submittedEmail}</strong>.
               </p>
-            </div>
-            <label className={styles.check}>
-              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-              <span>
-                I agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
-              </span>
-            </label>
-            {error && (
-              <p className={`ds-alert ds-alert--error ${styles.error}`} role="alert" id="org-signup-error">
-                {error}
+              <p className={styles.help}>
+                When you receive your temporary password, sign in and set your own password to unlock the hiring
+                workspace.
               </p>
-            )}
-            <button type="submit" className={styles.submit} disabled={loading} aria-busy={loading}>
-              {loading ? (
-                <>
-                  <span className="ds-spinner" aria-hidden="true" /> Creating account…
-                </>
-              ) : (
-                'Create account'
+              <Link to="/login?role=employer" state={{ explicitLogin: true }} className={styles.submit}>
+                Go to Organisation Sign In
+              </Link>
+            </div>
+          ) : (
+            <form className={styles.form} onSubmit={handleSubmit} noValidate aria-describedby={error ? 'org-signup-error' : undefined}>
+              <div className={styles.field}>
+                <label htmlFor="org-name">Your name</label>
+                <input
+                  id="org-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Alex Morgan"
+                  autoComplete="name"
+                />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="org-company">Organisation name</label>
+                <input
+                  id="org-company"
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  placeholder="Acme Corp"
+                  autoComplete="organization"
+                />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="org-email">Work email</label>
+                <input
+                  id="org-email"
+                  type="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@company.com"
+                  autoComplete="email"
+                />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="org-phone">Mobile number</label>
+                <input
+                  id="org-phone"
+                  type="tel"
+                  inputMode="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  autoComplete="tel"
+                />
+              </div>
+              <label className={styles.check}>
+                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                <span>
+                  I agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
+                </span>
+              </label>
+              {error && (
+                <p className={`ds-alert ds-alert--error ${styles.error}`} role="alert" id="org-signup-error">
+                  {error}
+                </p>
               )}
-            </button>
-          </form>
-          <p className={styles.alt}>
-            Already have an account?{' '}
-            <Link to="/login" state={{ explicitLogin: true }}>
-              Sign in
-            </Link>
-          </p>
+              <button type="submit" className={styles.submit} disabled={loading} aria-busy={loading || undefined}>
+                {loading ? (
+                  <>
+                    <span className="ds-spinner" aria-hidden="true" /> Submitting request…
+                  </>
+                ) : (
+                  'Request organisation access'
+                )}
+              </button>
+            </form>
+          )}
+          {!submittedEmail && (
+            <p className={styles.alt}>
+              Already received credentials?{' '}
+              <Link to="/login?role=employer" state={{ explicitLogin: true }}>
+                Sign in
+              </Link>
+            </p>
+          )}
         </section>
 
         {/* After the form in the page order, so on a phone the form comes first; beside the intro on wide screens. */}

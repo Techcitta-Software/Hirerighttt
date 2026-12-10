@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { planPdfPages, singlePageBox } from './printScorecard'
+import { fitSingleA4Box, planPdfPages, singlePageBox } from './printScorecard'
 
 const scorecardCssPath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -274,6 +274,18 @@ describe('singlePageBox', () => {
     expect(box.drawWidth).toBeCloseTo(595.28 - 72, 2)
     expect(box.pageHeight).toBeCloseTo(72 + box.drawHeight, 2)
     expect(box.drawHeight).toBeGreaterThan(box.drawWidth)
+  })
+})
+
+describe('fitSingleA4Box', () => {
+  it('scales any report capture onto a single standard A4 page (595.28 x 841.89 pt)', () => {
+    const box = fitSingleA4Box(1800, 2600)
+    expect(box.pageWidth).toBeCloseTo(595.28, 2)
+    expect(box.pageHeight).toBeCloseTo(841.89, 2)
+    expect(box.drawWidth).toBeLessThanOrEqual(595.28 - 48 + 0.01)
+    expect(box.drawHeight).toBeLessThanOrEqual(841.89 - 48 + 0.01)
+    expect(box.x).toBeGreaterThanOrEqual(24 - 0.01)
+    expect(box.y).toBeGreaterThanOrEqual(24 - 0.01)
   })
 })
 

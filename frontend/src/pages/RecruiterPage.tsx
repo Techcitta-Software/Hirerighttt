@@ -172,7 +172,6 @@ function HeroFilm() {
           type="button"
           className={styles.filmToggle}
           onClick={() => setPlaying((p) => !p)}
-          aria-pressed={!playing}
           aria-label={playing ? 'Pause motion' : 'Play motion'}
         >
           {playing ? 'Pause motion ‖' : 'Play motion ▶'}

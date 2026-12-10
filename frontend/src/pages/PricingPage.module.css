@@ -31,7 +31,10 @@
   top: 12px;
   left: 12px;
   z-index: 1100;
-  padding: 10px 18px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.625rem 1.25rem;
   border-radius: var(--radius-pill, 9999px);
   background: var(--ds-ink-panel);
   color: var(--ds-on-dark) !important;
@@ -709,6 +712,13 @@
   border-bottom: 1px solid var(--ds-ink-border);
 }
 
+.page .closing a:focus-visible,
+.page .closing button:focus-visible,
+.page .closing [tabindex]:focus-visible {
+  outline: 2px solid var(--ds-on-dark);
+  outline-offset: 3px;
+}
+
 .closingInner {
   display: flex;
   flex-wrap: wrap;
@@ -779,6 +789,96 @@
 @media (max-width: 720px) {
   .scrollCue {
     display: block;
+  }
+}
+
+@media (max-width: 680px) {
+  .scrollCue {
+    display: none;
+  }
+
+  .tableRegion {
+    overflow-x: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .matrixTable {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .matrixTable thead {
+    display: none;
+  }
+
+  .matrixTable tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+  }
+
+  .matrixTable tbody tr {
+    display: flex;
+    flex-direction: column;
+    background: var(--ds-surface);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--radius-card, 16px);
+    overflow: hidden;
+    box-shadow: var(--shadow-card);
+  }
+
+  .matrixTable tbody th {
+    display: block;
+    width: 100%;
+    padding: 0.75rem 1.125rem;
+    background: var(--ds-surface-subtle);
+    border-top: 0;
+    border-bottom: 1px solid var(--ds-border);
+    color: var(--ds-text);
+    font-size: 0.8125rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-align: left;
+    box-sizing: border-box;
+  }
+
+  .matrixTable tbody td {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+    padding: 0.875rem 1.125rem;
+    border-top: 1px solid var(--ds-border);
+    box-sizing: border-box;
+  }
+
+  .matrixTable tbody th + td {
+    border-top: 0;
+  }
+
+  .matrixTable tbody .highlightColCell {
+    background: var(--ds-brand-soft);
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .matrixTable tbody td::before {
+    content: attr(data-tier);
+    display: block;
+    color: var(--ds-text-muted);
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .matrixTable tbody .highlightColCell::before {
+    color: var(--ds-brand);
   }
 }
 

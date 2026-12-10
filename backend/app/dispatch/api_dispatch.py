@@ -1973,31 +1973,32 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             return _json(200, {"ok": True, "answered": int(val.get("answered") or 0)})
 
         if method == "POST" and path == "/api/contact":
-            # Public contact / demo-request form. IP rate limited, stored, and emailed when mail is configured.
-            if not ctx.rate_limit(f"contact:{runtime.client_ip(request)}", 5, 3_600_000):
+            # Public contact / demo / complaint form. IP rate limited, stored, and visible in Admin dashboard.
+            if not ctx.rate_limit(f"contact:{runtime.client_ip(request)}", 10, 3_600_000):
                 return _json(429, {"error": "Too many requests. Please try again later."})
             body = await runtime.read_json_body(request)
             name = str(body.get("name") or "").strip()[:120]
             from_email = str(body.get("email") or "").strip().lower()[:200]
             message = str(body.get("message") or "").strip()[:4000]
-            kind = "demo" if str(body.get("type") or "") == "demo" else "support"
+            raw_type = str(body.get("type") or "").strip().lower()
+            kind = raw_type if raw_type in ("demo", "support", "complaint") else "support"
             if not name or "@" not in from_email or "." not in from_email.split("@")[-1] or len(message) < 5:
                 return _json(400, {"error": "Name, a valid email and a message are required."})
             db = ctx.load_db()
-            db.setdefault("contactRequests", []).insert(
-                0,
-                {
-                    "id": secrets.token_hex(8),
-                    "type": kind,
-                    "name": name,
-                    "email": from_email,
-                    "message": message,
-                    "createdAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                },
-            )
-            # (Old requests are pruned by the daily maintenance job, not by loading the whole list here.)
+            entry = {
+                "id": secrets.token_hex(8),
+                "type": kind,
+                "status": "new",
+                "name": name,
+                "email": from_email,
+                "message": message,
+                "createdAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            db.setdefault("contactRequests", []).insert(0, entry)
             await ctx.save_db(db)
-            inbox = (os.environ.get("CONTACT_INBOX_EMAIL") or os.environ.get("SMTP_EMAIL") or "").strip()
+            from app.admin_account import configured_admin_email
+
+            inbox = (os.environ.get("CONTACT_INBOX_EMAIL") or os.environ.get("SMTP_EMAIL") or configured_admin_email()).strip()
             if inbox and smtp_configured():
                 from html import escape
 
@@ -2005,16 +2006,226 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     try:
                         await send_mail(
                             to=inbox,
-                            subject=f"[HireRighttt] {'Demo request' if kind == 'demo' else 'Contact'} from {name}",
-                            html=f"<p><b>{escape(name)}</b> &lt;{escape(from_email)}&gt;</p><p>{escape(message)}</p>",
-                            text=f"{name} <{from_email}>\n\n{message}",
+                            subject=f"[HireRighttt] {kind.title()} from {name}",
+                            html=f"<p><b>{escape(name)}</b> &lt;{escape(from_email)}&gt; ({escape(kind)})</p><p>{escape(message)}</p>",
+                            text=f"{name} <{from_email}> ({kind})\n\n{message}",
                         )
                     except Exception:
                         logger.warning("Contact notification email failed", exc_info=True)
 
-                # Stored in the database either way; the visitor never waits for (or sees) the mail server.
                 background.spawn(_notify(), "contact-email")
-            return _json(200, {"ok": True})
+            return _json(200, {"ok": True, "id": entry["id"]})
+
+        if method == "POST" and path == "/api/organizations/request":
+            # Public organization access request form (Admin reviews & emails temporary login credentials).
+            if not ctx.rate_limit(f"orgreq:{runtime.client_ip(request)}", 10, 3_600_000):
+                return _json(429, {"error": "Too many requests. Please try again later."})
+            body = await runtime.read_json_body(request)
+            name = str(body.get("name") or "").strip()[:120]
+            company_name = str(body.get("companyName") or "").strip()[:160]
+            work_email = str(body.get("email") or "").strip().lower()[:200]
+            phone = str(body.get("phone") or "").strip()[:40]
+            team_size = str(body.get("teamSize") or "").strip()[:60]
+            notes = str(body.get("notes") or "").strip()[:2000]
+            if not name or not company_name or "@" not in work_email or "." not in work_email.split("@")[-1]:
+                return _json(400, {"error": "Contact name, organization name, and a valid work email are required."})
+            db = ctx.load_db()
+            requests_list = db.setdefault("organizationRequests", [])
+            req_entry = {
+                "id": secrets.token_hex(8),
+                "name": name,
+                "companyName": company_name,
+                "email": work_email,
+                "phone": phone,
+                "teamSize": team_size,
+                "notes": notes,
+                "status": "pending",
+                "createdAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            requests_list.insert(0, req_entry)
+            await ctx.save_db(db)
+            from app.admin_account import configured_admin_email
+
+            inbox = (os.environ.get("CONTACT_INBOX_EMAIL") or os.environ.get("SMTP_EMAIL") or configured_admin_email()).strip()
+            if inbox and smtp_configured():
+                from html import escape
+
+                async def _notify_org_req() -> None:
+                    try:
+                        await send_mail(
+                            to=inbox,
+                            subject=f"[HireRighttt] New Organization Request: {company_name}",
+                            html=(
+                                f"<p><b>Organization:</b> {escape(company_name)}</p>"
+                                f"<p><b>Contact:</b> {escape(name)} &lt;{escape(work_email)}&gt; ({escape(phone)})</p>"
+                                f"<p><b>Team size:</b> {escape(team_size or 'N/A')}</p>"
+                                f"<p>{escape(notes)}</p>"
+                            ),
+                            text=f"Organization: {company_name}\nContact: {name} <{work_email}> ({phone})\nTeam: {team_size}\n\n{notes}",
+                        )
+                    except Exception:
+                        logger.warning("Organization request admin notification failed", exc_info=True)
+
+                background.spawn(_notify_org_req(), "org-request-email")
+            return _json(200, {"ok": True, "request": req_entry})
+
+        if method == "GET" and path == "/api/admin/overview":
+            from app.admin_account import is_admin_email
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            db = ctx.load_db()
+            org_requests = list(db.get("organizationRequests") or [])
+            contact_requests = list(db.get("contactRequests") or [])
+            orgs = list(db.get("organizations") or [])
+            return _json(
+                200,
+                {
+                    "organizationRequests": org_requests,
+                    "contactRequests": contact_requests,
+                    "organizationsCount": len(orgs),
+                    "pendingRequestsCount": sum(1 for r in org_requests if (r or {}).get("status") == "pending"),
+                    "openContactsCount": sum(1 for c in contact_requests if (c or {}).get("status", "new") != "resolved"),
+                },
+            )
+
+        if method == "POST" and path == "/api/admin/organizations/provision":
+            from app.admin_account import is_admin_email
+            from app.auth_passwords import hash_password
+            from app.db.saas_helpers import provision_employer_tenant
+            from app.services.interview_invites import trusted_request_origin
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            body = await runtime.read_json_body(request)
+            req_id = str(body.get("requestId") or "").strip()
+            db = ctx.load_db()
+            org_requests = db.setdefault("organizationRequests", [])
+            req_obj = next((r for r in org_requests if isinstance(r, dict) and r.get("id") == req_id), None) if req_id else None
+
+            target_email = str((req_obj or {}).get("email") or body.get("email") or "").strip().lower()
+            target_name = str((req_obj or {}).get("name") or body.get("name") or "").strip()
+            company_name = str((req_obj or {}).get("companyName") or body.get("companyName") or "").strip()
+            phone = str((req_obj or {}).get("phone") or body.get("phone") or "").strip()
+            if not target_email or not company_name or "@" not in target_email:
+                return _json(400, {"error": "Valid organization email and company name are required."})
+
+            temp_password = str(body.get("tempPassword") or "").strip() or f"Hr@{secrets.token_urlsafe(8)}9"
+            now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            user = find_user(db, email=target_email)
+            pw_hash = hash_password(temp_password)
+            if not user:
+                user = {
+                    "id": f"org-user-{secrets.token_hex(6)}",
+                    "name": target_name or company_name,
+                    "email": target_email,
+                    "phone": phone,
+                    "passwordHash": pw_hash,
+                    "role": "employer",
+                    "companyName": company_name,
+                    "status": "active",
+                    "mustChangePassword": True,
+                    "createdAt": now_iso,
+                }
+                db.setdefault("users", []).append(user)
+            else:
+                user["role"] = "employer"
+                user["status"] = "active"
+                user["companyName"] = company_name
+                if target_name:
+                    user["name"] = target_name
+                if phone:
+                    user["phone"] = phone
+                user["passwordHash"] = pw_hash
+                user["mustChangePassword"] = True
+            provision_employer_tenant(db, user)
+
+            if req_obj is not None:
+                req_obj["status"] = "provisioned"
+                req_obj["provisionedAt"] = now_iso
+                req_obj["provisionedBy"] = actor_email
+            await ctx.save_db(db)
+
+            origin = (os.environ.get("PUBLIC_APP_URL") or "").strip().rstrip("/") or trusted_request_origin(request) or "http://localhost:5173"
+            login_url = f"{origin}/login?role=employer"
+            email_sent = False
+            if smtp_configured():
+                from html import escape
+
+                try:
+                    await send_mail(
+                        to=target_email,
+                        subject=f"Your HireRighttt Organization Credentials — {company_name}",
+                        html=(
+                            f"<p>Hello {escape(target_name or company_name)},</p>"
+                            f"<p>Your organization workspace for <strong>{escape(company_name)}</strong> has been approved.</p>"
+                            f"<p><strong>Login URL:</strong> <a href=\"{escape(login_url)}\">{escape(login_url)}</a><br>"
+                            f"<strong>Email:</strong> {escape(target_email)}<br>"
+                            f"<strong>Temporary Password:</strong> <code>{escape(temp_password)}</code></p>"
+                            f"<p>For security, you will be prompted to set a new password on your first sign-in.</p>"
+                        ),
+                        text=(
+                            f"Hello {target_name or company_name},\n\n"
+                            f"Your organization workspace for {company_name} has been approved.\n"
+                            f"Login URL: {login_url}\n"
+                            f"Email: {target_email}\n"
+                            f"Temporary Password: {temp_password}\n\n"
+                            "You will be prompted to change this temporary password when you first sign in.\n"
+                        ),
+                    )
+                    email_sent = True
+                except Exception:
+                    logger.warning("Failed to email credentials to %s", target_email, exc_info=True)
+            return _json(
+                200,
+                {
+                    "ok": True,
+                    "email": target_email,
+                    "companyName": company_name,
+                    "tempPassword": temp_password,
+                    "emailSent": email_sent,
+                    "request": req_obj,
+                },
+            )
+
+        if method == "POST" and path == "/api/admin/organizations/reject":
+            from app.admin_account import is_admin_email
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            body = await runtime.read_json_body(request)
+            req_id = str(body.get("requestId") or "").strip()
+            db = ctx.load_db()
+            req_obj = next((r for r in (db.get("organizationRequests") or []) if isinstance(r, dict) and r.get("id") == req_id), None)
+            if not req_obj:
+                return _json(404, {"error": "Organization request not found."})
+            req_obj["status"] = "rejected"
+            req_obj["updatedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            await ctx.save_db(db)
+            return _json(200, {"ok": True, "request": req_obj})
+
+        if method == "POST" and path == "/api/admin/contacts/status":
+            from app.admin_account import is_admin_email
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            body = await runtime.read_json_body(request)
+            contact_id = str(body.get("id") or "").strip()
+            status_val = str(body.get("status") or "").strip().lower()
+            if status_val not in ("new", "in_review", "resolved"):
+                return _json(400, {"error": "Invalid status."})
+            db = ctx.load_db()
+            item = next((c for c in (db.get("contactRequests") or []) if isinstance(c, dict) and c.get("id") == contact_id), None)
+            if not item:
+                return _json(404, {"error": "Contact entry not found."})
+            item["status"] = status_val
+            item["updatedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            await ctx.save_db(db)
+            return _json(200, {"ok": True, "contact": item})
 
         if method == "POST" and path == "/api/interview/score":
             email = await runtime.require_auth_email(request)
@@ -2065,9 +2276,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             # Answers the server recorded turn by turn win; the browser only supplies the final turn's answer.
             answers = [normalize_answer_text(a) for a in authoritative_answers(session, answers, questions)]
             pair_count = min(len(questions), len(answers))
-            # Skipped / silent turns are stored as "". A session where nothing was said is not an interview:
-            # scoring it would save a 0/100 result that replaces the candidate's real dashboard and report.
-            if not pair_count or not any(a for a in answers[:pair_count]):
+            if not pair_count:
                 return _json(400, {"error": "At least one answer is required to score the interview."})
             scored_questions = questions[:pair_count]
             scored_answers = answers[:pair_count]

@@ -285,7 +285,7 @@ export function CareerIntelligenceDashboard({
           <div className={styles.logoTitle}>
             <BrandLogo size="sm" />
             <div className={styles.brandText}>
-              <span className={styles.reportSubtitle}>AI-Powered Interview Performance Report</span>
+              <span className={styles.reportSubtitle}>AI-Powered Career Intelligence Dashboard</span>
             </div>
           </div>
 
@@ -328,23 +328,27 @@ export function CareerIntelligenceDashboard({
               <span className={styles.metaValue}>{candidateId}</span>
             </div>
             <div className={styles.metaItem}>
-              <span className={styles.metaLabel}>Date</span>
+              <span className={styles.metaLabel}>Interview Status</span>
+              <span className={styles.metaStatusDone}>Completed</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>Interview Date</span>
               <span className={styles.metaValue}>{interviewDate}</span>
             </div>
             <div className={styles.metaItem}>
-              <span className={styles.metaLabel}>Track</span>
-              <span className={styles.metaValue}>{displayRole}</span>
+              <span className={styles.metaLabel}>Resume Visibility</span>
+              <span className={styles.metaValue}>Private · Not Shared</span>
             </div>
             <div className={styles.metaItem}>
-              <span className={styles.metaLabel}>Status</span>
-              <span className={styles.metaStatusDone}>Completed</span>
+              <span className={styles.metaLabel}>Career Track</span>
+              <span className={styles.metaValue}>{displayRole}</span>
             </div>
           </div>
         </div>
 
         <div className={styles.skillsRibbon}>
           <div className={styles.skillsLeftGroup}>
-            <span className={styles.skillsRibbonLabel}>Profile Skills:</span>
+            <span className={styles.skillsRibbonLabel}>PRIMARY SKILLS:</span>
             {skillPills.length > 0 ? (
               skillPills.map((sk, i) => (
                 <span key={`${sk}-${i}`} className={styles.skillPill}>
@@ -355,16 +359,16 @@ export function CareerIntelligenceDashboard({
               <span className={styles.skillPill}>Verified from candidate profile</span>
             )}
           </div>
-          <div className={styles.industryStatusBadge}>Readiness: {statusLabel}</div>
+          <div className={styles.industryStatusBadge}>INDUSTRY STATUS: {statusLabel}</div>
         </div>
       </header>
 
       {/* Band 1: 3-Column Core Assessment Row (Strictly out of 100) */}
       <section className={styles.rowGridThree}>
-        {/* Column 1: Overall Score Gauge (/ 100) */}
+        {/* Column 1: Career Score Gauge (/ 100) */}
         <div className={`${styles.card} ${styles.speedometerCard}`}>
           <div id="report-summary-heading" className={styles.cardTitle}>
-            OVERALL INTERVIEW SCORE
+            HIRERIGHTTT CAREER SCORE™
           </div>
           <svg className={styles.speedometerSvg} viewBox="0 0 200 108" aria-hidden="true">
             <path
@@ -419,9 +423,9 @@ export function CareerIntelligenceDashboard({
           <div className={styles.scoreSubHint}>{scoreSubHint}</div>
         </div>
 
-        {/* Column 2: Score Scale Reference (0–100) & Verdict */}
+        {/* Column 2: Score Band Explanation (0–100) & Interpretation */}
         <div className={styles.card}>
-          <div className={styles.cardTitle}>SCORE SCALE (OUT OF 100)</div>
+          <div className={styles.cardTitle}>SCORE BAND EXPLANATION</div>
           <div className={styles.scoreBandList}>
             <div className={styles.bandItem}>
               <span className={styles.bandBadge} style={{ background: '#166534' }}>
@@ -450,19 +454,80 @@ export function CareerIntelligenceDashboard({
           </div>
 
           <div className={styles.bandInterpretation}>
-            <strong>Summary:</strong> {bandInterpretation}
+            <strong>INTERPRETATION:</strong> {bandInterpretation}
           </div>
         </div>
 
-        {/* Column 3: Four Freshly Analyzed Evaluation Pillars */}
+        {/* Column 3: Career Health Distribution (4 Pillar Donut Rings) */}
         <div className={styles.card}>
-          <div className={styles.cardTitle}>CORE CAPABILITY PILLARS</div>
+          <div className={styles.cardTitle}>CAREER HEALTH DISTRIBUTION</div>
+          <div className={styles.donutGrid}>
+            {pillars.map((p) => {
+              const r = 22
+              const circ = 2 * Math.PI * r
+              const offset = circ - (p.score / 100) * circ
+              return (
+                <div key={p.id} className={styles.donutItem}>
+                  <svg className={styles.donutSvg} viewBox="0 0 56 56" aria-hidden="true">
+                    <circle cx="28" cy="28" r={r} fill="none" stroke="#e2e8f0" strokeWidth="5.5" />
+                    <circle
+                      cx="28"
+                      cy="28"
+                      r={r}
+                      fill="none"
+                      stroke={p.color}
+                      strokeWidth="5.5"
+                      strokeDasharray={circ}
+                      strokeDashoffset={offset}
+                      strokeLinecap="round"
+                      transform="rotate(-90 28 28)"
+                    />
+                    <text
+                      x="28"
+                      y="32"
+                      textAnchor="middle"
+                      fontSize="11"
+                      fontWeight="800"
+                      fill="#141638"
+                    >
+                      {p.score}%
+                    </text>
+                  </svg>
+                  <div className={styles.donutLabel}>{p.label}</div>
+                  <div className={styles.donutTag} style={{ color: p.color }}>
+                    {p.tag}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <div className={styles.donutLegend}>
+            <span>
+              <i style={{ background: '#16a34a' }} /> Strong (75+)
+            </span>
+            <span>
+              <i style={{ background: '#d97706' }} /> Moderate (50–74)
+            </span>
+            <span>
+              <i style={{ background: '#dc2626' }} /> Needs Work (&lt;50)
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Band 2: 2-Column Detailed Metrics & Interview Pattern Assessment */}
+      <section className={styles.rowGridTwo}>
+        {/* Left Card: Detailed Career Health Metrics */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>DETAILED CAREER HEALTH METRICS</div>
           <div className={styles.pillarList}>
             {pillars.map((p) => (
               <div key={p.id} className={styles.pillarRow}>
                 <div className={styles.pillarMeta}>
                   <span className={styles.pillarLabel}>
-                    <HrIcon name={p.iconName} size={13} />
+                    <span className={styles.pillarIcon} aria-hidden="true">
+                      <HrIcon name={p.iconName} size={13} />
+                    </span>
                     <span>{p.label}</span>
                   </span>
                   <span className={styles.pillarScoreGroup}>
@@ -485,123 +550,106 @@ export function CareerIntelligenceDashboard({
                     style={{ width: `${p.score}%`, background: p.color }}
                   />
                 </div>
-                <p className={styles.pillarCaption}>{p.caption}</p>
+              </div>
+            ))}
+          </div>
+          <div className={styles.overallReadinessFoot}>
+            <span>Overall Career Readiness</span>
+            <strong>
+              {careerScore}/100 · {statusLabel}
+            </strong>
+          </div>
+        </div>
+
+        {/* Right Card: Specialized Interview Pattern Assessment & Performance Summary */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>SPECIALIZED INTERVIEW PATTERN ASSESSMENT™</div>
+          <div className={styles.patternStatRow}>
+            <div className={styles.patternStatBox}>
+              <div className={styles.patternStatNumber}>{sessionDuration}</div>
+              <div className={styles.patternStatLabel}>Minutes Duration</div>
+            </div>
+            <div className={styles.patternStatBox}>
+              <div className={styles.patternStatNumber}>{questionCount}</div>
+              <div className={styles.patternStatLabel}>Questions Covered</div>
+            </div>
+            <div className={styles.patternStatBox}>
+              <div className={styles.patternStatNumber}>{overallDisplayScore} / 100</div>
+              <div className={styles.patternStatLabel}>Overall Interview Score</div>
+            </div>
+          </div>
+
+          <div className={styles.interviewTypePill}>
+            Interview Type: <strong>{displayRole} AI Interview</strong>
+          </div>
+
+          <div className={styles.subHeading}>INTERVIEW PERFORMANCE SUMMARY</div>
+          <div className={styles.starSummaryGrid}>
+            {starPatterns.map((p, i) => (
+              <div key={`${p.name}-${i}`} className={styles.starSummaryItem}>
+                <span className={styles.starCategoryName}>{p.name}</span>
+                <span className={styles.starString}>{p.stars}</span>
+                <span className={styles.starLevel}>{p.level}</span>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* Band 2: 2-Column Executive Breakdown (Competency Profile + Takeaways & Guidance) */}
-      <section className={styles.rowGridTwo}>
-        {/* Left Card: 4-Pillar Radar + Session & Topic Breakdown */}
+      {/* Band 3: 3-Column Radar, Growth Potential & Improvement Priorities */}
+      <section className={styles.rowGridThree}>
+        {/* Column 1: Skill Strength Radar */}
         <div className={styles.card}>
-          <div className={styles.cardTitle}>COMPETENCY PROFILE &amp; SESSION OVERVIEW</div>
-          <div className={styles.radarAndStatsSplit}>
-            <div className={styles.radarWrap}>
-              <svg className={styles.radarSvg} viewBox="0 0 190 190" aria-hidden="true">
-                {[0.25, 0.5, 0.75, 1].map((lvl) => {
-                  const r = 62 * lvl
-                  const pts = radarAxes
-                    .map((_, i) => {
-                      const angle = (Math.PI * 2 * i) / radarAxes.length - Math.PI / 2
-                      return `${(95 + r * Math.cos(angle)).toFixed(1)},${(95 + r * Math.sin(angle)).toFixed(1)}`
-                    })
-                    .join(' ')
-                  return <polygon key={lvl} points={pts} fill="none" stroke="#e2e8f0" strokeWidth="1" />
-                })}
-                {radarAxes.map((axis, i) => {
-                  const angle = (Math.PI * 2 * i) / radarAxes.length - Math.PI / 2
-                  const x2 = 95 + 62 * Math.cos(angle)
-                  const y2 = 95 + 62 * Math.sin(angle)
-                  const lx = 95 + 78 * Math.cos(angle)
-                  const ly = 95 + 78 * Math.sin(angle)
-                  return (
-                    <g key={`${axis.label}-${i}`}>
-                      <line x1="95" y1="95" x2={x2} y2={y2} stroke="#cbd5e1" strokeWidth="1" />
-                      <text x={lx} y={ly} textAnchor="middle" fontSize="6.8" fontWeight="700" fill="#334155">
-                        {axis.label}
-                      </text>
-                      <text x={lx} y={ly + 8} textAnchor="middle" fontSize="6.5" fontWeight="800" fill="#4338ca">
-                        {axis.val}/100
-                      </text>
-                    </g>
-                  )
-                })}
-                <polygon
-                  points={radarPoints}
-                  fill="rgba(79, 70, 229, 0.18)"
-                  stroke="#4f46e5"
-                  strokeWidth="2"
-                />
-              </svg>
-            </div>
-
-            <div className={styles.statsColumn}>
-              <div className={styles.patternStatRow}>
-                <div className={styles.patternStatBox}>
-                  <div className={styles.patternStatNumber}>{sessionDuration}</div>
-                  <div className={styles.patternStatLabel}>Minutes</div>
-                </div>
-                <div className={styles.patternStatBox}>
-                  <div className={styles.patternStatNumber}>{questionCount}</div>
-                  <div className={styles.patternStatLabel}>Questions</div>
-                </div>
-                <div className={styles.patternStatBox}>
-                  <div className={styles.patternStatNumber}>{overallDisplayScore}/100</div>
-                  <div className={styles.patternStatLabel}>Score</div>
-                </div>
-              </div>
-
-              <div className={styles.subHeading}>INTERVIEW TOPIC SUMMARY</div>
-              <div className={styles.starSummaryGrid}>
-                {starPatterns.map((p, i) => (
-                  <div key={`${p.name}-${i}`} className={styles.starSummaryItem}>
-                    <span className={styles.starCategoryName}>{p.name}</span>
-                    <span className={styles.starString}>{p.stars}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className={styles.cardTitle}>SKILL STRENGTH RADAR</div>
+          <div className={styles.radarWrap}>
+            <svg className={styles.radarSvg} viewBox="0 0 190 190" aria-hidden="true">
+              {[0.25, 0.5, 0.75, 1].map((lvl) => {
+                const r = 56 * lvl
+                const pts = radarAxes
+                  .map((_, i) => {
+                    const angle = (Math.PI * 2 * i) / radarAxes.length - Math.PI / 2
+                    return `${(95 + r * Math.cos(angle)).toFixed(1)},${(95 + r * Math.sin(angle)).toFixed(1)}`
+                  })
+                  .join(' ')
+                return <polygon key={lvl} points={pts} fill="none" stroke="#e2e8f0" strokeWidth="1" />
+              })}
+              {radarAxes.map((axis, i) => {
+                const angle = (Math.PI * 2 * i) / radarAxes.length - Math.PI / 2
+                const x2 = 95 + 56 * Math.cos(angle)
+                const y2 = 95 + 56 * Math.sin(angle)
+                const lx = 95 + 74 * Math.cos(angle)
+                const ly = 95 + 74 * Math.sin(angle)
+                return (
+                  <g key={`${axis.label}-${i}`}>
+                    <line x1="95" y1="95" x2={x2} y2={y2} stroke="#cbd5e1" strokeWidth="1" />
+                    <text x={lx} y={ly} textAnchor="middle" fontSize="6.6" fontWeight="700" fill="#334155">
+                      {axis.label}
+                    </text>
+                    <text x={lx} y={ly + 8} textAnchor="middle" fontSize="6.4" fontWeight="800" fill="#4338ca">
+                      {axis.val}%
+                    </text>
+                  </g>
+                )
+              })}
+              <polygon
+                points={radarPoints}
+                fill="rgba(79, 70, 229, 0.18)"
+                stroke="#4f46e5"
+                strokeWidth="2"
+              />
+            </svg>
           </div>
         </div>
 
-        {/* Right Card: Strengths, Growth Priorities & Trajectory */}
+        {/* Column 2: Career Growth Potential */}
         <div className={styles.card}>
-          <div className={styles.cardTitle}>KEY FINDINGS &amp; CAREER DIRECTION</div>
-
-          <div className={styles.insightsTwoCol}>
-            <div className={styles.insightColumn}>
-              <div className={styles.strengthHead}>Top Strengths</div>
-              <ul className={styles.strengthsList}>
-                {strengthsList.map((text, i) => (
-                  <li key={`${i}-${text}`}>
-                    <HrIcon name="check" size={12} />
-                    <span>{text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className={styles.insightColumn}>
-              <div className={styles.growthHead}>Priority Growth Areas</div>
-              <ul className={styles.growthAreasList}>
-                {growthList.map((text, i) => (
-                  <li key={`${i}-${text}`}>
-                    <span aria-hidden="true">•</span>
-                    <span>{text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
+          <div className={styles.cardTitle}>CAREER GROWTH POTENTIAL</div>
           <div className={styles.growthStrip}>
             {careerPaths.map((g, i) => (
               <div key={`${g.role}-${i}`} className={styles.growthItem}>
                 <div className={styles.growthItemHeader}>
                   <span>{g.role}</span>
-                  <strong>{g.match}/100</strong>
+                  <strong>{g.match}%</strong>
                 </div>
                 <div className={styles.barTrack}>
                   <div
@@ -615,15 +663,105 @@ export function CareerIntelligenceDashboard({
               </div>
             ))}
           </div>
+        </div>
 
+        {/* Column 3: Market-Based Improvement Priorities */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>MARKET-BASED IMPROVEMENT PRIORITIES</div>
+          <ol className={styles.priorityList}>
+            {growthList.map((item, i) => (
+              <li key={`${i}-${item}`} className={styles.priorityItem}>
+                <span className={styles.priorityNum}>{i + 1}</span>
+                <span className={styles.priorityText}>{item}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      {/* Band 4: 3-Column Positioning, Industry Alignment & Coach Notes */}
+      <section className={styles.rowGridThree}>
+        {/* Column 1: Resume Positioning Intelligence */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>RESUME POSITIONING INTELLIGENCE™</div>
+          <p className={styles.positioningNote}>
+            Your resume is kept private and not shared with recruiters. Strengthen visibility around:
+          </p>
+          <div className={styles.positioningChips}>
+            {[
+              { icon: 'file' as HrIconName, label: 'Project Storytelling' },
+              { icon: 'cpu' as HrIconName, label: 'Architecture Clarity' },
+              { icon: 'trending' as HrIconName, label: 'Business Impact' },
+              { icon: 'shield' as HrIconName, label: 'Production Ownership' },
+              { icon: 'target' as HrIconName, label: 'Technical Depth' },
+            ].map((chip) => (
+              <div key={chip.label} className={styles.positioningChip}>
+                <HrIcon name={chip.icon} size={13} />
+                <span>{chip.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Column 2: Industry Alignment + Strengths & Development Areas */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>INDUSTRY ALIGNMENT</div>
+          <div className={styles.alignmentRow}>
+            <svg className={styles.alignSvg} viewBox="0 0 64 64" aria-hidden="true">
+              <circle cx="32" cy="32" r="25" fill="none" stroke="#e2e8f0" strokeWidth="6" />
+              <circle
+                cx="32"
+                cy="32"
+                r="25"
+                fill="none"
+                stroke="#16a34a"
+                strokeWidth="6"
+                strokeDasharray={2 * Math.PI * 25}
+                strokeDashoffset={2 * Math.PI * 25 * (1 - careerScore / 100)}
+                strokeLinecap="round"
+                transform="rotate(-90 32 32)"
+              />
+              <text x="32" y="36" textAnchor="middle" fontSize="13" fontWeight="800" fill="#141638">
+                {careerScore}%
+              </text>
+            </svg>
+            <div className={styles.insightsTwoCol}>
+              <div className={styles.insightColumn}>
+                <div className={styles.strengthHead}>TOP STRENGTHS</div>
+                <ul className={styles.strengthsList}>
+                  {strengthsList.slice(0, 2).map((text, i) => (
+                    <li key={`${i}-${text}`}>
+                      <HrIcon name="check" size={11} />
+                      <span>{text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className={styles.insightColumn}>
+                <div className={styles.growthHead}>DEVELOPMENT AREAS</div>
+                <ul className={styles.growthAreasList}>
+                  {growthList.slice(0, 2).map((text, i) => (
+                    <li key={`${i}-${text}`}>
+                      <span aria-hidden="true">•</span>
+                      <span>{text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Column 3: AI Career Coach Notes */}
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>AI CAREER COACH NOTES™</div>
           <div className={styles.coachBubble}>
             <span className={styles.coachAvatar} aria-hidden="true">
               <HrIcon name="bot" size={18} />
             </span>
-            <p className={styles.coachQuote}>
-              <strong>Coach Note:</strong> {coachNotes}
-            </p>
+            <p className={styles.coachQuote}>{coachNotes}</p>
           </div>
+          <div className={styles.coachAttribution}>— HireRighttt AI Career Coach</div>
         </div>
       </section>
 
@@ -631,14 +769,14 @@ export function CareerIntelligenceDashboard({
       <footer className={styles.footerRibbon}>
         <div className={styles.footerTopRow}>
           <div className={styles.finalStatusGroup}>
-            <span>VERDICT:</span>
+            <span>FINAL CAREER STATUS:</span>
             <div className={styles.finalStatusPill}>
               <HrIcon name="check" size={13} /> {statusLabel} ({careerScore}/100)
             </div>
           </div>
 
           <div className={styles.recommendedRoles}>
-            <span>RECOMMENDED TRACKS:</span>
+            <span>RECOMMENDED FOR:</span>
             {recommendedRoles.map((role, i) => (
               <span key={`${role}-${i}`} className={styles.rolePill}>
                 {role}
@@ -648,7 +786,7 @@ export function CareerIntelligenceDashboard({
         </div>
 
         <div className={styles.nextStepBox}>
-          <strong>NEXT STEP:</strong>
+          <strong>NEXT RECOMMENDED STEP:</strong>
           <span>{nextRecommendedStep}</span>
         </div>
 

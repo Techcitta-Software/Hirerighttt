@@ -649,4 +649,114 @@ describe('audioStreamStt (Path A)', () => {
     expect(fallbacks).toEqual(['persistent failure'])
     await ctrl!.dispose()
   })
+
+  it('finalizes an active speech turn briskly on activity_end and ignores idle activity_end', async () => {
+    const segments: string[] = []
+    const fakeStream = { getAudioTracks: () => [{ readyState: 'live' }] } as unknown as MediaStream
+    const fakeCtx = {
+      state: 'running',
+      audioWorklet: { addModule: vi.fn(async () => undefined) },
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+      destination: {},
+    } as unknown as AudioContext
+
+    const pendingCtrl = createAudioStreamSttController({
+      getStream: () => fakeStream,
+      getAudioContext: () => fakeCtx,
+      isAiSpeaking: () => false,
+      fetchWsConfig: async () => ({
+        enabled: true,
+        provider: 'deepgram',
+        streamPath: '/api/interview/stt/stream',
+        token: 'tok-act-end',
+      }),
+      createWebSocket: (url) => new FakeWebSocket(url) as unknown as WebSocket,
+      onSegmentText: (t) => segments.push(t),
+    })
+
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
+    const ws = FakeWebSocket.instances[0]
+    ws.readyState = FakeWebSocket.OPEN
+    ws.emit('open', {})
+    ws.emit('message', { data: JSON.stringify({ type: 'ready', provider: 'deepgram' }) })
+    const ctrl = await pendingCtrl
+    await ctrl!.start()
+
+    // Idle activity_end when not speaking must NOT trigger a flush
+    ws.emit('message', { data: JSON.stringify({ type: 'activity_end', provider: 'deepgram' }) })
+    expect(ws.sent.filter((s) => typeof s === 'string' && s.includes('"flush"'))).toHaveLength(0)
+    expect(ctrl!.transcribeInFlight()).toBe(false)
+
+    // Start speaking (one speech chunk), then receive Deepgram activity_end before hangoverMs expires
+    const worklet = createdNodes[0]
+    const speechBuf = new Int16Array(1600).fill(3500).buffer
+    worklet.port.onmessage?.({ data: { type: 'chunk', pcm: speechBuf, rms: 0.06, peak: 0.2 } } as MessageEvent)
+    expect(ctrl!.isSpeaking()).toBe(true)
+
+    ws.emit('message', { data: JSON.stringify({ type: 'activity_end', provider: 'deepgram' }) })
+    expect(ctrl!.isSpeaking()).toBe(false)
+    expect(ctrl!.transcribeInFlight()).toBe(true)
+    expect(ws.sent.filter((s) => typeof s === 'string' && s.includes('"flush"'))).toHaveLength(1)
+
+    ws.emit('message', {
+      data: JSON.stringify({ type: 'final', text: 'Finished on UtteranceEnd.', provider: 'deepgram' }),
+    })
+    ws.emit('message', {
+      data: JSON.stringify({ type: 'turn_complete', provider: 'deepgram' }),
+    })
+    expect(segments).toEqual(['Finished on UtteranceEnd.'])
+    expect(ctrl!.transcribeInFlight()).toBe(false)
+    await ctrl!.dispose()
+  })
+
+  it('respects calibratedNoiseFloor when gating candidate speech in onWorkletChunk', async () => {
+    const fakeStream = { getAudioTracks: () => [{ readyState: 'live' }] } as unknown as MediaStream
+    const fakeCtx = {
+      state: 'running',
+      audioWorklet: { addModule: vi.fn(async () => undefined) },
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+      destination: {},
+    } as unknown as AudioContext
+
+    const pendingCtrl = createAudioStreamSttController({
+      getStream: () => fakeStream,
+      getAudioContext: () => fakeCtx,
+      isAiSpeaking: () => false,
+      calibratedNoiseFloor: 0.01,
+      fetchWsConfig: async () => ({
+        enabled: true,
+        provider: 'deepgram',
+        streamPath: '/api/interview/stt/stream',
+        token: 'tok-cal',
+      }),
+      createWebSocket: (url) => new FakeWebSocket(url) as unknown as WebSocket,
+      onSegmentText: () => undefined,
+    })
+
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
+    const ws = FakeWebSocket.instances[0]
+    ws.openAndReady()
+    const ctrl = await pendingCtrl
+    await ctrl!.start()
+
+    const worklet = createdNodes[0]
+    const ambientBuf = new Int16Array(1600).fill(500).buffer
+    const speechBuf = new Int16Array(1600).fill(3500).buffer
+
+    // rms=0.015 > MIN_SPEECH_RMS (0.0035), but < calibratedNoiseFloor * 2.4 (0.024) -> stays idle
+    worklet.port.onmessage?.({
+      data: { type: 'chunk', pcm: ambientBuf, rms: 0.015, peak: 0.04, noiseFloor: 0.002 },
+    } as MessageEvent)
+    expect(ctrl!.isSpeaking()).toBe(false)
+    expect(ws.sent.filter((s) => s instanceof ArrayBuffer)).toHaveLength(0)
+
+    // rms=0.05 >= 0.024 -> starts speaking
+    worklet.port.onmessage?.({
+      data: { type: 'chunk', pcm: speechBuf, rms: 0.05, peak: 0.15, noiseFloor: 0.002 },
+    } as MessageEvent)
+    expect(ctrl!.isSpeaking()).toBe(true)
+    await ctrl!.dispose()
+  })
 })

@@ -23,7 +23,7 @@ export function QuestionsSection() {
             Simple and transparent.
           </h2>
           <p className={styles.sectionLead}>
-            Free first career interview, keyboard parity, and privacy basics at a glance.
+            Free first interview, typing support, and privacy basics at a glance.
           </p>
           <div className={styles.faqLinks}>
             <Link to="/pricing" className={styles.inlineLink}>

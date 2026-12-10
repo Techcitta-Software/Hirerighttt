@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import { markCandidateOnboardingCompleteAfterInterview } from '../lib/completeOnboardingAfterInterview'
 import {
-  hasExistingUserLoginSession,
   hasInterviewStartedOrBooked,
   isOnboardingComplete,
   onboardingResumeStep,
@@ -17,9 +16,6 @@ export function RequireCandidateOnboardingComplete({ children }: { children: Rea
     if (isOnboardingComplete(profile)) return <>{children}</>
     if (hasInterviewStartedOrBooked(profile, user.email)) {
       void markCandidateOnboardingCompleteAfterInterview()
-      return <>{children}</>
-    }
-    if (hasExistingUserLoginSession(user.email)) {
       return <>{children}</>
     }
     return (

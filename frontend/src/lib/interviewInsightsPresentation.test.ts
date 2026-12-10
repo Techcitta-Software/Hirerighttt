@@ -3,22 +3,22 @@ import { buildInterviewInsights, toCandidateDimension } from './interviewInsight
 import type { InterviewResult } from './store'
 
 describe('interviewInsightsPresentation', () => {
-  it('maps internal rubric labels to candidate-facing titles', () => {
+  it('maps internal rubric labels away from internal rubric names', () => {
     const dim = toCandidateDimension('Answer Correctness', 13, 'Frontend Developer')
-    expect(dim.title).toBe('Role fit')
     expect(dim.title).not.toMatch(/correctness/i)
   })
 
-  it('uses per-interview improvements when present', () => {
+  it('replaces legacy rubric dimensions with the four fresh pillars', () => {
     const interview: InterviewResult = {
       role: 'Frontend Developer',
       level: 'Mid',
       date: new Date().toISOString(),
-      overall: 10,
+      overall: 68,
       categories: [
-        { label: 'Answer Correctness', score: 13 },
-        { label: 'Depth', score: 17 },
-        { label: 'Communication', score: 17 },
+        { label: 'Answer Correctness', score: 66 },
+        { label: 'Depth', score: 70 },
+        { label: 'Communication', score: 74 },
+        { label: 'Role Skills Fit', score: 64 },
       ],
       strengths: [],
       improvements: ['Add measurable outcomes when describing React projects.'],
@@ -26,10 +26,15 @@ describe('interviewInsightsPresentation', () => {
     }
     const insights = buildInterviewInsights(interview)
     expect(insights.focusNext[0]).toContain('measurable outcomes')
-    expect(insights.dimensions.map((d) => d.title)).toEqual(['Impact & examples', 'Clarity'])
+    expect(insights.dimensions.map((d) => d.title)).toEqual([
+      'Domain Command',
+      'Analytical Thinking',
+      'Applied Execution',
+      'Narrative Poise',
+    ])
   })
 
-  it('never shows fit scores (Role fit, Role Skills Fit) to the candidate', () => {
+  it('never leaks fit-count lines or internal rubric names to the candidate', () => {
     const interview: InterviewResult = {
       role: 'Technical Recruiter',
       level: '3–6 years',
@@ -46,7 +51,12 @@ describe('interviewInsightsPresentation', () => {
     }
     const insights = buildInterviewInsights(interview)
     const titles = insights.dimensions.map((d) => d.title)
-    expect(titles).toEqual(['Clarity'])
+    expect(titles).toEqual([
+      'Domain Command',
+      'Analytical Thinking',
+      'Applied Execution',
+      'Narrative Poise',
+    ])
     expect(insights.highlights).toEqual(['Clear, structured answers.'])
   })
 })

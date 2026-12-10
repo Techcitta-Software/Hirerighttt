@@ -13,12 +13,12 @@
 
 | Check | Scope | Result | Notes |
 | :--- | :--- | :---: | :--- |
-| **TypeScript (`npx tsc -b frontend`)** | Full frontend project | **Exit `0`** | Zero type errors. |
-| **Linter (`npx oxlint`)** | All `12` edited TS/TSX files (`ContactPage.tsx`, `PricingPage.tsx`, `RecruiterPage.tsx`, `WhyPage.tsx`, `home/*`, `marketingPages.test.tsx`) | **`0` warnings / `0` errors** | `104` rules checked in `32ms`. |
-| **Marketing Test Suite (`npm --prefix frontend test -- --run marketingPages.test.tsx`)** | Home, Why Us, Organisations, Pricing, Contact Us, Reveal & Solutions preservation | **`44 / 44` passed** | Duration `5.99s` (`1` test file, `44` assertions passed). |
-| **Production Build (`npm --prefix frontend run build`)** | `tsc -b && vite build` + Brotli/Gzip precompression | **Exit `0` (`14.02s`)** | `1,257` modules transformed cleanly on re-verification; matching Revision v2 telemetry build (`frontend/dist` at `11:47 AM`) completed in `13.02s`. |
-
-> **Pre-Release Note:** Full-repo `vitest` and backend `pytest` suites are scheduled to be re-run after final Phase 6 polish (before final Phase 7 sign-off) so Revision v2 sign-off covers the final polished tree.
+| **TypeScript (`npx tsc -b frontend`)** | Full frontend project | **Exit `0`** | Zero type errors (verified post-final-edit). |
+| **Linter (`npm --prefix frontend run lint`)** | Full `frontend` (`oxlint`, `392` files, `104` rules) | **`0` errors / `7` warnings** | `169ms` runtime; zero errors across all files. |
+| **Marketing Test Suite (`src/pages/marketingPages.test.tsx`)** | Home, Why Us, Organisations, Pricing, Contact (`?demo=1` & `?complaint=1`), Reveal & Solutions | **`45 / 45` passed** | Executed cleanly inside full Vitest run (`8747ms`). |
+| **Full Vitest Suite (`npm --prefix frontend test -- --run`)** | Entire frontend unit & component suite | **`116` files / `1,164` tests passed** | `1` zero-test optional fixture (`resumeReal.test.ts`) skipped; `0` failures. |
+| **Production Build (`npm --prefix frontend run build`)** | `tsc -b && vite build` + Brotli/Gzip precompression | **Exit `0` (`14.56s` Vite)** | `1,262` modules transformed cleanly post-final-edit. |
+| **Backend Pytest Suite (`python -m pytest -v --tb=short`)** | FastAPI backend (`950` collected items) | **`821` passed / `129` skipped** | DB-backed integration tests (`129`) skipped because `TEST_DATABASE_URL` is unset in local sandbox (`0` failures). |
 
 ---
 
@@ -40,7 +40,8 @@
   - `hasSkipLink: true` & `mainHasIdTop: true`: **`64 / 64`**.
   - `smallInteractiveControls === []` on all mobile viewports (`360px`, `390px`, `430px`): **`24 / 24`**.
   - `invisibleRevealsCount === 0`: **`64 / 64`**; `reducedMotionCheck` `hidden: 0` across all `5` tested pages (`home`: `5/5`, `why`: `2/2`, `organizations`: `4/4`, `pricing`: `2/2`, `contact`: `1/1`).
-  - *Note on `clippedElements` in `v2_telemetry.json`:* `pricing` and `pricing_orgs` at `360px`, `390px`, and `430px` list `{"tag": "TABLE", "right": 737}`. This is the intentional `min-width: 720px` `.matrixTable` seated inside `<div className={styles.tableRegion} role="region" tabIndex={0}>` (`overflow-x: auto`) with `0px` document overflow (`v2_playwright_audit.py` ignored `tableWrap`/`matrixScroll` class names but not `tableRegion`).
+  - `clippedElements`: **`[]`** (`0` clipped elements across all `64` runs after `PricingPage.module.css` `<= 680px` stacked `data-tier` cards).
+  - *Supplemental `/contact?complaint=1` Check (`390×844` post-final-edit preview):* Verified `aria-selected="true"`, `aria-labelledby="contact-tab-complaint"`, tailored `"File a formal complaint"` heading, and full-width `348px` Row 2 tab span inside `358px` switcher container (`0` errors).
 
 ---
 
@@ -79,10 +80,13 @@
 
 ---
 
-## 5. QA Verdict & Phase 6 Handoff Notes
+## 5. QA Verdict & Phase 7 Sign-Off Status
 
-**REVISION v2 QA PASSED** across all `64` matrix renders, anti-fabrication checks, media/font/link integrity checks, and interactive E2E workflows (`0` functional blockers, `0` console/page/request errors).
+**REVISION v2 + CYCLE 3 QA PASSED** across all `64` matrix renders (`0` overflows, `0` invisible reveals, `0` clipped elements, `0` console/page/request errors), full frontend `vitest` (`116` files / `1,164` tests passed), `oxlint` (`0` errors), `tsc -b` (`0`), `vite build`, and backend `pytest` (`821 passed, 129 skipped` with `TEST_DATABASE_URL` unset).
 
-Non-blocking visual/a11y polish items tracked from Phase 5 sibling reports for Phase 6 polish prior to final sign-off (followed by full `vitest` & `pytest` re-run):
-- `WhyPage` mobile `<= 860px` bottom breathing room below the orbital `<svg>` (`design-agents/visual-comparison.md`).
-- Dark-band `#141638` `:focus-visible` ring contrast overrides in `HomePage.module.css`, `RecruiterPage.module.css`, and `PricingPage.module.css` to match `WhyPage.module.css` (`design-agents/accessibility-report.md`).
+- **Cycle 3 Defect Resolutions Verified:**
+  - `WhyPage` mobile `<= 860px` bottom orbital `<svg>` clearance (`viewBox="-16 -16 552 522"`, `aspect-ratio: 552 / 522`).
+  - `PricingPage` mobile `<= 680px` stacked `data-tier` comparison cards & concise bullet copy.
+  - Dark-band `#141638` `:focus-visible` light rings (`>= 15.5:1`) & `>= 44px` `.skipLink` across all 5 marketing pages.
+  - `HeroFilm` clean ARIA without contradictory `aria-pressed` & `min-height: 3.9em` mobile quote framing.
+  - `ContactPage` first-invalid-field focus, full-span 3rd tab at `<= 639px`, and `aria-labelledby={\`contact-tab-${mode}\`}` + tailored complaint copy.

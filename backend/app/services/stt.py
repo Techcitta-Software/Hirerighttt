@@ -77,6 +77,20 @@ _SILENCE_PLACEHOLDER_RE = re.compile(
     re.IGNORECASE,
 )
 
+_NOISE_HALLUCINATION_RE = re.compile(
+    r"^(?:"
+    r"thanks?\s+for\s+watching"
+    r"|please\s+subscribe(?:\s+to\s+my\s+channel)?"
+    r"|subtitles?\s+by\s+.*"
+    r"|captions?\s+by\s+.*"
+    r"|amara\.org"
+    r"|transcribed\s+by\s+.*"
+    r"|you+"
+    r"|uh+|um+|hmm+|hm+|mhm+"
+    r")[.!…,\s]*$",
+    re.IGNORECASE,
+)
+
 _SYSTEM_PROMPT = (
     "You are a strict verbatim speech-to-text transcription engine for a live job interview. "
     "Transcribe ONLY clear audible spoken English words in the audio with natural punctuation. "
@@ -277,7 +291,7 @@ def parse_transcript_payload(raw_text: str, *, skills: Any = None) -> str:
             except ValueError:
                 extracted = None
     candidate = " ".join((extracted if extracted is not None else text).split()).strip()
-    if not candidate or _SILENCE_PLACEHOLDER_RE.match(candidate):
+    if not candidate or _SILENCE_PLACEHOLDER_RE.match(candidate) or _NOISE_HALLUCINATION_RE.match(candidate):
         return ""
     if set(candidate) <= {".", "…", ",", "!", "?", "-", ":", " "}:
         return ""
@@ -341,7 +355,9 @@ def clean_deepgram_transcript(
     if confidence is not None and confidence < DEEPGRAM_MIN_CONFIDENCE:
         return ""
     candidate = " ".join(str(transcript or "").split()).strip()
-    if not candidate or _SILENCE_PLACEHOLDER_RE.match(candidate):
+    if not candidate or _SILENCE_PLACEHOLDER_RE.match(candidate) or _NOISE_HALLUCINATION_RE.match(candidate):
+        return ""
+    if confidence is not None and confidence < 0.72 and len(candidate.split()) <= 1 and len(candidate) <= 4:
         return ""
     if set(candidate) <= {".", "…", ",", "!", "?", "-", ":", " "}:
         return ""

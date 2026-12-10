@@ -1,6 +1,6 @@
 import { apiFetch } from './api'
 
-export type ContactMode = 'demo' | 'support'
+export type ContactMode = 'demo' | 'support' | 'complaint'
 
 export const CONTACT_SUPPORT_EMAIL = 'support@hirerighttt.com'
 export const CONTACT_MAX_NAME = 120

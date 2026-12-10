@@ -370,6 +370,104 @@ export type ApiUser = {
   companyName?: string
   phone?: string
   primaryOrganizationId?: string
+  isAdmin?: boolean
+  mustChangePassword?: boolean
+}
+
+export type OrganizationRequestRecord = {
+  id: string
+  name: string
+  companyName: string
+  email: string
+  phone?: string
+  teamSize?: string
+  notes?: string
+  status: 'pending' | 'provisioned' | 'rejected'
+  createdAt: string
+  provisionedAt?: string
+  provisionedBy?: string
+}
+
+export type AdminContactRecord = {
+  id: string
+  type: 'demo' | 'support' | 'complaint'
+  status?: 'new' | 'in_review' | 'resolved'
+  name: string
+  email: string
+  message: string
+  createdAt: string
+  updatedAt?: string
+}
+
+export type AdminOverviewResponse = {
+  organizationRequests: OrganizationRequestRecord[]
+  contactRequests: AdminContactRecord[]
+  organizationsCount: number
+  pendingRequestsCount: number
+  openContactsCount: number
+}
+
+export async function apiRequestOrganizationAccess(payload: {
+  name: string
+  companyName: string
+  email: string
+  phone?: string
+  teamSize?: string
+  notes?: string
+}): Promise<{ ok: boolean; request: OrganizationRequestRecord }> {
+  return (await request('/api/organizations/request', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })) as { ok: boolean; request: OrganizationRequestRecord }
+}
+
+export async function apiAdminOverview(): Promise<AdminOverviewResponse> {
+  return (await request('/api/admin/overview')) as AdminOverviewResponse
+}
+
+export async function apiAdminProvisionOrganization(payload: {
+  requestId?: string
+  email?: string
+  name?: string
+  companyName?: string
+  phone?: string
+  tempPassword?: string
+}): Promise<{
+  ok: boolean
+  email: string
+  companyName: string
+  tempPassword: string
+  emailSent: boolean
+  request?: OrganizationRequestRecord
+}> {
+  return (await request('/api/admin/organizations/provision', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })) as {
+    ok: boolean
+    email: string
+    companyName: string
+    tempPassword: string
+    emailSent: boolean
+    request?: OrganizationRequestRecord
+  }
+}
+
+export async function apiAdminRejectOrganization(requestId: string): Promise<{ ok: boolean }> {
+  return (await request('/api/admin/organizations/reject', {
+    method: 'POST',
+    body: JSON.stringify({ requestId }),
+  })) as { ok: boolean }
+}
+
+export async function apiAdminUpdateContactStatus(
+  id: string,
+  status: 'new' | 'in_review' | 'resolved',
+): Promise<{ ok: boolean; contact: AdminContactRecord }> {
+  return (await request('/api/admin/contacts/status', {
+    method: 'POST',
+    body: JSON.stringify({ id, status }),
+  })) as { ok: boolean; contact: AdminContactRecord }
 }
 
 /** Emails a single-use reset link. The server answers the same way whether or not the account exists. */

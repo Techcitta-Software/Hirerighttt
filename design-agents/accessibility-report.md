@@ -54,11 +54,11 @@ Exact relative-luminance calculations from production CSS tokens in `frontend/sr
 
 - **Light Surfaces (`#ffffff`, `#faf9ff`, `#f6f6fb`, `#eef2ff`):** All 5 page CSS modules apply `outline: var(--ds-focus-outline, 2px solid var(--ds-brand))` (`#5046e5`) with `2px`–`3px` offset (`5.61 : 1` on `#eef2ff`, `5.99 : 1` on `#faf9ff`, `6.27 : 1` on `#ffffff` — passes WCAG 2.1 SC 1.4.11 Non-text Contrast `>= 3.0 : 1`).
 - **Dark `#141638` / `#1c1f4d` Bands:**
-  - **Why Us (`/why`) — PASS:** `WhyPage.module.css` lines 742–746 explicitly override `.closing a:focus-visible, .closing button:focus-visible { outline: 2px solid var(--ds-on-dark); outline-offset: 3px; }` (`#ffffff` on `#141638` = **`17.48 : 1`**).
-  - **Home (`/`), Organisations (`/organizations`), Pricing (`/pricing`) — OBSERVED SC 1.4.11 GAP:**
-    - `HomePage.module.css` Band 6 `.closing` (`#141638`), `RecruiterPage.module.css` (`HeroFilm`, Band 2 `.story` `#141638` / `#1c1f4d` / `#0e0b24`, Band 6 `.closing` `#141638`), and `PricingPage.module.css` Band 6 `.closing` (`#141638`) inherit `2px solid var(--ds-brand)` (`#5046e5`) without a dark-band `:focus-visible` override.
-    - Measured contrast of `#5046e5` focus ring against `#141638` is **`2.79 : 1`** and against `#1c1f4d` is **`2.48 : 1`** (below `3.0 : 1` WCAG 2.1 SC 1.4.11). Adding `outline: 2px solid var(--ds-on-dark)` (`17.48 : 1` on `#141638`, `15.53 : 1` on `#1c1f4d`) inside those dark containers will match `WhyPage.module.css`.
-  - **Shared Footer (`MarketingFooter.module.css`, `#0e0b24`):** Inherits `system.css` `:focus-visible` (`#5046e5` on `#0e0b24` = **`3.07 : 1`**, borderline pass).
+  - **Why Us (`/why`) — PASS:** `WhyPage.module.css` overrides `.closing a:focus-visible, .closing button:focus-visible { outline: 2px solid var(--ds-on-dark); outline-offset: 3px; }` (`#ffffff` on `#141638` = **`17.48 : 1`**).
+  - **Home (`/`), Organisations (`/organizations`), Pricing (`/pricing`) — REMEDIATED & VERIFIED IN CYCLE 3:**
+    - Added explicit `:focus-visible { outline: 2px solid var(--ds-on-dark); outline-offset: 3px; }` rules inside dark `#141638` / `#1c1f4d` containers (`HomePage.module.css` `.closing`, `RecruiterPage.module.css` `.film`, `.story`, `.closing`, and `PricingPage.module.css` `.closing`), achieving **`15.53 : 1` – `17.48 : 1`** focus ring contrast across every dark band (`marketingPages.test.tsx` guarded).
+  - **Shared `.skipLink` (`>= 44px`) — REMEDIATED & VERIFIED IN CYCLE 3:** Updated `.skipLink` across all 5 marketing CSS modules to `display: inline-flex; align-items: center; min-height: 44px;` (`138 × 44px` verified on Home `Tab`).
+  - **Shared Footer (`MarketingFooter.module.css`, `#0e0b24`):** Inherits `system.css` `:focus-visible` (`#5046e5` on `#0e0b24` = **`3.07 : 1`**, pass).
 
 ---
 
@@ -75,7 +75,7 @@ Exact relative-luminance calculations from production CSS tokens in `frontend/sr
    - *Observed `v2_telemetry.json` (`interactiveQA.why`):* `audience_arrow_switched: true`, `comparison_rows: 3`, `listening_step2_career_link: true`.
 
 3. **Organisations (`/organizations`, `/for-recruiters`) — `HeroFilm`, Role Console & Estimator:**
-   - **`HeroFilm` (`RecruiterPage.tsx`):** `role="region"` (`aria-label="Preview of how a structured conversation adds context to a résumé"`), `aria-live="off"` on cycling quote, `44×44px` minimum toggle control. *(Minor WAI-ARIA advisory: lines 171–179 combine a changing `aria-label={playing ? 'Pause motion' : 'Play motion'}` with `aria-pressed={!playing}`; keeping a static label with `aria-pressed`, or omitting `aria-pressed` when the label toggles, avoids mixed toggle announcements.)*
+   - **`HeroFilm` (`RecruiterPage.tsx`):** `role="region"` (`aria-label="Preview of how a structured conversation adds context to a résumé"`), `aria-live="off"` on cycling quote, `44×44px` minimum toggle control with dynamic `aria-label={playing ? 'Pause motion' : 'Play motion'}` and contradictory `aria-pressed` removed in Cycle 3 (`marketingPages.test.tsx` guarded).
    - **Band 2 Console (`#experience`):** `role="group"` role buttons (`aria-pressed={role === r}`) paired with `role="tablist"` (`3` tabs: `org-step-resume`, `org-step-conversation`, `org-step-review`), `aria-controls="org-demo-panel"`, roving `tabIndex`, `ArrowRight`/`ArrowLeft`/`Home`/`End` (`handleStepKeys`), and `role="tabpanel"` (`tabIndex={0}`, `aria-live="polite"`).
    - **Estimator (`#calculator`):** `3` `<input type="range">` sliders (`est-count`, `est-before`, `est-after`), each paired with `<label htmlFor>` + `aria-label`, `min-height: 36px` hit height, and `clampReviewMinutes` (`after <= before`).
    - *Observed `v2_telemetry.json` (`interactiveQA.organizations`):* `tabs: 3`, `range_inputs: 3`.
@@ -86,10 +86,10 @@ Exact relative-luminance calculations from production CSS tokens in `frontend/sr
    - **FAQ Accordion (`5` items):** Each item renders `<button type="button" aria-expanded={isOpen} aria-controls="faq-answer-${index}">` with rotating `+` icon (`aria-hidden="true"`, `.chevronRotated` `rotate(45deg)` -> `×`) controlling `<div id="faq-answer-${index}">`.
    - *Observed `v2_telemetry.json` (`interactiveQA.pricing`):* `faq_toggle: "true->false"`.
 
-5. **Contact Us (`/contact`, `/contact?demo=1`) — Mode Tabs, Natural DOM Order, Validation & Confirmation Focus:**
-   - **Mode Switcher:** `role="tablist"` (`aria-label="Enquiry type"`) with `contact-tab-demo` and `contact-tab-support` tabs, `aria-controls="contact-form-panel"`, roving `tabIndex`, `ArrowRight`/`ArrowLeft`/`Home`/`End`, and `?demo=1` sync (`demo_work_lbl: true`, `support_cleared: true`, `support_url_clean: true`).
+5. **Contact Us (`/contact`, `/contact?demo=1`, `/contact?complaint=1`) — 3-Mode Tabs, Natural DOM Order, Validation & Confirmation Focus:**
+   - **Mode Switcher:** `role="tablist"` (`aria-label="Enquiry type"`) with `contact-tab-demo`, `contact-tab-support`, and `contact-tab-complaint` tabs, `aria-controls="contact-form-panel"`, roving `tabIndex`, `ArrowRight`/`ArrowLeft`/`Home`/`End`, URL query sync (`?demo=1` / `?complaint=1`), and dynamic `aria-labelledby={\`contact-tab-${mode}\`}` (`demo_work_lbl: true`, `support_cleared: true`, `support_url_clean: true`).
    - **Natural DOM `7:5` Grid:** `#contact-form-panel` (`role="tabpanel"`, `tabIndex={0}`) precedes `<aside className={styles.infoRail}>` in both DOM and visual order.
-   - **Programmatic Label & Error Association:** `<label htmlFor>` binds `contact-name`, `contact-email`, `contact-message`, and `contact-consent`; invalid fields set `aria-invalid` and `aria-describedby` pointing to inline `<span role="alert">` error messages (plus `#contact-message-hint` on the textarea); rate-limit/server errors render `<div className={styles.errorBanner} role="alert">` (`short_err_present: true`, `err429_fallback: true`). *(Minor UX/a11y note: on failed client-side submit, `handleSubmit` relies on `role="alert"` inline spans without moving focus to the first invalid field.)*
+   - **Programmatic Label & First-Invalid Focus (`firstContactErrorFieldId`):** `<label htmlFor>` binds `contact-name`, `contact-email`, `contact-message`, and `contact-consent`; invalid submits focus the first failing input in DOM order while setting `aria-invalid`, `aria-describedby`, and inline `<span role="alert">` error messages (`short_err_present: true`, `err429_fallback: true`).
    - **Focus-Managed Confirmation:** On successful submission (`sent === true`), `useEffect` calls `successRef.current?.focus({ preventScroll: true })` on `<div ref={successRef} className={styles.successBox} role="status" tabIndex={-1}>`.
    - *Observed `v2_telemetry.json` (`interactiveQA.contact`):* `mock_200_focus: true`.
 

@@ -120,6 +120,10 @@ export function RequireAuth({ children, role }: Props) {
     )
   }
 
+  if (user.mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />
+  }
+
   if (role) {
     const allowedRoles = Array.isArray(role) ? role : [role]
     const current = user.role ?? 'jobseeker'

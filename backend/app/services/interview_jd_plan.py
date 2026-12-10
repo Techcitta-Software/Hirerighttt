@@ -194,6 +194,19 @@ def _slot_order(mix: dict[str, int]) -> list[str]:
     return [slot or SLOT_JD for slot in order]
 
 
+def _seeded_idx(seed: str, n: int, salt: str = "") -> int:
+    import hashlib
+
+    return int(hashlib.sha256(f"{seed}|{salt}".encode()).hexdigest(), 16) % max(1, n)
+
+
+def _rotate_list(items: list[Any], seed: str, salt: str) -> list[Any]:
+    if not seed or len(items) <= 1:
+        return list(items)
+    idx = _seeded_idx(seed, len(items), salt)
+    return list(items[idx:]) + list(items[:idx])
+
+
 def build_jd_first_plan(
     *,
     job_description: str,
@@ -203,12 +216,13 @@ def build_jd_first_plan(
     resume_jobs: list[str] | None = None,
     scored: int = JD_INTERVIEW_SCORED_QUESTIONS,
     question_model: str = "",
+    seed: str = "",
 ) -> list[dict[str, Any]]:
     """One entry per scored turn: {turnNumber, slot, target, purpose}. The closing turn is added by the caller."""
     mix = jd_question_mix(scored)
     order = _slot_order(mix)
-    skills = [str(s).strip() for s in (jd_skills or []) if str(s).strip()]
-    duties = extract_jd_responsibilities(job_description, limit=4)
+    skills = _rotate_list([str(s).strip() for s in (jd_skills or []) if str(s).strip()], seed, "jd-skills")
+    duties = _rotate_list(extract_jd_responsibilities(job_description, limit=4), seed, "jd-duties")
     # JD targets alternate skill / duty so the questions cover both what the job uses and what it asks you to do.
     jd_targets: list[dict[str, str]] = []
     si = di = 0
@@ -407,26 +421,43 @@ def stamp_nontech_jd_question(question: dict[str, Any], slot: dict[str, Any]) ->
     }
 
 
-def fallback_question_for_slot(slot: dict[str, Any], role: str = "", question_model: str = "") -> dict[str, Any]:
+def fallback_question_for_slot(
+    slot: dict[str, Any],
+    role: str = "",
+    question_model: str = "",
+    *,
+    seed: str = "",
+    prior: list[str] | None = None,
+) -> dict[str, Any]:
     """Deterministic, still job-specific question for a slot the model failed to fill (never a generic question)."""
     target = str(slot.get("target") or "this role's main requirements")
     kind = slot.get("slot")
+    turn_num = slot.get("turnNumber") or 0
+    prior_lower = {str(p or "").strip().lower() for p in (prior or []) if p}
+
+    def pick(options: list[str], salt: str) -> str:
+        rotated = _rotate_list(options, seed or role, f"{salt}-{turn_num}-{target}")
+        return next((o for o in rotated if o.strip().lower() not in prior_lower), rotated[0])
+
     if question_model == "non_technical":
         if kind == SLOT_BEHAVIOURAL:
-            text = (
-                f"Tell me about a time you had to make a decision about {target.rstrip('.')}. "
-                "Who was affected, what did you do, and what result did you watch?"
-            )
+            text = pick([
+                f"Tell me about a time you had to make a decision about {target.rstrip('.')}. Who was affected, what did you do, and what result did you watch?",
+                f"Describe a situation where you owned {target.rstrip('.')} under pressure. What trade-off did you make, who did it impact, and what happened?",
+                f"Share an example of when {target.rstrip('.')} didn't go as planned. How did you respond, and what was the measurable outcome?",
+            ], "nt-beh")
         elif kind == SLOT_ALIGNMENT:
-            text = (
-                f"This job needs {target}. Which past situation on your resume is closest, what did you decide, "
-                "who was affected, and what was the result?"
-            )
+            text = pick([
+                f"This job needs {target}. Which past situation on your resume is closest, what did you decide, who was affected, and what was the result?",
+                f"Looking at your background, where have you handled something similar to {target}? Walk me through your actions and the result.",
+                f"How does your experience on your resume prepare you for {target} in this role? Give one concrete example and its outcome.",
+            ], "nt-align")
         else:
-            text = (
-                f"This job involves {target}. What decision would you make, who would it affect, "
-                "what would you do, and what result would you watch?"
-            )
+            text = pick([
+                f"This job involves {target}. What decision would you make, who would it affect, what would you do, and what result would you watch?",
+                f"In your first month owning {target} here, how would you prioritize stakeholders, execute, and measure success?",
+                f"Suppose {target} hits a roadblock in this role. What steps would you take, who would you involve, and what metric would guide you?",
+            ], "nt-jd")
         q = {
             "text": text,
             "keywords": [target] if len(target) <= 40 else [],
@@ -436,24 +467,35 @@ def fallback_question_for_slot(slot: dict[str, Any], role: str = "", question_mo
         }
         return stamp_nontech_jd_question(annotate_slot_question(q, slot), slot)
     if kind == SLOT_BEHAVIOURAL:
-        text = (
-            f"Tell me about a time you were responsible for work like {target.rstrip('.')}, and something went wrong "
-            "or a deadline was at risk. What did you do, and what was the result?"
-        )
+        text = pick([
+            f"Tell me about a time you were responsible for work like {target.rstrip('.')}, and something went wrong or a deadline was at risk. What did you do, and what was the result?",
+            f"Tell me about a time you had to deliver {target.rstrip('.')} with incomplete requirements or tight constraints. How did you handle it, and what was the outcome?",
+            f"Tell me about a time you faced a tough technical disagreement or obstacle while working on {target.rstrip('.')}. What did you do and what shipped?",
+        ], "tech-beh")
     elif kind == SLOT_ALIGNMENT:
-        text = (
-            f"This job needs {target}. Which part of your past work on your resume is closest to that, what exactly "
-            "was your part in it, and what would be new for you here?"
-        )
+        text = pick([
+            f"This job needs {target}. Which part of your past work on your resume is closest to that, what exactly was your part in it, and what would be new for you here?",
+            f"Looking at your resume, which project or role best demonstrates your readiness for {target} here, and what did you own end-to-end?",
+            f"How have you applied something comparable to {target} in your previous work, and what gap or scale difference would you expect in this role?",
+        ], "tech-align")
     elif slot.get("targetKind") == "responsibility":
-        text = (
-            f'The job description says you would "{target.rstrip(".")}". How would you approach that in your first '
-            "weeks here — the steps, tools and checks you would use?"
-        )
+        text = pick([
+            f'The job description says you would "{target.rstrip(".")}". How would you approach that in your first weeks here — the steps, tools and checks you would use?',
+            f'For the responsibility "{target.rstrip(".")}", what architecture, workflow, or safeguards would you put in place to make it reliable?',
+            f'If you took over "{target.rstrip(".")}" tomorrow, what would you inspect first and what trade-offs would you watch?',
+        ], "tech-resp")
     elif slot.get("targetKind") == "skill-deeper":
-        text = f"Thinking about {target} in this job, what is a common failure or performance problem, and how would you diagnose and fix it?"
+        text = pick([
+            f"Thinking about {target} in this job, what is a common failure or performance problem, and how would you diagnose and fix it?",
+            f"When {target} has to scale or handle edge cases in production, what design choice matters most and what alternative would you avoid?",
+            f"What is a subtle bug or operational pitfall you have seen with {target}, and how would you prevent it in this role?",
+        ], "tech-deeper")
     else:
-        text = f"This job uses {target}. How would you use {target} for the work described here, and what pitfalls would you watch for?"
+        text = pick([
+            f"This job uses {target}. How would you use {target} for the work described here, and what pitfalls would you watch for?",
+            f"In the context of this role, what key design trade-off do you consider when building with {target}?",
+            f"How would you structure, test, and monitor a feature relying on {target} for this job?",
+        ], "tech-jd")
     q = {
         "text": text,
         "keywords": [target] if len(target) <= 40 else [],

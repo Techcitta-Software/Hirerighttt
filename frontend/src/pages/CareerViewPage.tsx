@@ -89,14 +89,14 @@ const TOPICS: Record<TopicKey, Topic> = {
 
 const KEYS = Object.keys(TOPICS) as TopicKey[]
 
-/** Orbit buttons: [desktop left, desktop top, mobile left, mobile top] in percent. */
+/** Orbit buttons: [desktop left, desktop top, mobile left, mobile top] in percent (padded safely inside the frame). */
 const ORBIT_POSITIONS: [number, number, number, number][] = [
-  [19, 19, 17, 17],
-  [71, 7, 72, 7],
-  [94, 37, 91, 38],
-  [81, 79, 78, 79],
-  [31, 92, 28, 89],
-  [5, 56, 8, 55],
+  [21, 21, 19, 19],
+  [69, 13, 70, 13],
+  [87, 40, 86, 40],
+  [77, 76, 76, 76],
+  [31, 84, 29, 83],
+  [12, 54, 13, 54],
 ]
 
 const ORBIT_LABELS: Record<TopicKey, { text: string; aria: string }> = {

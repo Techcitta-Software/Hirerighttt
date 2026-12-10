@@ -53,6 +53,7 @@ const recruiterCss = readFileSync(join(__dirname, 'RecruiterPage.module.css'), '
 const recruiterTsx = readFileSync(join(__dirname, 'RecruiterPage.tsx'), 'utf8')
 const pricingCss = readFileSync(join(__dirname, 'PricingPage.module.css'), 'utf8')
 const contactCss = readFileSync(join(__dirname, 'ContactPage.module.css'), 'utf8')
+const contactTsx = readFileSync(join(__dirname, 'ContactPage.tsx'), 'utf8')
 const revealSrc = readFileSync(join(__dirname, '../lib/useMarketingReveal.ts'), 'utf8')
 const systemCss = readFileSync(join(__dirname, '../styles/system.css'), 'utf8')
 
@@ -307,7 +308,7 @@ describe('WhyPage (/why)', () => {
     const out = html(createElement(WhyPage))
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
     const svg = main.match(/<svg[\s\S]*?<\/svg>/)?.[0] ?? ''
-    expect(svg).toContain('viewBox="0 0 520 490"')
+    expect(svg).toContain('viewBox="-16 -16 552 522"')
     expect(svg).toContain('role="img"')
     expect(svg).toContain('aria-hidden="true"')
     expect(svg).toContain('POSSIBILITY')
@@ -315,6 +316,8 @@ describe('WhyPage (/why)', () => {
     expect(svg).toContain('>?</text>')
     expect(svg.match(/pathTravel/g)?.length).toBeGreaterThanOrEqual(2)
     expect(svg.match(/pulse/g)?.length).toBe(4)
+    expect(whyCss).toMatch(/\.heroVisual\s*\{[\s\S]*?aspect-ratio:\s*552\s*\/\s*522/)
+    expect(whyCss).toMatch(/\.heroVisual svg\s*\{[^}]*width:\s*auto;[^}]*max-width:\s*100%;[^}]*height:\s*100%;[^}]*max-height:\s*100%/)
     expect(whyCss).toMatch(
       /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.page \*,[\s\S]*\.page \*::before,[\s\S]*\.page \*::after\s*\{[\s\S]*animation:\s*none !important;[\s\S]*transition:\s*none !important;/,
     )
@@ -499,6 +502,12 @@ describe('ContactPage (/contact)', () => {
     expect(main).toContain(DEMO_DEFAULT_MESSAGE)
     expect(main).toContain('What we cover in a walkthrough')
     expect(main).toContain('href="/organizations/signup"')
+
+    const complaintOut = html(createElement(ContactPage), ['/contact?complaint=1'])
+    const complaintMain = complaintOut.slice(complaintOut.indexOf('<main'), complaintOut.indexOf('</main>'))
+    expect(complaintMain).toMatch(/id="contact-tab-complaint"[^>]*aria-selected="true"/)
+    expect(complaintMain).toMatch(/id="contact-form-panel"[^>]*aria-labelledby="contact-tab-complaint"/)
+    expect(complaintMain).toContain('File a formal complaint')
   })
 
   it('clears untouched DEMO_PRESETS when toggling to support while preserving custom text and validating <5 chars', () => {
@@ -573,7 +582,7 @@ describe('Marketing QA responsive & reveal regressions', () => {
   it('hides WhyPage mobile table header with higher specificity, stacks HomePage bridges, and balances ContactPage mobile tabs', () => {
     expect(whyCss).toMatch(/\.compareRow\.tableHead\s*\{\s*display:\s*none;/)
     expect(homeCss).toMatch(/@media \(max-width:\s*560px\)[\s\S]*\.bridgeSep\s*\{\s*display:\s*none;/)
-    expect(contactCss).toMatch(/@media \(max-width:\s*639px\)[\s\S]*\.modeSwitcher[\s\S]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/)
+    expect(contactCss).toMatch(/@media \(max-width:\s*639px\)[\s\S]*\.modeSwitcher[\s\S]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)[\s\S]*\.modeBtn:last-child:nth-child\(odd\)[\s\S]*grid-column:\s*1 \/ -1;/)
   })
 
   it('uses plus/45deg toggle affordance in PricingPage FAQ and >=36px range hit targets on RecruiterPage', () => {
@@ -582,5 +591,50 @@ describe('Marketing QA responsive & reveal regressions', () => {
     expect(faq).toContain('M12 5v14M5 12h14')
     expect(pricingCss).toMatch(/\.chevronRotated\s*\{[^}]*transform:\s*rotate\(45deg\)/)
     expect(recruiterCss).toMatch(/\.calcs input\[type='range'\]\s*\{[^}]*min-height:\s*36px;/)
+  })
+
+  it('stacks PricingPage comparison matrix into data-tier cards on <=680px while preserving semantic table tags', () => {
+    const out = html(createElement(PricingPage))
+    const table = out.slice(out.indexOf('<table'), out.indexOf('</table>') + 8)
+    expect(table).toContain('<thead>')
+    expect(table).toContain('<tbody>')
+    expect(table).toContain('<th scope="col"')
+    expect(table).toContain('<th scope="row"')
+    expect(table.match(/data-tier="Candidate Free \(₹0\)"/g)).toHaveLength(8)
+    expect(table.match(/data-tier="Career Retake \(₹89\)"/g)).toHaveLength(8)
+    expect(table.match(/data-tier="Organisation Workspace"/g)).toHaveLength(8)
+    expect(pricingCss).toMatch(
+      /@media \(max-width:\s*680px\)[\s\S]*\.scrollCue\s*\{\s*display:\s*none;[\s\S]*\.matrixTable\s*\{[\s\S]*min-width:\s*0;[\s\S]*\.matrixTable thead\s*\{\s*display:\s*none;[\s\S]*\.matrixTable tbody td::before\s*\{[\s\S]*content:\s*attr\(data-tier\)/,
+    )
+  })
+
+  it('enforces >=44px skip links across all 5 marketing pages and high-contrast light focus rings on dark bands', () => {
+    for (const css of [homeCss, whyCss, recruiterCss, pricingCss, contactCss]) {
+      expect(css).toMatch(/\.skipLink\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*min-height:\s*44px;/)
+    }
+    expect(homeCss).toMatch(/\.closing[\s\S]*outline:\s*2px solid var\(--ds-on-dark\);/)
+    expect(whyCss).toMatch(/\.closing[\s\S]*outline:\s*2px solid var\(--ds-on-dark\);/)
+    expect(pricingCss).toMatch(/\.closing[\s\S]*outline:\s*2px solid var\(--ds-on-dark\);/)
+    expect(recruiterCss).toMatch(/\.film[\s\S]*\.story[\s\S]*\.closing[\s\S]*outline:\s*2px solid var\(--ds-on-dark\);/)
+  })
+
+  it('keeps RecruiterPage HeroFilm ARIA clean without contradictory aria-pressed and stabilizes mobile quote height', () => {
+    const out = html(createElement(RecruiterPage))
+    const filmMatch = out.match(/<button[^>]*Pause motion[\s\S]*?<\/button>/)?.[0] ?? ''
+    expect(filmMatch).toContain('aria-label="Pause motion"')
+    expect(filmMatch).not.toContain('aria-pressed')
+    expect(recruiterCss).toMatch(/@media \(max-width:\s*639px\)[\s\S]*\.filmQuote\s*\{\s*min-height:\s*3\.9em;\s*\}/)
+  })
+
+  it('focuses the first invalid ContactPage field in DOM order on invalid submit', () => {
+    const out = html(createElement(ContactPage))
+    for (const id of ['contact-name', 'contact-email', 'contact-message', 'contact-consent']) {
+      expect(out).toContain(`id="${id}"`)
+    }
+    expect(contactTsx).toMatch(
+      /function firstContactErrorFieldId[\s\S]*if \(errors\.name\) return 'contact-name'[\s\S]*if \(errors\.email\) return 'contact-email'[\s\S]*if \(errors\.message\) return 'contact-message'[\s\S]*if \(errors\.consent\) return 'contact-consent'/,
+    )
+    expect(contactTsx).toContain('const firstInvalidId = firstContactErrorFieldId(errors)')
+    expect(contactTsx).toContain('document.getElementById(firstInvalidId)?.focus()')
   })
 })

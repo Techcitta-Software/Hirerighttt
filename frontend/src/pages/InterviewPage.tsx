@@ -155,6 +155,9 @@ import { startInterviewFinishJob } from '../lib/interviewFinishJob'
 import { clearPendingJob, resolveInterviewJobContext } from '../lib/pendingJobApply'
 import { interviewDurationMinutes, isInterviewOverBudget } from '../lib/interviewDuration'
 import { HrIcon } from '../components/HrIcon'
+import { measureRoomNoiseFloor } from '../lib/micCalibration'
+import { clearAnswerDraft, loadAnswerDraft, saveAnswerDraft } from '../lib/answerDraftStore'
+import { enqueuePendingRecording } from '../lib/recordingUploadQueue'
 import { InterviewerAvatar } from '../components/interview/InterviewerAvatar'
 import { MicLevelMeter } from '../components/interview/MicLevelMeter'
 import { avatarStateFromRoom } from '../components/interview/interviewerAvatarState'
@@ -393,6 +396,8 @@ export function InterviewPage() {
   const [startRetryable, setStartRetryable] = useState(false)
   /** Offline / reconnected notice inside the interview room. */
   const [connectionNotice, setConnectionNotice] = useState('')
+  const calibratedFloorRef = useRef(0)
+  const [roomNoiseNotice, setRoomNoiseNotice] = useState('')
   const [jobDetailsOpen, setJobDetailsOpen] = useState(false)
   const lobbyVoicePrepRef = useRef(false)
   const [sttPhase, setSttPhase] = useState<'idle' | 'capturing' | 'transcribing'>('idle')
@@ -600,6 +605,17 @@ export function InterviewPage() {
   )
 
   const sessionIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const sid = sessionIdRef.current
+    if (!sid || stage !== 'interview') return
+    if (draft.trim()) {
+      saveAnswerDraft(sid, current, draft)
+      return
+    }
+    const restored = loadAnswerDraft(sid, current)
+    if (restored.trim()) setDraft(restored)
+  }, [draft, current, stage])
   const varietySeedRef = useRef<string>('')
   const totalTurnsRef = useRef(MAX_ADAPTIVE_QUESTIONS)
   const integrityRef = useRef<IntegritySnapshot>({
@@ -1159,6 +1175,7 @@ export function InterviewPage() {
       if (isGeminiSttEnabled()) {
         const streamCtrl = await createAudioStreamSttController({
           ...baseHandlers,
+          getCalibratedNoiseFloor: () => calibratedFloorRef.current,
           onInterimText: (text) => {
             const cleaned = stripEchoOfQuestion(text.trim(), spokenLineRef.current)
             if (!cleaned) return
@@ -1446,6 +1463,10 @@ export function InterviewPage() {
       setCamOn(true)
       setMicOn(true)
       attachStream(lobbyVideoRef.current)
+      void measureRoomNoiseFloor(stream, 1200).then((res) => {
+        calibratedFloorRef.current = res.noiseFloor
+        setRoomNoiseNotice(res.label)
+      })
     } catch {
       setDeviceError(
         'Camera or microphone blocked. Allow access in your browser, or continue without camera.',
@@ -2819,6 +2840,7 @@ export function InterviewPage() {
         if (merged.trim()) savedAnswersRef.current.set(index, merged)
         lateWordsRef.current = ''
         if (serverSession && sessionIdRef.current) {
+          clearAnswerDraft(sessionIdRef.current, index)
           enqueueInterviewAnswer({
             sessionId: sessionIdRef.current,
             questionIndex: index,
@@ -3034,9 +3056,23 @@ export function InterviewPage() {
         })
         if (!cloud.ok && !cloud.skipped) {
           console.warn('[InterviewPage] recording upload failed:', cloud.error)
+          await enqueuePendingRecording({
+            sessionId: serverSessionId,
+            blob: clip.blob,
+            mimeType: clip.blob.type || 'video/webm',
+            createdAt: new Date().toISOString(),
+          })
         }
       } catch (error) {
         console.warn('[InterviewPage] recording upload error', error)
+        if (pendingClipRef.current && serverSessionId) {
+          await enqueuePendingRecording({
+            sessionId: serverSessionId,
+            blob: pendingClipRef.current.blob,
+            mimeType: pendingClipRef.current.blob.type || 'video/webm',
+            createdAt: new Date().toISOString(),
+          })
+        }
       }
     })()
 
@@ -3356,6 +3392,7 @@ export function InterviewPage() {
                     {speechSupported || moonshineSttLoading ? 'Voice answers' : 'Typed answers'}
                   </span>
                   <span className={ttsSupported ? styles.ok : styles.warn}>Interviewer&apos;s voice</span>
+                  {roomNoiseNotice ? <span className={styles.ok}>{roomNoiseNotice}</span> : null}
                 </div>
 
                 <div className={styles.lobbyActions}>

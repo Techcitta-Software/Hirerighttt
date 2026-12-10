@@ -26,4 +26,6 @@
 | `T-15` | 5 | 8-viewport responsive & accessibility audits | Agent 12, 13 | **COMPLETED** | `64/64` pass; `0` overflow; contrast & ARIA verified |
 | `T-16` | 5 | Playwright screenshots, visual comparison & E2E QA | Agent 16, 17 | **COMPLETED** | `24` screenshots audited; all interactive E2E pass |
 | `T-17` | 6 | Independent Critique & 100-pt Scoring Cycles 1–2 | Agent 14, 15, 10 | **COMPLETED** | Fixed 5 defects; Cycle 2 scores `96–98/100` all pages |
-| `T-18` | 7 | Final QA sign-off, unit tests, build & summary | Agent 01, 17 | **COMPLETED** | `final-summary.md` signed off; pushing both repos |
+| `T-18` | 7 | Initial Revision v1 QA sign-off & repository sync | Agent 01, 17 | **COMPLETED** | Baseline release pushed cleanly |
+| `T-19` | 6–7 | Revision v2 + Cycle 3 redesign polish (old Why Us SVG restored, Pricing/Contact copy & mobile tables/tabs, dark focus rings, `44px` skip links) | Agent 10, 12, 13, 14, 15, 16, 17 | **COMPLETED** | `64/64` Chromium checks (`0` overflow, `0` clip), `>= 92/100` all pages |
+| `T-20` | 7 | Post-final-edit verification gate (`oxlint`, `tsc -b`, `vite build`, full Vitest, Pytest, `/contact?complaint=1` check, `_qa` cleanup) | Agent 01, 17 | **COMPLETED** | `116/116` active Vitest (`1,164` tests), `821` Pytest passed (`129` DB skipped), `0` build/lint errors |

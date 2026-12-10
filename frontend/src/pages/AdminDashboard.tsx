@@ -1,79 +1,164 @@
-import { useCallback, useMemo, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import {
-  ADMIN_JOBS,
-  MONTHLY_TRENDS,
-  PIPELINE_STAGES,
-  SKILL_DEMAND,
-  SOURCE_MIX,
-  adminKpis,
-  funnelFromCandidates,
-  loadAdminCandidates,
-  saveAdminCandidates,
-  type AdminCandidate,
-  type PipelineStage,
-} from '../lib/adminAts'
-import { useDialog } from '../components/useDialog'
+  apiAdminOverview,
+  apiAdminProvisionOrganization,
+  apiAdminRejectOrganization,
+  apiAdminUpdateContactStatus,
+  type AdminContactRecord,
+  type AdminOverviewResponse,
+  type OrganizationRequestRecord,
+} from '../lib/api'
 import shell from './EmployerDashboard.module.css'
 import styles from './AdminDashboard.module.css'
 
-type Tab = 'overview' | 'candidates' | 'jobs' | 'pipeline' | 'matching' | 'analytics'
+type Tab = 'orgs' | 'contacts' | 'overview'
 
 const TABS: { id: Tab; label: string; title: string }[] = [
-  { id: 'overview', label: 'Dashboard', title: 'Admin dashboard' },
-  { id: 'candidates', label: 'Candidates', title: 'Candidate directory' },
-  { id: 'jobs', label: 'Jobs', title: 'Jobs management' },
-  { id: 'pipeline', label: 'Pipeline', title: 'Kanban pipeline' },
-  { id: 'matching', label: 'AI Matcher', title: 'AI candidate matcher' },
-  { id: 'analytics', label: 'Analytics', title: 'Recruiter analytics' },
+  { id: 'orgs', label: 'Organisation Requests', title: 'Organisation access & credentials' },
+  { id: 'contacts', label: 'Contact & Complaints', title: 'Contact us, demos & complaints' },
+  { id: 'overview', label: 'Overview', title: 'Platform admin overview' },
 ]
 
+function formatWhen(iso?: string): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
 /**
- * Recruiter admin workspace. Lives inside the app shell (one nav, one brand); the sections are an
- * in-page tab bar and switch instantly.
+ * Single-Admin platform console:
+ *  - Review organisation access requests & email temporary login credentials
+ *  - Track all Contact Us messages, demo enquiries, and user complaints
  */
 export function AdminDashboard() {
-  const [tab, setTab] = useState<Tab>('overview')
-  const [candidates, setCandidates] = useState<AdminCandidate[]>(() => loadAdminCandidates())
-  const [query, setQuery] = useState('')
-  const [stageFilter, setStageFilter] = useState<PipelineStage | 'All'>('All')
-  const [matchJobId, setMatchJobId] = useState(ADMIN_JOBS[0].id)
-  const [selected, setSelected] = useState<AdminCandidate | null>(null)
-  const closeDrawer = useCallback(() => setSelected(null), [])
-  const drawer = useDialog<HTMLElement>(Boolean(selected), closeDrawer)
+  const [tab, setTab] = useState<Tab>('orgs')
+  const [data, setData] = useState<AdminOverviewResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState('')
+  const [orgFilter, setOrgFilter] = useState<'all' | 'pending' | 'provisioned' | 'rejected'>('all')
+  const [orgSearch, setOrgSearch] = useState('')
+  const [contactFilter, setContactFilter] = useState<'all' | 'complaint' | 'support' | 'demo'>('all')
+  const [contactSearch, setContactSearch] = useState('')
+  const [copiedCreds, setCopiedCreds] = useState(false)
+  const [provisionBanner, setProvisionBanner] = useState<{
+    email: string
+    companyName: string
+    tempPassword: string
+    emailSent: boolean
+  } | null>(null)
 
-  const kpis = useMemo(() => adminKpis(candidates, ADMIN_JOBS), [candidates])
-  const funnel = useMemo(() => funnelFromCandidates(candidates), [candidates])
+  // Manual quick-provision form
+  const [manualName, setManualName] = useState('')
+  const [manualCompany, setManualCompany] = useState('')
+  const [manualEmail, setManualEmail] = useState('')
+  const [manualPhone, setManualPhone] = useState('')
+  const [manualBusy, setManualBusy] = useState(false)
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return candidates.filter((c) => {
-      const hit =
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
-        c.skills?.some((s) => s.toLowerCase().includes(q)) ||
-        c.currentTitle.toLowerCase().includes(q)
-      const stageOk = stageFilter === 'All' || c.stage === stageFilter
-      return hit && stageOk
-    })
-  }, [candidates, query, stageFilter])
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const res = await apiAdminOverview()
+      setData(res)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load admin dashboard.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
-  const matchRows = useMemo(() => {
-    return [...candidates]
-      .filter((c) => !c.appliedJobId || c.appliedJobId === matchJobId)
-      .sort((a, b) => b.overallMatchScore - a.overallMatchScore)
-  }, [candidates, matchJobId])
+  useEffect(() => {
+    void load()
+  }, [load])
 
-  function updateStage(id: string, stage: PipelineStage) {
-    setCandidates((prev) => {
-      const next = prev.map((c) => (c.id === id ? { ...c, stage } : c))
-      saveAdminCandidates(next)
-      return next
-    })
-    setSelected((prev) => (prev?.id === id ? { ...prev, stage } : prev))
+  async function handleProvision(req: OrganizationRequestRecord) {
+    setBusyId(req.id)
+    setError('')
+    setCopiedCreds(false)
+    try {
+      const res = await apiAdminProvisionOrganization({ requestId: req.id })
+      setProvisionBanner({
+        email: res.email,
+        companyName: res.companyName,
+        tempPassword: res.tempPassword,
+        emailSent: res.emailSent,
+      })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not provision organisation.')
+    } finally {
+      setBusyId('')
+    }
   }
 
-  // Arrow keys move between tabs (WAI-ARIA tabs pattern).
+  async function handleManualProvision(e: FormEvent) {
+    e.preventDefault()
+    if (!manualCompany.trim() || !manualEmail.trim()) {
+      setError('Organisation name and work email are required.')
+      return
+    }
+    setManualBusy(true)
+    setError('')
+    setCopiedCreds(false)
+    try {
+      const res = await apiAdminProvisionOrganization({
+        name: manualName.trim() || manualCompany.trim(),
+        companyName: manualCompany.trim(),
+        email: manualEmail.trim().toLowerCase(),
+        phone: manualPhone.trim(),
+      })
+      setProvisionBanner({
+        email: res.email,
+        companyName: res.companyName,
+        tempPassword: res.tempPassword,
+        emailSent: res.emailSent,
+      })
+      setManualName('')
+      setManualCompany('')
+      setManualEmail('')
+      setManualPhone('')
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not provision organisation.')
+    } finally {
+      setManualBusy(false)
+    }
+  }
+
+  async function handleReject(reqId: string) {
+    setBusyId(reqId)
+    setError('')
+    try {
+      await apiAdminRejectOrganization(reqId)
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reject request.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function handleContactStatus(item: AdminContactRecord, status: 'new' | 'in_review' | 'resolved') {
+    setBusyId(item.id)
+    setError('')
+    try {
+      await apiAdminUpdateContactStatus(item.id, status)
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update status.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  function handleCopyCredentials() {
+    if (!provisionBanner) return
+    const text = `Organisation: ${provisionBanner.companyName}\nEmail: ${provisionBanner.email}\nTemporary Password: ${provisionBanner.tempPassword}`
+    void navigator.clipboard?.writeText(text).then(() => setCopiedCreds(true)).catch(() => undefined)
+  }
+
   function onTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
     const idx = TABS.findIndex((t) => t.id === tab)
@@ -82,8 +167,34 @@ export function AdminDashboard() {
     e.currentTarget.querySelector<HTMLButtonElement>(`#admin-tab-${next.id}`)?.focus()
   }
 
-  const maxMonthly = Math.max(...MONTHLY_TRENDS.map((m) => m.applications))
-  const maxHired = Math.max(1, ...MONTHLY_TRENDS.map((m) => m.hired))
+  const orgRequests = useMemo(() => data?.organizationRequests ?? [], [data?.organizationRequests])
+  const filteredOrgRequests = useMemo(() => {
+    const q = orgSearch.trim().toLowerCase()
+    return orgRequests.filter((r) => {
+      if (orgFilter !== 'all' && r.status !== orgFilter) return false
+      if (!q) return true
+      return (
+        r.companyName.toLowerCase().includes(q) ||
+        r.name.toLowerCase().includes(q) ||
+        r.email.toLowerCase().includes(q)
+      )
+    })
+  }, [orgRequests, orgFilter, orgSearch])
+
+  const contactRequests = useMemo(() => data?.contactRequests ?? [], [data?.contactRequests])
+  const filteredContacts = useMemo(() => {
+    const q = contactSearch.trim().toLowerCase()
+    return contactRequests.filter((c) => {
+      if (contactFilter !== 'all' && c.type !== contactFilter) return false
+      if (!q) return true
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.message.toLowerCase().includes(q)
+      )
+    })
+  }, [contactRequests, contactFilter, contactSearch])
+
   const current = TABS.find((t) => t.id === tab)!
 
   return (
@@ -94,500 +205,336 @@ export function AdminDashboard() {
             <div>
               <h1 className={shell.pageTitle}>{current.title}</h1>
               <p className={shell.pageSub}>
-                Applications, AI match scores, interview scores and pipeline progress in one place.
+                Single-admin console for approving organisations, emailing temporary credentials, and resolving contact
+                &amp; complaint submissions.
               </p>
-              {/* The admin workspace runs on sample data kept in this browser (lib/adminAts), not the organisation's
-                  real applicants: say so instead of presenting fictional people as real ones (vendor QA). */}
-              <p className="ds-alert ds-alert--info" role="note" data-testid="admin-sample-data">
-                Sample data: this workspace is a preview and is not connected to your organisation’s jobs or applicants.
-                Use Jobs and Applicants for real hiring.
-              </p>
+            </div>
+            <div className={styles.headerActions}>
+              <button type="button" className="ds-btn ds-btn--secondary ds-btn--sm" onClick={() => void load()}>
+                Refresh
+              </button>
             </div>
           </header>
 
-          <div className={styles.tabs} role="tablist" aria-label="Admin sections" onKeyDown={onTabKeyDown}>
-            {TABS.map((item) => (
-              <button
-                key={item.id}
-                id={`admin-tab-${item.id}`}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.id}
-                aria-controls="admin-panel"
-                tabIndex={tab === item.id ? 0 : -1}
-                className={`${styles.tab} ${tab === item.id ? styles.tabActive : ''}`}
-                onClick={() => setTab(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div
+            className={styles.tabs}
+            role="tablist"
+            aria-label="Admin sections"
+            onKeyDown={onTabKeyDown}
+          >
+            {TABS.map((t) => {
+              const active = t.id === tab
+              const badge =
+                t.id === 'orgs'
+                  ? data?.pendingRequestsCount ?? 0
+                  : t.id === 'contacts'
+                    ? data?.openContactsCount ?? 0
+                    : 0
+              return (
+                <button
+                  key={t.id}
+                  id={`admin-tab-${t.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  tabIndex={active ? 0 : -1}
+                  className={`${styles.tab} ${active ? styles.tabActive : ''}`}
+                  onClick={() => setTab(t.id)}
+                >
+                  {t.label}
+                  {badge > 0 ? <span className={styles.tabBadge}>{badge}</span> : null}
+                </button>
+              )
+            })}
           </div>
 
-          <div id="admin-panel" role="tabpanel" aria-labelledby={`admin-tab-${tab}`} className={styles.content}>
-            {tab === 'overview' && (
-              <>
-                <div className={styles.kpiGrid}>
-                  {[
-                    ['Talent pool', String(kpis.totalTalent), 'Candidates on file'],
-                    ['Active job roles', String(kpis.activeJobs), 'Open across departments'],
-                    ['Top AI matches (90%+)', String(kpis.topMatches), 'Ready to fast-track'],
-                    ['In interview stages', String(kpis.interviewsScheduled), 'Technical, HR or offer'],
-                  ].map(([label, value, note]) => (
-                    <article key={label} className={styles.kpiCard}>
-                      <span className={styles.kpiLabel}>{label}</span>
-                      <strong className={styles.kpiValue}>{value}</strong>
-                      <small className={styles.kpiNote}>{note}</small>
-                    </article>
-                  ))}
-                </div>
+          {error ? (
+            <p className="ds-alert ds-alert--error" role="alert" style={{ marginBottom: 16 }}>
+              {error}
+            </p>
+          ) : null}
 
-                <section className={shell.panel} aria-labelledby="admin-top-candidates">
-                  <div className={shell.panelHeader}>
-                    <div>
-                      <h2 id="admin-top-candidates" className={shell.panelTitle}>
-                        Candidates and AI ranking
-                      </h2>
-                      <p className={shell.panelSub}>The latest six. Change a stage right in the table.</p>
+          {provisionBanner ? (
+            <div className={styles.credentialBanner} role="status">
+              <div>
+                <strong>
+                  Credentials issued for {provisionBanner.companyName} ({provisionBanner.email})
+                </strong>{' '}
+                —{' '}
+                {provisionBanner.emailSent
+                  ? 'emailed to the organisation automatically.'
+                  : 'SMTP mail is not configured locally; copy & share these temporary credentials:'}
+                <div className={styles.credentialCodeRow}>
+                  <span>
+                    Email: <code>{provisionBanner.email}</code>
+                  </span>
+                  <span>
+                    Temporary Password: <code>{provisionBanner.tempPassword}</code>
+                  </span>
+                  <span>(forced change on first sign-in)</span>
+                </div>
+              </div>
+              <button type="button" className="ds-btn ds-btn--secondary ds-btn--sm" onClick={handleCopyCredentials}>
+                {copiedCreds ? 'Copied!' : 'Copy Credentials'}
+              </button>
+            </div>
+          ) : null}
+
+          {loading ? (
+            <div className={styles.adminPanel}>
+              <p className={styles.emptyState}>Loading admin records…</p>
+            </div>
+          ) : null}
+
+          {!loading && tab === 'overview' && (
+            <section className={styles.kpiGrid} aria-label="Platform summary">
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Pending Org Requests</span>
+                <strong className={styles.kpiValue}>{data?.pendingRequestsCount ?? 0}</strong>
+                <span className={styles.kpiNote}>Awaiting credential approval</span>
+              </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Open Contact / Complaints</span>
+                <strong className={styles.kpiValue}>{data?.openContactsCount ?? 0}</strong>
+                <span className={styles.kpiNote}>New or in review</span>
+              </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Total Org Requests</span>
+                <strong className={styles.kpiValue}>{orgRequests.length}</strong>
+                <span className={styles.kpiNote}>All-time submitted forms</span>
+              </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Active Organisations</span>
+                <strong className={styles.kpiValue}>{data?.organizationsCount ?? 0}</strong>
+                <span className={styles.kpiNote}>Provisioned employer workspaces</span>
+              </div>
+            </section>
+          )}
+
+          {!loading && tab === 'orgs' && (
+            <div className={styles.adminStack}>
+              <section className={styles.adminPanel} aria-label="Organisation access requests">
+                <div className={styles.panelHeader}>
+                  <h2 className={styles.panelTitle}>Organisation Access Requests ({filteredOrgRequests.length})</h2>
+                  <div className={styles.toolbarRow}>
+                    <input
+                      type="search"
+                      className={styles.searchBox}
+                      placeholder="Search organisation, name, or email…"
+                      value={orgSearch}
+                      onChange={(e) => setOrgSearch(e.target.value)}
+                    />
+                    <div className={styles.filterPills}>
+                      {(['all', 'pending', 'provisioned', 'rejected'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          className={
+                            orgFilter === st ? 'ds-btn ds-btn--primary ds-btn--sm' : 'ds-btn ds-btn--secondary ds-btn--sm'
+                          }
+                          onClick={() => setOrgFilter(st)}
+                        >
+                          {st.charAt(0).toUpperCase() + st.slice(1)}
+                        </button>
+                      ))}
                     </div>
-                    <button
-                      type="button"
-                      className={`${shell.btnSecondary} ${shell.btnSm}`}
-                      onClick={() => setTab('candidates')}
-                    >
-                      Open full directory
-                    </button>
                   </div>
-                  <CandidateTable rows={filtered.slice(0, 6)} onSelect={setSelected} onStage={updateStage} />
-                </section>
-
-                <section className={styles.twoCol}>
-                  <article className={shell.panel}>
-                    <div className={shell.panelHeader}>
-                      <h2 className={shell.panelTitle}>Application velocity</h2>
-                    </div>
-                    <div className={shell.panelBody}>
-                      <div className={styles.barChart}>
-                        {MONTHLY_TRENDS.map((m) => (
-                          <div key={m.month} className={styles.barCol}>
-                            <div className={styles.barTrack}>
-                              <div
-                                className={styles.barFill}
-                                style={{ height: `${(m.applications / maxMonthly) * 100}%` }}
-                              />
-                            </div>
-                            <span>{m.month}</span>
-                            <small>{m.applications}</small>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </article>
-                  <article className={shell.panel}>
-                    <div className={shell.panelHeader}>
-                      <h2 className={shell.panelTitle}>Hiring funnel</h2>
-                    </div>
-                    <div className={`${shell.panelBody} ${styles.meterList}`}>
-                      {funnel
-                        .filter((f) => f.stage !== 'Rejected')
-                        .map((f) => (
-                          <div key={f.stage} className={styles.meterRow}>
-                            <span>{f.stage}</span>
-                            <div className={styles.meterTrack}>
-                              <div
-                                className={styles.meterFill}
-                                style={{
-                                  width: `${Math.max(8, (f.count / Math.max(1, candidates.length)) * 100)}%`,
-                                }}
-                              />
-                            </div>
-                            <b>{f.count}</b>
-                          </div>
-                        ))}
-                    </div>
-                  </article>
-                </section>
-              </>
-            )}
-
-            {tab === 'candidates' && (
-              <section className={shell.panel} aria-label="Candidate directory">
-                <div className={styles.toolbar}>
-                  <input
-                    className={styles.search}
-                    type="search"
-                    aria-label="Search candidates"
-                    placeholder="Search name, skill, title…"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                  <select
-                    className={styles.select}
-                    aria-label="Filter by stage"
-                    value={stageFilter}
-                    onChange={(e) => setStageFilter(e.target.value as PipelineStage | 'All')}
-                  >
-                    <option value="All">All stages</option>
-                    {PIPELINE_STAGES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
                 </div>
-                <CandidateTable rows={filtered} onSelect={setSelected} onStage={updateStage} />
-              </section>
-            )}
 
-            {tab === 'jobs' && (
-              <div className={styles.jobGrid}>
-                {ADMIN_JOBS.map((job) => (
-                  <article key={job.id} className={styles.jobCard}>
-                    <div className={styles.jobTop}>
-                      <h2>{job.title}</h2>
-                      <span className={`${shell.pill} ${job.status === 'Active' ? shell.pillSuccess : ''}`}>
-                        {job.status}
-                      </span>
-                    </div>
-                    <p>
-                      {job.department} · {job.location} · {job.employmentType}
-                    </p>
-                    <p className={styles.salary}>{job.salaryRange}</p>
-                    <div className={styles.skillWrap}>
-                      {job.requiredSkills.map((s) => (
-                        <span key={s}>{s}</span>
-                      ))}
-                    </div>
-                    <footer>
-                      <b>{job.applicantsCount} applicants</b>
-                      <button
-                        type="button"
-                        className={`${shell.btnSecondary} ${shell.btnSm}`}
-                        onClick={() => {
-                          setMatchJobId(job.id)
-                          setTab('matching')
-                        }}
-                      >
-                        Match candidates
-                      </button>
-                    </footer>
-                  </article>
-                ))}
-              </div>
-            )}
-
-            {tab === 'pipeline' && (
-              <div className={styles.kanban}>
-                {PIPELINE_STAGES.filter((s) => s !== 'Rejected').map((stage) => {
-                  const cards = candidates.filter((c) => c.stage === stage)
-                  return (
-                    <div key={stage} className={styles.kanbanCol}>
-                      <header>
-                        <h2>{stage}</h2>
-                        <span>{cards.length}</span>
-                      </header>
-                      <div className={styles.kanbanCards}>
-                        {cards.map((c) => (
-                          <div key={c.id} className={styles.kanbanCard}>
-                            <button type="button" className={styles.nameBtn} onClick={() => setSelected(c)}>
-                              {c.name}
-                            </button>
-                            <span>{c.currentTitle}</span>
-                            <em>{c.overallMatchScore}% match</em>
-                            <select
-                              aria-label={`Stage for ${c.name}`}
-                              value={c.stage}
-                              onChange={(e) => updateStage(c.id, e.target.value as PipelineStage)}
+                {filteredOrgRequests.length === 0 ? (
+                  <p className={styles.emptyState}>
+                    No organisation requests match this filter. Teams submitting the Organisation Request form appear
+                    here.
+                  </p>
+                ) : (
+                  <div className={styles.requestList}>
+                    {filteredOrgRequests.map((req) => {
+                      const badgeCls =
+                        req.status === 'provisioned'
+                          ? styles.badgeProvisioned
+                          : req.status === 'rejected'
+                            ? styles.badgeRejected
+                            : styles.badgePending
+                      return (
+                        <div key={req.id} className={styles.requestCard}>
+                          <div className={styles.requestMeta}>
+                            <div className={styles.requestHead}>
+                              <strong className={styles.requestCompany}>{req.companyName}</strong>
+                              <span className={`${styles.statusBadge} ${badgeCls}`}>{req.status}</span>
+                            </div>
+                            <div className={styles.requestSub}>
+                              {req.name} · <strong>{req.email}</strong>
+                              {req.phone ? ` · ${req.phone}` : ''}
+                              {req.teamSize ? ` · Team: ${req.teamSize}` : ''}
+                            </div>
+                            {req.notes ? <p className={styles.requestNotes}>{req.notes}</p> : null}
+                            <div className={styles.requestTime}>Submitted: {formatWhen(req.createdAt)}</div>
+                          </div>
+                          <div className={styles.requestActions}>
+                            <button
+                              type="button"
+                              className="ds-btn ds-btn--primary ds-btn--sm"
+                              disabled={busyId === req.id}
+                              onClick={() => void handleProvision(req)}
                             >
-                              {PIPELINE_STAGES.map((s) => (
-                                <option key={s} value={s}>
-                                  {s}
-                                </option>
-                              ))}
-                            </select>
+                              {busyId === req.id
+                                ? 'Sending…'
+                                : req.status === 'provisioned'
+                                  ? 'Re-issue & Email Credentials'
+                                  : 'Approve & Send Credentials'}
+                            </button>
+                            {req.status === 'pending' && (
+                              <button
+                                type="button"
+                                className="ds-btn ds-btn--secondary ds-btn--sm"
+                                disabled={busyId === req.id}
+                                onClick={() => void handleReject(req.id)}
+                              >
+                                Reject
+                              </button>
+                            )}
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
 
-            {tab === 'matching' && (
-              <section className={shell.panel} aria-label="AI candidate matcher">
-                <div className={styles.toolbar}>
-                  <label className={styles.fieldLabel}>
-                    Target role
-                    <select className={styles.select} value={matchJobId} onChange={(e) => setMatchJobId(e.target.value)}>
-                      {ADMIN_JOBS.map((j) => (
-                        <option key={j.id} value={j.id}>
-                          {j.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className={styles.hint}>Scores combine resume skill match and the AI interview score.</p>
+              <section className={styles.adminPanel} aria-label="Provision organisation manually">
+                <div className={styles.panelHeader}>
+                  <h2 className={styles.panelTitle}>Direct Provision &amp; Email Credentials</h2>
                 </div>
-                <div className={styles.matchList}>
-                  {matchRows.map((c, i) => {
-                    const job = ADMIN_JOBS.find((j) => j.id === matchJobId)
-                    const missing =
-                      job?.requiredSkills.filter(
-                        (s) => !c.skills?.some((cs) => cs.toLowerCase() === s.toLowerCase()),
-                      ) ?? []
+                <form onSubmit={handleManualProvision} className={styles.provisionForm}>
+                  <input
+                    className={styles.provisionInput}
+                    placeholder="Contact name"
+                    value={manualName}
+                    onChange={(e) => setManualName(e.target.value)}
+                  />
+                  <input
+                    className={styles.provisionInput}
+                    placeholder="Organisation name *"
+                    value={manualCompany}
+                    onChange={(e) => setManualCompany(e.target.value)}
+                    required
+                  />
+                  <input
+                    className={styles.provisionInput}
+                    type="email"
+                    placeholder="Work email *"
+                    value={manualEmail}
+                    onChange={(e) => setManualEmail(e.target.value)}
+                    required
+                  />
+                  <input
+                    className={styles.provisionInput}
+                    placeholder="Phone (optional)"
+                    value={manualPhone}
+                    onChange={(e) => setManualPhone(e.target.value)}
+                  />
+                  <button type="submit" className="ds-btn ds-btn--primary ds-btn--sm" disabled={manualBusy}>
+                    {manualBusy ? 'Provisioning…' : 'Create & Email Credentials'}
+                  </button>
+                </form>
+              </section>
+            </div>
+          )}
+
+          {!loading && tab === 'contacts' && (
+            <section className={styles.adminPanel} aria-label="Contact us and complaints">
+              <div className={styles.panelHeader}>
+                <h2 className={styles.panelTitle}>Contact Us, Demos &amp; Complaints ({filteredContacts.length})</h2>
+                <div className={styles.toolbarRow}>
+                  <input
+                    type="search"
+                    className={styles.searchBox}
+                    placeholder="Search name, email, or message…"
+                    value={contactSearch}
+                    onChange={(e) => setContactSearch(e.target.value)}
+                  />
+                  <div className={styles.filterPills}>
+                    {(['all', 'complaint', 'support', 'demo'] as const).map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        className={
+                          contactFilter === kind ? 'ds-btn ds-btn--primary ds-btn--sm' : 'ds-btn ds-btn--secondary ds-btn--sm'
+                        }
+                        onClick={() => setContactFilter(kind)}
+                      >
+                        {kind === 'all'
+                          ? 'All'
+                          : kind === 'complaint'
+                            ? 'Complaints'
+                            : kind === 'support'
+                              ? 'Support'
+                              : 'Demos'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {filteredContacts.length === 0 ? (
+                <p className={styles.emptyState}>No contact or complaint submissions match this filter.</p>
+              ) : (
+                <div className={styles.requestList}>
+                  {filteredContacts.map((c) => {
+                    const st = c.status || 'new'
+                    const typeBadge = c.type === 'complaint' ? styles.badgeComplaint : styles.badgeSupport
+                    const statusBadge =
+                      st === 'resolved'
+                        ? styles.badgeResolved
+                        : st === 'in_review'
+                          ? styles.badgeReview
+                          : styles.badgeNeutral
                     return (
-                      <article key={c.id} className={styles.matchCard}>
-                        <div className={styles.matchRank}>#{i + 1}</div>
-                        <div>
-                          <h2>{c.name}</h2>
-                          <p>
-                            {c.currentTitle} · {c.totalExperienceYears} yrs
-                          </p>
-                          <div className={styles.skillWrap}>
-                            {c.skills.slice(0, 5).map((s) => (
-                              <span key={s}>{s}</span>
-                            ))}
+                      <div
+                        key={c.id}
+                        className={`${styles.requestCard} ${c.type === 'complaint' ? styles.requestCardComplaint : ''}`}
+                      >
+                        <div className={styles.requestMeta}>
+                          <div className={styles.requestHead}>
+                            <strong>{c.name}</strong>
+                            <span className={styles.requestSub}>&lt;{c.email}&gt;</span>
+                            <span className={`${styles.statusBadge} ${typeBadge}`}>{c.type}</span>
+                            <span className={`${styles.statusBadge} ${statusBadge}`}>{st.replace('_', ' ')}</span>
                           </div>
-                          {missing.length > 0 && <small className={styles.missing}>Missing: {missing.join(', ')}</small>}
+                          <p className={styles.requestNotes}>{c.message}</p>
+                          <div className={styles.requestTime}>{formatWhen(c.createdAt)}</div>
                         </div>
-                        <div className={styles.matchScores}>
-                          <strong>{c.overallMatchScore}%</strong>
-                          <span>Overall match</span>
-                          <span>Interview {c.interviewScore ?? '—'}</span>
-                          <button
-                            type="button"
-                            className={`${shell.btnSecondary} ${shell.btnSm}`}
-                            onClick={() => setSelected(c)}
-                          >
-                            View
-                          </button>
+                        <div className={styles.requestActions}>
+                          {st !== 'in_review' && (
+                            <button
+                              type="button"
+                              className="ds-btn ds-btn--secondary ds-btn--sm"
+                              disabled={busyId === c.id}
+                              onClick={() => void handleContactStatus(c, 'in_review')}
+                            >
+                              Mark In Review
+                            </button>
+                          )}
+                          {st !== 'resolved' && (
+                            <button
+                              type="button"
+                              className="ds-btn ds-btn--primary ds-btn--sm"
+                              disabled={busyId === c.id}
+                              onClick={() => void handleContactStatus(c, 'resolved')}
+                            >
+                              Resolve
+                            </button>
+                          )}
                         </div>
-                      </article>
+                      </div>
                     )
                   })}
                 </div>
-              </section>
-            )}
-
-            {tab === 'analytics' && (
-              <>
-                <div className={styles.kpiGrid}>
-                  {[
-                    ['Total applications', kpis.totalApplications.toLocaleString(), 'All open roles'],
-                    ['Avg time to hire', `${kpis.avgTimeToHireDays} days`, 'Application to offer'],
-                    ['AI screening accuracy', `${kpis.aiAccuracy}%`, 'Based on interviews'],
-                    ['Avg interview score', String(kpis.avgInterviewScore), 'AI interview, out of 100'],
-                  ].map(([label, value, note]) => (
-                    <article key={label} className={styles.kpiCard}>
-                      <span className={styles.kpiLabel}>{label}</span>
-                      <strong className={styles.kpiValue}>{value}</strong>
-                      <small className={styles.kpiNote}>{note}</small>
-                    </article>
-                  ))}
-                </div>
-
-                <section className={styles.twoCol}>
-                  <article className={shell.panel}>
-                    <div className={shell.panelHeader}>
-                      <h2 className={shell.panelTitle}>Monthly applications vs hires</h2>
-                    </div>
-                    <div className={shell.panelBody}>
-                      <div className={styles.barChart}>
-                        {MONTHLY_TRENDS.map((m) => (
-                          <div key={m.month} className={styles.barCol}>
-                            <div className={styles.barTrack}>
-                              <div
-                                className={styles.barFill}
-                                style={{ height: `${(m.applications / maxMonthly) * 100}%` }}
-                              />
-                              <div className={styles.barFillAlt} style={{ height: `${(m.hired / maxHired) * 100}%` }} />
-                            </div>
-                            <span>{m.month}</span>
-                            <small>{m.hired} hired</small>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </article>
-                  <article className={shell.panel}>
-                    <div className={shell.panelHeader}>
-                      <h2 className={shell.panelTitle}>Candidate sources</h2>
-                    </div>
-                    <div className={`${shell.panelBody} ${styles.meterList}`}>
-                      {SOURCE_MIX.map((s) => (
-                        <div key={s.name} className={styles.meterRow}>
-                          <span>{s.name}</span>
-                          <div className={styles.meterTrack}>
-                            <div className={styles.meterFill} style={{ width: `${s.value}%` }} />
-                          </div>
-                          <b>{s.value}%</b>
-                        </div>
-                      ))}
-                    </div>
-                  </article>
-                </section>
-
-                <section className={shell.panel}>
-                  <div className={shell.panelHeader}>
-                    <h2 className={shell.panelTitle}>Skills demand vs supply</h2>
-                  </div>
-                  <div className={`${shell.panelBody} ${styles.skillDemand}`}>
-                    {SKILL_DEMAND.map((s) => (
-                      <div key={s.skill} className={styles.skillDemandRow}>
-                        <span>{s.skill}</span>
-                        <div>
-                          <small>Candidates {s.candidates}</small>
-                          <div className={styles.meterTrack}>
-                            <div className={styles.meterFill} style={{ width: `${Math.min(100, s.candidates / 1.6)}%` }} />
-                          </div>
-                        </div>
-                        <div>
-                          <small>Demand {s.demand}</small>
-                          <div className={styles.meterTrack}>
-                            <div className={styles.meterFillAlt} style={{ width: `${s.demand}%` }} />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              </>
-            )}
-          </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
-
-      {selected && (
-        <div className={styles.drawerBackdrop} onClick={closeDrawer} onKeyDown={drawer.onKeyDown}>
-          <aside
-            ref={drawer.ref}
-            tabIndex={-1}
-            className={styles.drawer}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="admin-drawer-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header>
-              <div>
-                <h2 id="admin-drawer-title">{selected.name}</h2>
-                <p>{selected.currentTitle}</p>
-              </div>
-              <button type="button" className={`${shell.btnSecondary} ${shell.btnSm}`} onClick={closeDrawer} data-autofocus>
-                Close
-              </button>
-            </header>
-            <p className={styles.summary}>{selected.aiSummary}</p>
-            <div className={styles.drawerStats}>
-              <div>
-                <strong>{selected.overallMatchScore}%</strong>
-                <span>AI match</span>
-              </div>
-              <div>
-                <strong>{selected.interviewScore ?? '—'}</strong>
-                <span>Interview</span>
-              </div>
-              <div>
-                <strong>{selected.totalExperienceYears}y</strong>
-                <span>Experience</span>
-              </div>
-            </div>
-            <dl className={styles.drawerDetails}>
-              <div>
-                <dt>Email</dt>
-                <dd>{selected.email}</dd>
-              </div>
-              <div>
-                <dt>Location</dt>
-                <dd>{selected.location}</dd>
-              </div>
-              <div>
-                <dt>Source</dt>
-                <dd>{selected.source}</dd>
-              </div>
-            </dl>
-            <div className={styles.skillWrap}>
-              {selected.skills.map((s) => (
-                <span key={s}>{s}</span>
-              ))}
-            </div>
-            <label className={`${styles.fieldLabel} ${styles.drawerField}`}>
-              Pipeline stage
-              <select
-                className={styles.select}
-                value={selected.stage}
-                onChange={(e) => updateStage(selected.id, e.target.value as PipelineStage)}
-              >
-                {PIPELINE_STAGES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </aside>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function CandidateTable({
-  rows,
-  onSelect,
-  onStage,
-}: {
-  rows: AdminCandidate[]
-  onSelect: (c: AdminCandidate) => void
-  onStage: (id: string, stage: PipelineStage) => void
-}) {
-  return (
-    <div className={styles.tableWrap}>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th scope="col">Candidate</th>
-            <th scope="col">Title</th>
-            <th scope="col">Match</th>
-            <th scope="col">Interview</th>
-            <th scope="col">Stage</th>
-            <th scope="col">Source</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((c) => (
-            <tr key={c.id}>
-              <td>
-                <button type="button" className={styles.nameBtn} onClick={() => onSelect(c)}>
-                  {c.name}
-                </button>
-                <small>{c.email}</small>
-              </td>
-              <td>{c.currentTitle}</td>
-              <td>
-                <b className={c.overallMatchScore >= 90 ? styles.scoreHot : undefined}>{c.overallMatchScore}%</b>
-              </td>
-              <td>{c.interviewScore ?? '—'}</td>
-              <td>
-                <select
-                  className={styles.stageSelect}
-                  aria-label={`Stage for ${c.name}`}
-                  value={c.stage}
-                  onChange={(e) => onStage(c.id, e.target.value as PipelineStage)}
-                >
-                  {PIPELINE_STAGES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </td>
-              <td>{c.source}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length === 0 && <p className={styles.empty}>No candidates match this filter.</p>}
     </div>
   )
 }

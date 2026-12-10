@@ -31,7 +31,10 @@
   top: 12px;
   left: 12px;
   z-index: 1100;
-  padding: 10px 18px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.625rem 1.25rem;
   border-radius: var(--radius-pill, 9999px);
   background: var(--ds-ink-panel);
   color: var(--ds-on-dark) !important;
@@ -483,6 +486,19 @@
 
 .filmToggle:hover {
   background: rgb(255 255 255 / 0.16);
+}
+
+.page .film a:focus-visible,
+.page .film button:focus-visible,
+.page .film [tabindex]:focus-visible,
+.page .story a:focus-visible,
+.page .story button:focus-visible,
+.page .story [tabindex]:focus-visible,
+.page .closing a:focus-visible,
+.page .closing button:focus-visible,
+.page .closing [tabindex]:focus-visible {
+  outline: 2px solid var(--ds-on-dark);
+  outline-offset: 3px;
 }
 
 /* ─── Band 2: Dark #141638 Interactive 3-Role × 3-Step Console ─────────── */
@@ -1332,6 +1348,10 @@
 }
 
 @media (max-width: 639px) {
+
+  .filmQuote {
+    min-height: 3.9em;
+  }
 
   .heroActions,
   .estimateActions,

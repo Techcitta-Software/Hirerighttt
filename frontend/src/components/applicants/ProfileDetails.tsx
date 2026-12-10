@@ -166,8 +166,8 @@ export function ProfileDetails({ row, terms, contactVisible, rank = null, direct
               <dt>Proctoring</dt>
               <dd>
                 {row.flags > 0 ? (
-                  <span className={styles.flagText} title={breakdown || undefined}>
-                    <HrIcon name="warning" size={13} /> {row.flags} flag{row.flags === 1 ? '' : 's'}
+                  <span className={styles.flagText} title={breakdown || undefined} data-testid="proctor-deviated">
+                    <HrIcon name="warning" size={13} /> Deviated · {row.flags} flag{row.flags === 1 ? '' : 's'}
                     {breakdown ? <span className="ds-sr-only">: {breakdown}</span> : null}
                   </span>
                 ) : (

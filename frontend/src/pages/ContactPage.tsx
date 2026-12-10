@@ -19,6 +19,14 @@ import { accountDisplayName, getUser } from '../lib/store'
 import { useMarketingReveal } from '../lib/useMarketingReveal'
 import styles from './ContactPage.module.css'
 
+function firstContactErrorFieldId(errors: ContactFieldErrors): string | null {
+  if (errors.name) return 'contact-name'
+  if (errors.email) return 'contact-email'
+  if (errors.message) return 'contact-message'
+  if (errors.consent) return 'contact-consent'
+  return null
+}
+
 function safeAccountName(): string {
   try {
     return typeof localStorage !== 'undefined' ? accountDisplayName() : ''
@@ -37,9 +45,11 @@ function safeUserEmail(): string {
 
 export function ContactPage() {
   const [params, setParams] = useSearchParams()
-  const initialMode: ContactMode = params.get('demo') === '1' ? 'demo' : 'support'
+  const initialMode: ContactMode =
+    params.get('demo') === '1' ? 'demo' : params.get('complaint') === '1' ? 'complaint' : 'support'
   const [mode, setMode] = useState<ContactMode>(initialMode)
   const isDemo = mode === 'demo'
+  const isComplaint = mode === 'complaint'
 
   const [sent, setSent] = useState(false)
   const [name, setName] = useState(() => safeAccountName())
@@ -58,7 +68,8 @@ export function ContactPage() {
   const quickAnswersReveal = useMarketingReveal<HTMLUListElement>()
 
   useEffect(() => {
-    const urlMode: ContactMode = params.get('demo') === '1' ? 'demo' : 'support'
+    const urlMode: ContactMode =
+      params.get('demo') === '1' ? 'demo' : params.get('complaint') === '1' ? 'complaint' : 'support'
     setMode(urlMode)
   }, [params])
 
@@ -75,15 +86,20 @@ export function ContactPage() {
     const nextParams = new URLSearchParams(params)
     if (newMode === 'demo') {
       nextParams.set('demo', '1')
+      nextParams.delete('complaint')
+    } else if (newMode === 'complaint') {
+      nextParams.set('complaint', '1')
+      nextParams.delete('demo')
     } else {
       nextParams.delete('demo')
+      nextParams.delete('complaint')
     }
     setParams(nextParams, { replace: true })
     setMessage((prev) => nextMessageForModeSwitch(prev, newMode))
   }
 
   function handleTabKeys(e: KeyboardEvent<HTMLButtonElement>, current: ContactMode) {
-    const order: ContactMode[] = ['demo', 'support']
+    const order: ContactMode[] = ['demo', 'support', 'complaint']
     const idx = order.indexOf(current)
     let nextIdx: number | null = null
     if (e.key === 'ArrowRight') nextIdx = (idx + 1) % order.length
@@ -104,7 +120,9 @@ export function ContactPage() {
 
     const errors = validateContactForm({ name, email, message, dataConsent })
     setFieldErrors(errors)
-    if (Object.keys(errors).length > 0) {
+    const firstInvalidId = firstContactErrorFieldId(errors)
+    if (firstInvalidId) {
+      document.getElementById(firstInvalidId)?.focus()
       return
     }
 
@@ -170,13 +188,26 @@ export function ContactPage() {
                 role="tab"
                 id="contact-tab-support"
                 aria-controls="contact-form-panel"
-                aria-selected={!isDemo}
-                tabIndex={!isDemo ? 0 : -1}
-                className={`${styles.modeBtn} ${!isDemo ? styles.modeBtnActive : ''}`}
+                aria-selected={mode === 'support'}
+                tabIndex={mode === 'support' ? 0 : -1}
+                className={`${styles.modeBtn} ${mode === 'support' ? styles.modeBtnActive : ''}`}
                 onClick={() => switchMode('support')}
                 onKeyDown={(e) => handleTabKeys(e, 'support')}
               >
                 Candidate &amp; general support
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="contact-tab-complaint"
+                aria-controls="contact-form-panel"
+                aria-selected={isComplaint}
+                tabIndex={isComplaint ? 0 : -1}
+                className={`${styles.modeBtn} ${isComplaint ? styles.modeBtnActive : ''}`}
+                onClick={() => switchMode('complaint')}
+                onKeyDown={(e) => handleTabKeys(e, 'complaint')}
+              >
+                File a complaint
               </button>
             </div>
           </div>
@@ -189,18 +220,24 @@ export function ContactPage() {
             <div
               id="contact-form-panel"
               role="tabpanel"
-              aria-labelledby={isDemo ? 'contact-tab-demo' : 'contact-tab-support'}
+              aria-labelledby={`contact-tab-${mode}`}
               tabIndex={0}
               className={styles.formCard}
             >
               <div className={styles.formIntro}>
                 <h2 className={styles.formHeading}>
-                  {isDemo ? 'See HireRighttt in action' : 'Get candidate or billing help'}
+                  {isDemo
+                    ? 'See HireRighttt in action'
+                    : isComplaint
+                      ? 'File a formal complaint'
+                      : 'Get candidate or billing help'}
                 </h2>
                 <p className={styles.formSub}>
                   {isDemo
                     ? 'Tell us about your team and the roles you hire for, and we will arrange a walkthrough.'
-                    : 'Ask about your interview, 360° Career Report, ₹89 retake, or account data.'}
+                    : isComplaint
+                      ? 'Tell us what went wrong with your session, payment, or privacy so our team can investigate.'
+                      : 'Ask about your interview, 360° Career Report, ₹89 retake, or account data.'}
                 </p>
               </div>
 
@@ -209,10 +246,12 @@ export function ContactPage() {
                   <span className={styles.successIcon} aria-hidden="true">
                     <HrIcon name="check" size={24} strokeWidth={2.5} />
                   </span>
-                  <h3 className={styles.successTitle}>Message saved to our support queue</h3>
+                  <h3 className={styles.successTitle}>
+                    {isComplaint ? 'Complaint logged for review' : 'Message saved to our support queue'}
+                  </h3>
                   <p className={styles.successText}>
                     Thanks, <strong>{name.trim() || 'there'}</strong>. Your{' '}
-                    {isDemo ? 'team walkthrough enquiry' : 'support message'} from{' '}
+                    {isDemo ? 'team walkthrough enquiry' : isComplaint ? 'complaint report' : 'support message'} from{' '}
                     <strong>{email.trim() || 'your email'}</strong> has been saved and will be reviewed during business
                     hours (Mon – Fri, 9:00 AM – 7:00 PM IST).
                   </p>
@@ -294,7 +333,11 @@ export function ContactPage() {
 
                   <div className={styles.inputGroup}>
                     <label htmlFor="contact-message" className={styles.label}>
-                      {isDemo ? 'What roles are you hiring for?' : 'How can we help?'}
+                      {isDemo
+                        ? 'What roles are you hiring for?'
+                        : isComplaint
+                          ? 'What would you like to report?'
+                          : 'How can we help?'}
                     </label>
                     <textarea
                       id="contact-message"
@@ -304,7 +347,9 @@ export function ContactPage() {
                       placeholder={
                         isDemo
                           ? 'Share the roles you hire for, approximate monthly applicant volume, or what you would like to inspect.'
-                          : 'Describe your question about your interview, 360° Career Report, ₹89 retake, or account...'
+                          : isComplaint
+                            ? 'Share what happened, relevant dates or session details, and how we can address it.'
+                            : 'Describe your question about your interview, 360° Career Report, ₹89 retake, or account...'
                       }
                       value={message}
                       aria-invalid={Boolean(fieldErrors.message) || undefined}

@@ -56,3 +56,22 @@
 | **Orgs (`/organizations`)** | 19 | 14 | 15 | 14 | 9 | 10 | 5 | 5 | 5 | **96** | **PASS — APPROVED** |
 | **Pricing (`/pricing`)** | 19 | 15 | 15 | 14 | 9 | 10 | 5 | 5 | 5 | **97** | **PASS — APPROVED** |
 | **Contact (`/contact`)** | 19 | 14 | 15 | 15 | 10 | 10 | 5 | 5 | 5 | **98** | **PASS — APPROVED** |
+
+### Cycle 3 (Final Post-Fix Verification — Honest Empirical Audit)
+
+*Evaluated strictly from live Cycle 3 TSX/CSS, `v2_telemetry.json` (`64` matrix runs), and `1440×900` / `390×844` Chromium captures. Rubric: Visual (`20`) · UX/Nav (`15`) · Clarity (`15`) · Conv (`15`) · Resp (`10`) · Brand (`10`) · A11y (`5`) · Perf (`5`) · Func (`5`) = `100` Points (`>= 85` Gate).*
+
+| Page | Visual (20) | UX/Nav (15) | Clarity (15) | Conv (15) | Resp (10) | Brand (10) | A11y (5) | Perf (5) | Func (5) | **Cycle 3 Score** | Status (`>= 85`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Home (`/`)** | 18 | 14 | 13 | 14 | 10 | 9 | 4 | 5 | 5 | **92** | **PASS — APPROVED** |
+| **Why Us (`/why`)** | 18 | 14 | 14 | 14 | 10 | 9 | 4 | 5 | 5 | **93** | **PASS — APPROVED** |
+| **Orgs (`/organizations`)** | 18 | 14 | 14 | 14 | 9 | 9 | 4 | 5 | 5 | **92** | **PASS — APPROVED** |
+| **Pricing (`/pricing`)** | 19 | 14 | 14 | 14 | 9 | 9 | 5 | 5 | 5 | **94** | **PASS — APPROVED** |
+| **Contact (`/contact`)** | 19 | 13 | 13 | 14 | 10 | 10 | 4 | 5 | 4 | **92** | **PASS — (`isComplaint` fixed post-audit)** |
+
+#### Cycle 3 Itemized Deduction Log (`93429e4e`)
+- **Home (`/`) — `92 / 100`:** `Visual -2` (`ReportPreview` removed on `/` per `22ebe8e` / compact 4-band rewrite), `UX/Nav -1` & `A11y -1` (`.inlineLink` `36px` & `.dialogClose` `36×36px`), `Clarity -2` & `Brand -1` (`content.ts` cites `"Deepgram Nova-3"` and `"0–1000"` without `"Arjun"`, preserved per `marketingPages.test.tsx`), `Conv -1` (sample preview routes to `/career-view`).
+- **Why Us (`/why`) — `93 / 100`:** *(Orbital SVG `-16 -16 552 522` clipping & `44px` skip-link fixed)* `Visual -2`, `UX/Nav -1`, `Clarity -1`, `Conv -1`, `Brand -1`, `A11y -1` (Band 3 `.stepNav` `2 + 1` mobile wrap, `#compare-panel` `tabIndex={0}` stop, and `"Ava"` guide context).
+- **Organisations (`/organizations`) — `92 / 100`:** *(`HeroFilm` ARIA, `44px` skip-link, `3.9em` mobile quote height, & dark focus overrides fixed)* `Visual -2`, `UX/Nav -1`, `Clarity -1`, `Conv -1`, `Resp -1`, `Brand -1`, `A11y -1` (`2×2` tablet workflow without line connectors, `.demoSwitch` 2-row phone wrap, `#org-demo-panel` `tabIndex={0}`).
+- **Pricing (`/pricing`) — `94 / 100`:** *(`clippedElements: 0` via `<= 680px` stacked `data-tier` cards; dark focus & `44px` skip-link fixed; concise copy reduced desktop height `3,472px -> 3,363px`)* `Visual -1` (Card 2 `"One-time INR fee"` note shifts checklist start on desktop), `UX/Nav -1` & `Resp -1` (`6,963–7,335px` mobile stacked cards height), `Clarity -1` & `Brand -1` (`"Ava"` guide context).
+- **Contact Us (`/contact`) — `92 / 100` (Pre-Complaint Fix):** *(First-invalid-field focus, `44px` skip-link, & full-span 3rd tab `.modeBtn:last-child:nth-child(odd)` fixed)* Audited pre-fix when `#contact-form-panel` hardcoded `aria-labelledby` (`demo`/`support` only) and `File a complaint` shared Support copy (`UX/Nav -2`, `Clarity -2`, `A11y -1`, `Func -1`, `Visual -1`, `Conv -1`). Immediately remediated in `ContactPage.tsx` (`aria-labelledby={\`contact-tab-${mode}\`}` + tailored complaint headings/labels/confirmation) and guarded in `marketingPages.test.tsx`.

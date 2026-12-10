@@ -45,9 +45,38 @@ async def session_voice(session_id: object, email: str) -> str:
     return tts.resolve_voice(persona_mod.get_persona(pid)["voice"])
 
 
+STATIC_WARM_STARTED = False
+_INFLIGHT_CACHEABLE: dict[tuple[str, str], asyncio.Future[bytes]] = {}
+
+
+async def _warm_static_lines() -> None:
+    if not tts.tts_enabled():
+        return
+    voice = tts.resolve_voice()
+    for raw in tts.STATIC_WARM_LINES:
+        text = tts.clean_text(raw)
+        if not text or tts.cached_speech(voice, text) is not None:
+            continue
+        try:
+            first, rest, close = await tts.open_speech(text, voice)
+            buf = [first]
+            try:
+                async for chunk in rest:
+                    buf.append(chunk)
+            finally:
+                await close()
+            tts.remember_speech(voice, text, b"".join(buf))
+        except Exception:
+            break
+
+
 @router.get("/interview/tts/status")
 async def tts_status(request: Request) -> dict:
+    global STATIC_WARM_STARTED
     await runtime.require_auth_email(request)
+    if tts.tts_enabled() and not STATIC_WARM_STARTED:
+        STATIC_WARM_STARTED = True
+        asyncio.create_task(_warm_static_lines())
     return {"enabled": tts.tts_enabled(), "voice": tts.resolve_voice(), "sampleRate": tts.SAMPLE_RATE}
 
 
@@ -55,7 +84,7 @@ async def tts_status(request: Request) -> dict:
 async def speak(request: Request):
     """Stream the interviewer's voice for `text` as raw 16-bit PCM (mono, 24 kHz)."""
     email = await runtime.require_auth_email(request)
-    if not runtime.rate_limit(f"tts:{email}", 90, 60_000):
+    if not runtime.rate_limit(f"tts:{email}", 180, 60_000):
         return JSONResponse(status_code=429, content={"error": "Too many voice requests. Try again shortly."})
     if not tts.tts_enabled():
         return JSONResponse(status_code=503, content={"error": "Neural voice is not available."})
@@ -68,20 +97,39 @@ async def speak(request: Request):
     text = tts.clean_text(body.get("text"))
     if not text:
         raise HTTPException(status_code=400, detail="Nothing to say.")
-    headers = {"X-Audio-Format": "pcm_s16le", "X-Sample-Rate": str(tts.SAMPLE_RATE), "Cache-Control": "no-store"}
+    is_cacheable = tts.cacheable(text)
+    cache_hdr = "private, max-age=86400" if is_cacheable else "no-store"
+    headers = {"X-Audio-Format": "pcm_s16le", "X-Sample-Rate": str(tts.SAMPLE_RATE), "Cache-Control": cache_hdr}
     # The voice comes from the session's interviewer persona; a "voice" field in the body is ignored.
     voice = await session_voice(body.get("sessionId"), email)
-    hit = tts.cached_speech(voice, text) if tts.cacheable(text) else None
+    hit = tts.cached_speech(voice, text) if is_cacheable else None
     if hit is not None:
         return StreamingResponse(iter([hit]), media_type="application/octet-stream", headers=headers)
+
+    if is_cacheable:
+        key = (voice, text)
+        pending = _INFLIGHT_CACHEABLE.get(key)
+        if pending is not None:
+            try:
+                shared_audio = await pending
+                return StreamingResponse(iter([shared_audio]), media_type="application/octet-stream", headers=headers)
+            except tts.TtsUnavailable:
+                return JSONResponse(status_code=503, content={"error": "Neural voice is not available."})
+
     try:
         first, rest, close = await tts.open_speech(text, voice)
     except tts.TtsUnavailable:
         # The browser reads this status and switches to the device voice immediately.
         return JSONResponse(status_code=503, content={"error": "Neural voice is not available."})
 
+    inflight_fut: asyncio.Future[bytes] | None = None
+    if is_cacheable:
+        key = (voice, text)
+        inflight_fut = asyncio.get_running_loop().create_future()
+        _INFLIGHT_CACHEABLE[key] = inflight_fut
+
     async def audio():
-        kept: list[bytes] | None = [first] if tts.cacheable(text) else None
+        kept: list[bytes] | None = [first] if is_cacheable else None
         complete = False
         try:
             yield first
@@ -93,7 +141,14 @@ async def speak(request: Request):
         finally:
             await close()
             if complete and kept is not None:
-                tts.remember_speech(voice, text, b"".join(kept))
+                joined = b"".join(kept)
+                tts.remember_speech(voice, text, joined)
+                if inflight_fut is not None and not inflight_fut.done():
+                    inflight_fut.set_result(joined)
+            elif inflight_fut is not None and not inflight_fut.done():
+                inflight_fut.set_exception(tts.TtsUnavailable("stream aborted"))
+            if inflight_fut is not None:
+                _INFLIGHT_CACHEABLE.pop((voice, text), None)
 
     return StreamingResponse(audio(), media_type="application/octet-stream", headers=headers)
 

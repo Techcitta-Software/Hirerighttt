@@ -632,13 +632,14 @@ Evaluate the candidate for role ${options.role} (${options.level}) using three i
 
 Per-answer weights vary: technical/skill questions weight correctness+depth ~80% total; project/behavioral questions weight communication higher.
 
-Return ONLY valid JSON. Use candidate-facing category labels (NOT internal rubric names):
+Return ONLY valid JSON. Use these exact four candidate-facing pillar labels (0–100 each, NEVER internal rubric names):
 {
   "overall": 85,
   "categories": [
-    {"label": "Role fit", "score": 88},
-    {"label": "Impact & examples", "score": 82},
-    {"label": "Clarity", "score": 86}
+    {"label": "Domain Command", "score": 88},
+    {"label": "Analytical Thinking", "score": 84},
+    {"label": "Applied Execution", "score": 82},
+    {"label": "Narrative Poise", "score": 86}
   ],
   "strengths": ["Specific, personalized bullets from THIS interview only"],
   "improvements": ["Specific, personalized growth bullets from THIS interview only"],
@@ -687,12 +688,13 @@ Return ONLY valid JSON. Use candidate-facing category labels (NOT internal rubri
     const parsed = JSON.parse(match[0])
     const overall = typeof parsed.overall === 'number' ? parsed.overall : 80
 
-    const categories = Array.isArray(parsed.categories) && parsed.categories.length >= 3
-      ? parsed.categories.slice(0, 3)
+    const categories = Array.isArray(parsed.categories) && parsed.categories.length >= 4
+      ? parsed.categories.slice(0, 4)
       : [
-          { label: 'Role fit', score: overall },
-          { label: 'Impact & examples', score: overall },
-          { label: 'Clarity', score: overall },
+          { label: 'Domain Command', score: overall },
+          { label: 'Analytical Thinking', score: overall },
+          { label: 'Applied Execution', score: overall },
+          { label: 'Narrative Poise', score: overall },
         ]
 
     const strengths = Array.isArray(parsed.strengths) ? parsed.strengths.map(String) : []

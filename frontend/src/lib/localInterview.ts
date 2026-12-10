@@ -9,6 +9,7 @@ import { computeRoleSkillsFit } from './roleSkillsFitScoring'
 import { getSkillsForRole } from './roleSkillStore'
 import { resolveExactInterviewRole } from './interviewQuestionPlan'
 import { computeWeightedScore, isFresherProfile } from './interviewWeighting'
+import { analyzeReportDimensions } from './reportDimensions'
 import type { InterviewResult, SavedProfile } from './store'
 import { candidateFullName, getUser, resolveCandidateName } from './store'
 import type { IntegritySnapshot } from './interviewAgentClient'
@@ -65,36 +66,75 @@ function extractProjectLines(resumeText: string): string[] {
   return unique(projectish).slice(0, 5)
 }
 
+function seededHash(seed: string, salt: string): number {
+  const input = `${seed}|${salt}`
+  let h = 2166136261
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+function pickVariant<T>(items: T[], seed: string, salt: string): T {
+  return items[seededHash(seed, salt) % items.length]
+}
+
+function rotateWithSeed<T>(items: T[], seed: string, salt: string): T[] {
+  if (items.length <= 1) return [...items]
+  const offset = seededHash(seed, salt) % items.length
+  return [...items.slice(offset), ...items.slice(0, offset)]
+}
+
 export function buildResumeInterviewQuestions(
   role: string,
   level: string,
   profile: SavedProfile | null,
   jobDescription?: string,
+  seed?: string,
 ): Question[] {
+  const varietySeed = seed || `${Date.now()}-${Math.random().toString(36).slice(2)}`
   const fullName = (profile ? resolveCandidateName(profile, getUser()) : candidateFullName()).trim().replace(/\s+/g, ' ')
   const name = fullName && fullName !== 'Candidate' ? fullName : 'there'
   const resumeText = profile?.resumeText || ''
-  const skills = extractTokensFromResume(resumeText, profile?.skills || [])
-  const companies = extractCompanies(profile, resumeText)
-  const projects = extractProjectLines(resumeText)
-  const achievements = (profile?.achievements || []).filter(Boolean)
-  const job = profile?.workExperiences?.find((w) => w.jobTitle || w.company)
+  const skills = rotateWithSeed(extractTokensFromResume(resumeText, profile?.skills || []), varietySeed, 'skills')
+  const companies = rotateWithSeed(extractCompanies(profile, resumeText), varietySeed, 'companies')
+  const projects = rotateWithSeed(extractProjectLines(resumeText), varietySeed, 'projects')
+  const achievements = rotateWithSeed((profile?.achievements || []).filter(Boolean), varietySeed, 'achievements')
+  const workList = rotateWithSeed(
+    (profile?.workExperiences || []).filter((w) => w.jobTitle || w.company),
+    varietySeed,
+    'work',
+  )
+  const job = workList[0]
   const targetRole = profile?.currentRole || role
 
   const jdSnippet = (jobDescription || '').trim()
   const jdKeywords = jdSnippet
-    ? unique(
-        jdSnippet
-          .split(/\W+/)
-          .filter((w) => w.length > 3 && !STOP.has(w.toLowerCase())),
-      ).slice(0, 8)
+    ? rotateWithSeed(
+        unique(
+          jdSnippet
+            .split(/\W+/)
+            .filter((w) => w.length > 3 && !STOP.has(w.toLowerCase())),
+        ).slice(0, 8),
+        varietySeed,
+        'jd',
+      )
     : []
 
   const questions: Question[] = []
 
   if (jdSnippet) {
     questions.push({
-      text: `${name}, considering the Job Description requirement for ${targetRole} (${level}), summarize your background in 90 seconds — how does your experience align with what this role needs?`,
+      text: pickVariant(
+        [
+          `${name}, considering the Job Description requirement for ${targetRole} (${level}), summarize your background in 90 seconds — how does your experience align with what this role needs?`,
+          `${name}, looking at your resume alongside this ${targetRole} role, what thread in your background best prepares you for the responsibilities here?`,
+          `Take me through your journey into ${targetRole}, ${name} — which part of your recent work connects most directly to what this team is hiring for?`,
+        ],
+        varietySeed,
+        'jd-open',
+      ),
       category: 'Communication',
       keywords: unique([
         'experience',
@@ -108,7 +148,15 @@ export function buildResumeInterviewQuestions(
     })
 
     questions.push({
-      text: `The Job Description highlights specific technical competencies in ${jdKeywords.slice(0, 3).join(', ') || targetRole}. Describe a real project where you used these skills or similar tools to deliver a production system.`,
+      text: pickVariant(
+        [
+          `The Job Description highlights specific technical competencies in ${jdKeywords.slice(0, 3).join(', ') || targetRole}. Describe a real project where you used these skills or similar tools to deliver a production system.`,
+          `In a role centered on ${jdKeywords.slice(0, 2).join(' and ') || targetRole}, what architecture or implementation trade-offs have you navigated on a real project?`,
+          `Looking at ${jdKeywords[0] || targetRole} from this Job Description, walk me through how you applied it in practice and what pitfalls you had to avoid.`,
+        ],
+        varietySeed,
+        'jd-tech',
+      ),
       category: 'Technical',
       keywords: unique([
         targetRole.toLowerCase(),
@@ -120,7 +168,14 @@ export function buildResumeInterviewQuestions(
 
     if (projects[0]) {
       questions.push({
-        text: `Looking at your resume project: “${projects[0].slice(0, 140)}” — how did you solve technical challenges in that project that prepare you for the responsibilities in this JD?`,
+        text: pickVariant(
+          [
+            `Looking at your resume project: “${projects[0].slice(0, 140)}” — how did you solve technical challenges in that project that prepare you for the responsibilities in this JD?`,
+            `On your resume you mention: “${projects[0].slice(0, 140)}”. What was the trickiest bottleneck or design decision there, and how does it carry over to this role?`,
+          ],
+          varietySeed,
+          'jd-proj',
+        ),
         category: 'Problem Solving',
         keywords: unique([
           'challenge',
@@ -164,7 +219,14 @@ export function buildResumeInterviewQuestions(
     }
 
     questions.push({
-      text: `Based on this Job Description and your profile, what key area do you plan to master in your first 90 days as a ${targetRole}?`,
+      text: pickVariant(
+        [
+          `Based on this Job Description and your profile, what key area do you plan to master in your first 90 days as a ${targetRole}?`,
+          `If you step into this ${targetRole} role next week, what is the first technical area or workflow you would inspect and improve in your first 90 days?`,
+        ],
+        varietySeed,
+        'jd-90',
+      ),
       category: 'Communication',
       keywords: ['grow', 'learn', 'first 90 days', 'impact', 'plan'],
       hint: 'Show initiative, fast onboarding, and clear learning goals.',
@@ -175,7 +237,15 @@ export function buildResumeInterviewQuestions(
 
   questions.push({
     text: resumeText
-      ? `${name}, I read your resume for ${targetRole}. Summarize your background in about a minute — what should a hiring manager remember?`
+      ? pickVariant(
+          [
+            `${name}, I read your resume for ${targetRole}. Summarize your background in about a minute — what should a hiring manager remember?`,
+            `${name}, looking over your background for ${targetRole}, what experiences or projects have shaped how you work today?`,
+            `Walk me through your journey into ${targetRole}, ${name} — what part of your recent work are you proudest of?`,
+          ],
+          varietySeed,
+          'open',
+        )
       : `${name}, introduce yourself for the ${targetRole} track (${level}). What stands out from your experience?`,
     category: 'Communication',
     keywords: unique([
@@ -191,7 +261,15 @@ export function buildResumeInterviewQuestions(
 
   if (skills[0]) {
     questions.push({
-      text: `Your resume highlights ${skills.slice(0, 3).join(', ')}. Walk me through a real project where you used ${skills[0]} — what you built, your role, and the result.`,
+      text: pickVariant(
+        [
+          `Your resume highlights ${skills.slice(0, 3).join(', ')}. Walk me through a real project where you used ${skills[0]} — what you built, your role, and the result.`,
+          `I see ${skills[0]} on your resume. Tell me about a non-trivial technical decision or trade-off you made using ${skills[0]} in production.`,
+          `Focusing on ${skills[0]} from your resume, how did you debug a hard issue or scale it in one of your projects?`,
+        ],
+        varietySeed,
+        'skill-0',
+      ),
       category: 'Technical',
       keywords: unique([
         skills[0].toLowerCase(),
@@ -214,7 +292,15 @@ export function buildResumeInterviewQuestions(
 
   if (projects[0]) {
     questions.push({
-      text: `On your resume you mention: “${projects[0].slice(0, 150)}”. What was the hardest part, and how did you solve it?`,
+      text: pickVariant(
+        [
+          `On your resume you mention: “${projects[0].slice(0, 150)}”. What was the hardest part, and how did you solve it?`,
+          `Looking at your work on “${projects[0].slice(0, 140)}”, how did you test, validate, and ship your changes reliably?`,
+          `In “${projects[0].slice(0, 140)}”, what architectural or implementation change would you make if you rebuilt it today?`,
+        ],
+        varietySeed,
+        'proj-0',
+      ),
       category: 'Problem Solving',
       keywords: unique([
         'problem',
@@ -261,7 +347,14 @@ export function buildResumeInterviewQuestions(
     })
   } else if (companies[0] && skills[1]) {
     questions.push({
-      text: `How did you use ${skills[1]} while working${companies[0] ? ` at ${companies[0]}` : ''}? Give one concrete example.`,
+      text: pickVariant(
+        [
+          `How did you use ${skills[1]} while working${companies[0] ? ` at ${companies[0]}` : ''}? Give one concrete example.`,
+          `At ${companies[0]}, what problem forced you to go deep on ${skills[1]}, and what outcome did it produce?`,
+        ],
+        varietySeed,
+        'exp-skill',
+      ),
       category: 'Experience',
       keywords: unique([
         skills[1].toLowerCase(),
@@ -274,7 +367,14 @@ export function buildResumeInterviewQuestions(
     })
   } else if (skills[1]) {
     questions.push({
-      text: `Compare your depth in ${skills[0]} versus ${skills[1]}. Give an example that proves the difference.`,
+      text: pickVariant(
+        [
+          `Compare your depth in ${skills[0]} versus ${skills[1]}. Give an example that proves the difference.`,
+          `Tell me about a project where you combined ${skills[1]} with the rest of your stack — what worked well and what broke?`,
+        ],
+        varietySeed,
+        'skill-1',
+      ),
       category: 'Experience',
       keywords: unique([
         skills[0].toLowerCase(),
@@ -296,7 +396,14 @@ export function buildResumeInterviewQuestions(
 
   questions.push({
     text: skills[0]
-      ? `Based on your resume, how would you apply ${skills[0]} in the first 90 days as a ${role}, and what would you learn next?`
+      ? pickVariant(
+          [
+            `Based on your resume, how would you apply ${skills[0]} in the first 90 days as a ${role}, and what would you learn next?`,
+            `Looking at your background with ${skills[0]}, what impact would you aim to deliver in your first 90 days as a ${role}?`,
+          ],
+          varietySeed,
+          'growth',
+        )
       : `Where do you want to grow as a ${role} over the next two years, based on your experience so far?`,
     category: 'Communication',
     keywords: unique([
@@ -312,7 +419,14 @@ export function buildResumeInterviewQuestions(
   // Optional 6th deep-dive if resume has another project line
   if (projects[1] && questions.length < 6) {
     questions.push({
-      text: `Another line from your resume: “${projects[1].slice(0, 140)}”. What was your exact contribution?`,
+      text: pickVariant(
+        [
+          `Another line from your resume: “${projects[1].slice(0, 140)}”. What was your exact contribution?`,
+          `You also worked on “${projects[1].slice(0, 140)}”. How did you measure whether it succeeded?`,
+        ],
+        varietySeed,
+        'proj-1',
+      ),
       category: 'Technical',
       keywords: unique([
         'contribution',
@@ -410,8 +524,15 @@ export function runLocalInterviewScore(options: {
     fresher: isFresherProfile(options.profile),
     roleFitScore: fit0,
   })
-  const categories = weighted.dimensions.map((d) => ({ label: d.label, score: d.score }))
   const overall = weighted.overall
+  const pillars = analyzeReportDimensions({
+    questions: options.questions as (Question & { focus?: string })[],
+    analyses: rubricAnswers,
+    overall,
+    resumeFitScore: fit0,
+    fresher: isFresherProfile(options.profile),
+  })
+  const categories = pillars.map((p) => ({ label: p.label, score: p.score }))
 
   const scored = scoreInterview(
     options.role,
@@ -431,8 +552,8 @@ export function runLocalInterviewScore(options: {
   if (fit >= 70) strengths.unshift('Answers align well with skills/projects on your resume.')
   else improvements.unshift('Reference more tools and projects that appear on your resume.')
 
-  const commAvg = categories.find((c) => c.label === 'Communication')?.score ?? 0
-  if (commAvg >= 75) strengths.unshift('Communication is clear and well structured.')
+  const poiseAvg = categories.find((c) => c.label === 'Narrative Poise')?.score ?? 0
+  if (poiseAvg >= 75) strengths.unshift('Responses are clear, structured, and easy to follow.')
 
   return {
     ...scored,

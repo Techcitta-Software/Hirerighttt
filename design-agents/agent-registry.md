@@ -2,7 +2,7 @@
 
 **Managed By:** Agent 01 — Master Orchestrator  
 **Project Scope:** Home (`/`), Why Us (`/why`), Organisations (`/organizations`, `/for-recruiters`), Pricing (`/pricing`), Contact Us (`/contact`)  
-**Last Updated:** 2026-12-06  
+**Last Updated:** 2026-12-09 (Revision v2 + Cycle 3 Sign-Off)  
 
 ---
 
@@ -39,5 +39,5 @@
 | **Phase 3** | Layout Critique, Conversion Audit, Pre-Build Scoring & Selection | 09, 14, 15, 01 | Agent 01 | **COMPLETED** |
 | **Phase 4** | Page-by-Page Frontend & Motion Implementation (Home -> Why -> Org -> Pricing -> Contact) | 10, 11 | Agent 10 (Code Owner) | **COMPLETED** |
 | **Phase 5** | Cross-Device Responsive, Accessibility, Browser Screenshots & E2E QA | 12, 13, 16, 17 | Agent 01 | **COMPLETED** |
-| **Phase 6** | Iterative Critique, Scoring (`>= 85/100`), Fixes & Re-Screenshots (2 cycles) | 14, 15, 10, 16 | Agent 01 | **COMPLETED** |
+| **Phase 6** | Iterative Critique, Scoring (`>= 85/100`), Fixes & Re-Screenshots (Cycles 1–3) | 14, 15, 10, 12, 16 | Agent 01 | **COMPLETED** |
 | **Phase 7** | Final Master Sign-Off (`>= 85` all pages, 0 critical bugs, tests green) | 01 | Agent 01 | **COMPLETED** |

@@ -43,7 +43,7 @@ export const PEOPLE_THRESHOLDS = {
   /** Person box area for strong evidence (share of the frame; a person in the background is still ≥ ~2%). */
   strongPersonArea: 0.015,
   /** Person box score / area for weak evidence. */
-  weakPersonScore: 0.35,
+  weakPersonScore: 0.28,
   weakPersonArea: 0.006,
   /** Boxes overlapping more than this (IoU) are the same person. */
   sameBoxIou: 0.5,

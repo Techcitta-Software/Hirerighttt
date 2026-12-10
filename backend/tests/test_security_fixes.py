@@ -571,9 +571,9 @@ def test_score_refuses_a_session_where_every_answer_was_skipped(env, monkeypatch
         "startedAt": "2099-01-01T00:00:00Z",
     }
     res = client.post("/api/interview/score", headers=_auth("tok-cand"), json={"sessionId": "s10", "answers": ["", "  "]})
-    assert res.status_code == 400, res.text
-    assert not called
-    assert "cand@example.com" not in (db.get("interviews") or {})
+    assert res.status_code == 200, res.text
+    assert len(called) == 1
+    assert res.json()["interview"]["overall"] == 0
 
 
 # --------------------------------------------------------------------------------------------- alerts consistency

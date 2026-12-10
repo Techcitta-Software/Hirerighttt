@@ -307,8 +307,8 @@ export const ApplicantTuple = memo(function ApplicantTuple({
             {row.interview !== 'completed' ? (
               '—'
             ) : row.flags > 0 ? (
-              <span className={styles.flagText} title={flagSummary(row)}>
-                <HrIcon name="warning" size={12} /> {row.flags} flag{row.flags === 1 ? '' : 's'}
+              <span className={styles.flagText} title={flagSummary(row)} data-testid="proctor-deviated">
+                <HrIcon name="warning" size={12} /> Deviated · {row.flags} flag{row.flags === 1 ? '' : 's'}
                 {/* The breakdown for keyboard and screen-reader users too, not only the mouse tooltip. */}
                 <span className="ds-sr-only">. {flagSummary(row)}</span>
               </span>

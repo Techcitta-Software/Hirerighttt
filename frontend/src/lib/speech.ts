@@ -9,6 +9,7 @@ import {
   duckNeuralSpeech,
   isNeuralSpeechReady,
   isNeuralVoiceEnabled,
+  neuralVoicePath,
   prefetchNeuralSpeech,
   restoreNeuralSpeech,
   setNeuralVoiceSession,
@@ -45,9 +46,9 @@ export function voiceScore(v: Pick<SpeechSynthesisVoice, 'lang' | 'name' | 'loca
   if (!lang.startsWith('en')) return -1000
 
   let score = 0
-  if (lang === 'en-us') score += 60
+  if (lang === 'en-in') score += 90
   else if (lang === 'en-gb') score += 55
-  else if (lang === 'en-in') score += 50
+  else if (lang === 'en-us') score += 50
   else if (lang === 'en-au' || lang === 'en-ca') score += 40
   else score += 20
 
@@ -114,9 +115,18 @@ export function pickVoiceFor<V extends VoiceLike>(voices: readonly V[], gender?:
   )
 }
 
+let lockedDeviceVoiceName: string | null = null
+
 function pickVoice(): SpeechSynthesisVoice | null {
   if (!isSpeechSynthesisSupported()) return null
-  return pickVoiceFor(window.speechSynthesis.getVoices(), activeInterviewerOrDefault().gender)
+  const voices = window.speechSynthesis.getVoices()
+  if (lockedDeviceVoiceName) {
+    const locked = voices.find((v) => v.name === lockedDeviceVoiceName)
+    if (locked) return locked
+  }
+  const chosen = pickVoiceFor(voices, activeInterviewerOrDefault().gender)
+  if (chosen?.name) lockedDeviceVoiceName = chosen.name
+  return chosen
 }
 
 /**
@@ -124,6 +134,7 @@ function pickVoice(): SpeechSynthesisVoice | null {
  * with that persona's voice for this session, and the device-voice fallback prefers the same gender.
  */
 export function applyInterviewerSession(sessionId: string | null, persona: InterviewerPersona | null): void {
+  lockedDeviceVoiceName = null
   setActiveInterviewer(persona)
   setNeuralVoiceSession(sessionId)
 }
@@ -305,7 +316,8 @@ export function speakTextInstant(text: string, options?: SpeakOptions): void {
     options?.onEnd?.()
     return
   }
-  if (isNeuralSpeechReady(prepared)) {
+  // Keep static acknowledgements & transitions in the same voice as interview questions.
+  if (isNeuralSpeechReady(prepared) || neuralVoicePath() === 'neural') {
     speakText(text, options)
     return
   }
@@ -361,6 +373,27 @@ const DEVICE_WORDS_PER_SEC = 2.5
 export const SPEECH_WATCHDOG_MARGIN_MS = 3_000
 /** If the device voice has not started by then (no voices installed, blocked audio), stop waiting for it. */
 export const SPEECH_START_TIMEOUT_MS = 3_000
+const DEVICE_CHUNK_MAX_CHARS = 180
+
+function splitDeviceSentences(text: string): string[] {
+  const clean = text.trim()
+  if (clean.length <= DEVICE_CHUNK_MAX_CHARS) return [clean]
+  const sentences = clean.split(/(?<=[.?!])\s+/).filter(Boolean)
+  const out: string[] = []
+  let current = ''
+  for (const s of sentences) {
+    if (!current) {
+      current = s
+    } else if (current.length + 1 + s.length <= DEVICE_CHUNK_MAX_CHARS) {
+      current = `${current} ${s}`
+    } else {
+      out.push(current)
+      current = s
+    }
+  }
+  if (current) out.push(current)
+  return out.length ? out : [clean]
+}
 
 /** How long `text` takes to say at `rate`, in ms (an estimate; used only as a safety net). */
 export function estimatedSpeechMs(text: string, rate = 1): number {
@@ -423,53 +456,80 @@ function speakWithDeviceVoice(prepared: string, options?: SpeakOptions): void {
       settle('error')
       return
     }
-    const utterance = new SpeechSynthesisUtterance(prepared)
+    const chunks = splitDeviceSentences(prepared)
     const voice = pickVoice()
-    if (voice) {
-      utterance.voice = voice
-      utterance.lang = voice.lang || INTERVIEW_VOICE.language
-    } else {
-      utterance.lang = INTERVIEW_VOICE.language
-    }
-    utterance.rate = rate
-    utterance.pitch = options?.pitch ?? INTERVIEW_VOICE.pitch
-    utterance.volume = 1
-    const speechBudgetMs = estimatedSpeechMs(prepared, rate) + SPEECH_WATCHDOG_MARGIN_MS
-    utterance.onstart = () => {
-      if (started || settled) return
-      started = true
-      arm(speechBudgetMs, endByWatchdog)
-      options?.onStart?.()
-    }
-    utterance.onboundary = (event) => {
+    const totalBudgetMs = estimatedSpeechMs(prepared, rate) + SPEECH_WATCHDOG_MARGIN_MS
+    let chunkIndex = 0
+
+    const speakChunk = () => {
       if (settled || generation !== speakGeneration) return
-      if (event?.name && event.name !== 'word') return
-      const word = extractWordAt(prepared, event?.charIndex ?? -1, event?.charLength)
-      if (!word) return
-      const now = Date.now()
-      const profile = analyzeWordVowels(word)
-      deviceBoundary.active = true
-      deviceBoundary.generation = generation
-      deviceBoundary.hasBoundary = true
-      deviceBoundary.wordStartMs = now
-      deviceBoundary.wordEndMs = now + WORD_PULSE_MS
-      deviceBoundary.wide = profile.wide
-      deviceBoundary.round = profile.round
-      deviceBoundary.openEmphasis = profile.open
-    }
-    utterance.onend = () => settle('end')
-    utterance.onerror = () => settle('error')
-    arm(SPEECH_START_TIMEOUT_MS, () => {
-      if (started || settled) return
-      // Some voices speak without firing onstart: give them the rest of the estimated time, never cut them off.
-      if (synth.speaking) {
-        started = true
-        arm(Math.max(0, speechBudgetMs - SPEECH_START_TIMEOUT_MS), endByWatchdog)
-      } else {
-        endByWatchdog()
+      const chunkText = chunks[chunkIndex]
+      if (!chunkText) {
+        settle('end')
+        return
       }
-    })
-    synth.speak(utterance)
+      const utterance = new SpeechSynthesisUtterance(chunkText)
+      if (voice) {
+        utterance.voice = voice
+        utterance.lang = voice.lang || INTERVIEW_VOICE.language
+      } else {
+        utterance.lang = INTERVIEW_VOICE.language
+      }
+      utterance.rate = rate
+      utterance.pitch = options?.pitch ?? INTERVIEW_VOICE.pitch
+      utterance.volume = 1
+      const chunkBudgetMs = estimatedSpeechMs(chunkText, rate) + SPEECH_WATCHDOG_MARGIN_MS
+      utterance.onstart = () => {
+        if (settled) return
+        if (!started) {
+          started = true
+          options?.onStart?.()
+        }
+        arm(Math.max(chunkBudgetMs, totalBudgetMs), endByWatchdog)
+      }
+      utterance.onboundary = (event) => {
+        if (settled || generation !== speakGeneration) return
+        if (event?.name && event.name !== 'word') return
+        const word = extractWordAt(chunkText, event?.charIndex ?? -1, event?.charLength)
+        if (!word) return
+        const now = Date.now()
+        const profile = analyzeWordVowels(word)
+        deviceBoundary.active = true
+        deviceBoundary.generation = generation
+        deviceBoundary.hasBoundary = true
+        deviceBoundary.wordStartMs = now
+        deviceBoundary.wordEndMs = now + WORD_PULSE_MS
+        deviceBoundary.wide = profile.wide
+        deviceBoundary.round = profile.round
+        deviceBoundary.openEmphasis = profile.open
+        // Re-arm watchdog on active word progress so long questions are never cut off mid-sentence.
+        arm(chunkBudgetMs, endByWatchdog)
+      }
+      utterance.onend = () => {
+        if (settled || generation !== speakGeneration) return
+        chunkIndex += 1
+        if (chunkIndex < chunks.length) {
+          speakChunk()
+        } else {
+          settle('end')
+        }
+      }
+      utterance.onerror = () => settle('error')
+      if (chunkIndex === 0) {
+        arm(SPEECH_START_TIMEOUT_MS, () => {
+          if (started || settled) return
+          if (synth.speaking) {
+            started = true
+            arm(Math.max(0, totalBudgetMs - SPEECH_START_TIMEOUT_MS), endByWatchdog)
+          } else {
+            endByWatchdog()
+          }
+        })
+      }
+      synth.speak(utterance)
+    }
+
+    speakChunk()
   }
 
   if (synth.getVoices().length === 0) {
@@ -498,9 +558,11 @@ export function getSpeechRecognition(): SpeechRecognition | null {
   return Ctor ? new Ctor() : null
 }
 
-/** Mic constraints for interview — echo/noise reduction for clearer STT. */
+/** Mic constraints for interview — mono 16 kHz echo/noise reduction for clearer STT and voice isolation. */
 export function interviewAudioConstraints(): MediaTrackConstraints {
   return {
+    channelCount: 1,
+    sampleRate: { ideal: 16000 },
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,

@@ -22,11 +22,14 @@
   box-sizing: border-box;
 }
 
-/* Top spacing for the password reset pages (ContactPage sets its own inline). */
+/* Top spacing for the password reset & force-password-change pages. */
 .authStage {
   flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   padding-top: var(--space-8, 32px);
-  padding-bottom: var(--space-8, 32px);
+  padding-bottom: var(--space-10, 40px);
 }
 
 /* The auth card: 416px, radius 18, serene ambient shadow. */
@@ -35,11 +38,44 @@
   max-width: 416px;
   margin: 0 auto;
   box-sizing: border-box;
-  padding: 38px 34px;
+  padding: 36px 32px;
   background: var(--ds-surface, #ffffff);
   border: 1px solid rgba(226, 232, 240, 0.9);
   border-radius: 18px;
   box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.03), 0 20px 40px -12px rgba(15, 23, 42, 0.07);
+}
+
+.cardHead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2, 8px);
+}
+
+.cardHead h1 {
+  margin-top: var(--space-2, 8px);
+}
+
+.sub {
+  margin: 0;
+  font-size: var(--fs-body, 0.9375rem);
+  line-height: 1.55;
+  color: var(--ds-text-muted, #5f6686);
+  overflow-wrap: anywhere;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-label-gap, 6px);
+  min-width: 0;
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--fs-xs, 0.8125rem);
+  line-height: 1.45;
+  color: var(--ds-text-muted, #5f6686);
 }
 
 /* Eyebrow above the card title (contact page). */
@@ -144,10 +180,21 @@
   color: #6b7089;
 }
 
+.formInput:hover:not(:focus):not(.formInputInvalid),
+.form input:not([type='checkbox']):hover:not(:focus),
+.form textarea:hover:not(:focus),
+.settingsFields input:not([type='checkbox']):hover:not(:focus) {
+  border-color: #94a3b8;
+}
+
 .formInput:focus,
+.formInput:focus-visible,
 .form input:not([type='checkbox']):focus,
+.form input:not([type='checkbox']):focus-visible,
 .form textarea:focus,
-.settingsFields input:not([type='checkbox']):focus {
+.form textarea:focus-visible,
+.settingsFields input:not([type='checkbox']):focus,
+.settingsFields input:not([type='checkbox']):focus-visible {
   outline: none;
   border-color: #4f46e5;
   box-shadow: 0 0 0 1px #4f46e5, 0 0 0 4px rgba(79, 70, 229, 0.12), 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -191,7 +238,14 @@
   transition:
     background 0.18s ease,
     transform 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.18s ease;
+    box-shadow 0.18s ease,
+    opacity 0.18s ease;
+}
+
+.submit:focus-visible,
+.loginPillBtn:focus-visible {
+  outline: 2px solid var(--ds-brand, #4f46e5);
+  outline-offset: 2px;
 }
 
 .submit:hover:not(:disabled),
@@ -211,6 +265,7 @@
 .loginPillBtn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+  transform: none;
   box-shadow: none;
 }
 
@@ -467,7 +522,7 @@
   background: var(--ds-surface, #ffffff);
   border: 1px solid rgba(226, 232, 240, 0.9);
   border-radius: 18px;
-  padding: 38px 34px;
+  padding: 36px 32px;
   box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.03), 0 20px 40px -12px rgba(15, 23, 42, 0.07);
   box-sizing: border-box;
   transition: box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -567,11 +622,13 @@
 
 /* Inline field validation. */
 .formInput.formInputInvalid,
-.formInput.formInputInvalid:focus {
+.formInput.formInputInvalid:focus,
+.formInput.formInputInvalid:focus-visible {
   border-color: var(--ds-danger, #be123c);
 }
 
-.formInput.formInputInvalid:focus {
+.formInput.formInputInvalid:focus,
+.formInput.formInputInvalid:focus-visible {
   box-shadow: 0 0 0 1px var(--ds-danger, #be123c), 0 0 0 4px rgba(190, 18, 60, 0.12);
 }
 
@@ -896,15 +953,18 @@
 /* ── Phone ── */
 @media (max-width: 640px) {
   .card {
-    padding: var(--space-6, 24px);
+    padding: var(--space-6, 24px) var(--space-5, 20px);
+    border-radius: var(--radius-lg, 14px);
   }
 
   .shell {
-    padding-bottom: var(--space-12, 48px);
+    padding: 0 var(--space-4, 16px) var(--space-12, 48px);
   }
 
   .authStage {
-    padding-top: var(--space-4, 16px);
+    justify-content: flex-start;
+    padding-top: var(--space-6, 24px);
+    padding-bottom: var(--space-6, 24px);
   }
 
   .splitLeftInner {
@@ -912,7 +972,7 @@
   }
 
   .splitRight {
-    padding: var(--space-6, 24px) var(--space-4, 16px) var(--space-12, 48px);
+    padding: var(--space-6, 24px) var(--space-4, 16px) var(--space-10, 40px);
   }
 
   /* On a phone the page is the card: no nested frame, full width for the fields. */
@@ -962,6 +1022,15 @@
   }
 }
 
+.btnPrimary:focus-visible,
+.btnSecondary:focus-visible,
+.form input[type='checkbox']:focus-visible,
+.termsRow input:focus-visible,
+.checkRow input:focus-visible {
+  outline: var(--ds-focus-outline, 2px solid var(--ds-brand, #5046e5));
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .formInput,
   .form input,
@@ -971,7 +1040,13 @@
   .loginPillBtn,
   .btnPrimary,
   .btnSecondary,
-  .settingsRow {
+  .settingsRow,
+  .splitFormWrap,
+  .orgCalloutLink svg {
     transition: none;
+  }
+
+  .orgCalloutLink:hover svg {
+    transform: none;
   }
 }

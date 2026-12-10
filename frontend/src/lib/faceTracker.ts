@@ -5,7 +5,7 @@
  * chip, the review-event log and the proctoring engine, so the room never runs two models. It runs in VIDEO mode on the
  * CPU delegate (the GPU delegate stalls the main thread on a synchronous readPixels every frame) against a small
  * downscaled frame; the page samples it at ~6 fps. The runtime and models come from the pinned CDN with a self-hosted
- * fallback (see mediapipeAssets.ts). A COCO ObjectDetector runs on every other sample of the same frame for "person"
+ * fallback (see mediapipeAssets.ts). A COCO ObjectDetector runs on every sample of the same frame for "person"
  * boxes (second-person check, see multiPersonMonitor.ts) and phones.
  */
 
@@ -92,12 +92,12 @@ export function faceTrackerLoadState(): MediapipeLoadState {
  * COCO object detector (EfficientDet-Lite0) on the same frame: "person" boxes for the second-person check (catches
  * someone whose face is turned away or out of frame) and "cell phone" for the review timeline. One model, both labels.
  */
-/** Run object detection on every Nth face sample (≈3 Hz at the ~6 fps face rate). */
-const OBJECT_EVERY_N_FRAMES = 2
+/** Run object detection on every face sample (≈6 Hz at the ~6 fps face rate). */
+const OBJECT_EVERY_N_FRAMES = 1
 /** A person-detector result older than this is not combined with the current faces. */
 const OBJECT_STALE_MS = 1200
 /** Lowest score the detector returns (weak person evidence); phones and strong people use higher bars. */
-const OBJECT_MIN_SCORE = 0.35
+const OBJECT_MIN_SCORE = 0.28
 const PHONE_MIN_SCORE = 0.5
 const OBJECT_MAX_RESULTS = 6
 let objectDetectorPromise: Promise<ObjectDetector | null> | null = null
@@ -536,7 +536,7 @@ export class FaceTracker {
     const h = Math.max(1, Math.round((video.videoHeight / video.videoWidth) * FRAME_WIDTH))
     if (this.canvas.width !== w) this.canvas.width = w
     if (this.canvas.height !== h) this.canvas.height = h
-    ctx.drawImage(video, 0, 0, w, h)
+    ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, 0, 0, w, h)
     return this.canvas
   }
 

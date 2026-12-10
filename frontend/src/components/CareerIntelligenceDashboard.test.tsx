@@ -12,12 +12,20 @@ const result = {
   level: '3-5 years',
   date: '2026-11-20T10:00:00Z',
   overall: 72,
-  categories: [{ label: 'Correctness', score: 74 }],
-  strengths: ['Clear explanation of the event loop.'],
+  categories: [
+    { label: 'Correctness', score: 74 },
+    { label: 'Depth', score: 70 },
+    { label: 'Communication', score: 76 },
+    { label: 'Role Skills Fit', score: 68 },
+  ],
+  strengths: [
+    'Clear explanation of the event loop.',
+    'Role skills on résumé: 3/3 (Node.js, TypeScript, SQL).',
+  ],
   improvements: ['Add measurable outcomes.'],
   answers: [],
   scorecard: {
-    careerScore: 720,
+    careerScore: 720, // legacy x10 score must normalize cleanly to 72/100
     finalCareerStatus: 'Industry Ready',
     qaRows: [
       {
@@ -41,28 +49,49 @@ const renderReport = (r: InterviewResult) =>
     ),
   )
 
-describe('interview report', () => {
-  it('matches the interview report sections and normalized score scale', () => {
+describe('single-page structured interview report', () => {
+  it('renders on one structured page with 0-100 scoring, restored PDF sections, and zero / 1000 values', () => {
     const html = renderReport(result)
-    expect(html).toContain('AI-Powered Interview Performance Report')
-    expect(html).toContain('OVERALL INTERVIEW SCORE')
+    expect(html).toContain('data-testid="single-page-report"')
+    expect(html).toContain('AI-Powered Career Intelligence Dashboard')
+    expect(html).toContain('HIRERIGHTTT CAREER SCORE™')
     expect(html).toContain('72')
     expect(html).toContain('/ 100')
+    expect(html).toContain('SCORE BAND EXPLANATION')
+    expect(html).toContain('85 – 100')
+    expect(html).toContain('70 – 84')
+    expect(html).toContain('55 – 69')
+    expect(html).toContain('Below 55')
     expect(html).toContain('Industry Ready')
-    expect(html).toContain('SCORE SCALE (OUT OF 100)')
-    expect(html).toContain('CORE CAPABILITY PILLARS')
-    expect(html).toContain('COMPETENCY PROFILE &amp; SESSION OVERVIEW')
-    expect(html).toContain('KEY FINDINGS &amp; CAREER DIRECTION')
-    expect(html).toContain('Top Strengths')
-    expect(html).toContain('Priority Growth Areas')
-    expect(html).toContain('Coach Note:')
-    expect(html).toContain('VERDICT:')
+    expect(html).toContain('CAREER HEALTH DISTRIBUTION')
+    expect(html).toContain('DETAILED CAREER HEALTH METRICS')
+    expect(html).toContain('SPECIALIZED INTERVIEW PATTERN ASSESSMENT™')
+    expect(html).toContain('SKILL STRENGTH RADAR')
+    expect(html).toContain('CAREER GROWTH POTENTIAL')
+    expect(html).toContain('MARKET-BASED IMPROVEMENT PRIORITIES')
+    expect(html).toContain('RESUME POSITIONING INTELLIGENCE™')
+    expect(html).toContain('INDUSTRY ALIGNMENT')
+    expect(html).toContain('AI CAREER COACH NOTES™')
+    expect(html).toContain('FINAL CAREER STATUS:')
     expect(html).toContain('Download Report')
-    expect(html).toContain('Questions')
-    expect(html).toContain('>1<')
+    expect(html).not.toContain('/ 1000')
+    expect(html).not.toContain('720')
+    expect(html).not.toContain('850 – 1000')
   })
 
-  it('never renders the questions table or the question / feedback text', () => {
+  it('displays the four fresh evaluation pillars and hides raw internal rubrics', () => {
+    const html = renderReport(result)
+    expect(html).toContain('Domain Command')
+    expect(html).toContain('Analytical Thinking')
+    expect(html).toContain('Applied Execution')
+    expect(html).toContain('Narrative Poise')
+
+    expect(html).not.toContain('Answer Correctness')
+    expect(html).not.toContain('Role Skills Fit')
+    expect(html).not.toContain('Role skills on résumé')
+  })
+
+  it('never renders the questions table or verbatim question/feedback text', () => {
     const html = renderReport(result)
     expect(html).not.toContain('ACTUAL INTERVIEW QUESTIONS')
     expect(html).not.toContain('QUESTION ASKED')
@@ -71,9 +100,9 @@ describe('interview report', () => {
     expect(html).not.toContain('Good answer.')
   })
 
-  it('still shows the topic rating from the scored answers', () => {
+  it('shows topic summary ratings from scored turns', () => {
     const html = renderReport(result)
-    expect(html).toContain('INTERVIEW TOPIC SUMMARY')
+    expect(html).toContain('INTERVIEW PERFORMANCE SUMMARY')
     expect(html).toContain('Node.js')
     expect(html).toContain('★★★★☆')
   })

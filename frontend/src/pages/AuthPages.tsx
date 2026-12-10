@@ -153,6 +153,8 @@ async function authenticateWithEmailPassword(
             phone: apiRes.phone || existing?.phone,
             primaryOrganizationId:
               apiRes.primaryOrganizationId || existing?.primaryOrganizationId,
+            isAdmin: Boolean(apiRes.isAdmin),
+            mustChangePassword: Boolean(apiRes.mustChangePassword),
           })
           saveUser(
             {
@@ -161,6 +163,8 @@ async function authenticateWithEmailPassword(
               role: authenticatedUser.role,
               companyName: authenticatedUser.companyName,
               phone: authenticatedUser.phone,
+              isAdmin: Boolean(apiRes.isAdmin),
+              mustChangePassword: Boolean(apiRes.mustChangePassword),
             },
             true,
             false,
@@ -495,7 +499,7 @@ export function LoginPage({
       await navigateAfterAuth(
         user,
         isFreshSignupRetry ? 'signup' : 'login',
-        isAdminUser() ? '/admin' : undefined,
+        user.mustChangePassword ? '/change-password' : isAdminUser() ? '/admin' : undefined,
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed. Check your details and try again.')
@@ -1493,6 +1497,106 @@ export function SettingsPage() {
   )
 }
 
+
+export function ForceChangePasswordPage() {
+  const navigate = useNavigate()
+  const user = getUser()
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!currentPassword || !newPassword) {
+      setError('Enter your temporary password and a new password.')
+      return
+    }
+    const ruleErr = passwordRuleError(newPassword)
+    if (ruleErr) {
+      setError(ruleErr)
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match.')
+      return
+    }
+    setError('')
+    setSaving(true)
+    try {
+      await apiChangePassword(currentPassword, newPassword)
+      if (user) {
+        persistLoggedInUser({ ...user, mustChangePassword: false })
+        saveUser({ ...user, mustChangePassword: false }, true, false)
+      }
+      navigate(user?.role === 'employer' ? '/employer/dashboard' : '/dashboard', { replace: true })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update password.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className={styles.page}>
+      <main className={`${styles.shell} ${styles.authStage}`}>
+        <div className={styles.card}>
+          <div className={styles.cardHead}>
+            <BrandLogo to="/" size="md" />
+            <h1>Set your new password</h1>
+            <p className={styles.sub}>
+              You signed in with a temporary organisation password. Create your own password to continue.
+            </p>
+          </div>
+          <form className={styles.form} onSubmit={handleSubmit} noValidate aria-busy={saving || undefined}>
+            <div className={styles.field}>
+              <label htmlFor="force-cur-pw">Temporary password</label>
+              <PasswordInput
+                id="force-cur-pw"
+                inputClassName={styles.formInput}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="force-new-pw">New password</label>
+              <PasswordInput
+                id="force-new-pw"
+                inputClassName={styles.formInput}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+              />
+              <p className={styles.hint}>{PASSWORD_RULE_TEXT}.</p>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="force-confirm-pw">Confirm new password</label>
+              <PasswordInput
+                id="force-confirm-pw"
+                inputClassName={styles.formInput}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+              />
+            </div>
+            {error ? <p className={styles.error} role="alert">{error}</p> : null}
+            <button type="submit" className={styles.submit} disabled={saving}>
+              {saving ? (
+                <>
+                  <span className="ds-spinner" aria-hidden="true" /> Updating password…
+                </>
+              ) : (
+                'Update password & continue'
+              )}
+            </button>
+          </form>
+        </div>
+      </main>
+    </div>
+  )
+}
 
 export function LogoutPage() {
   const navigate = useNavigate()
