@@ -1,22 +1,35 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   apiAdminOverview,
   apiAdminProvisionOrganization,
   apiAdminRejectOrganization,
   apiAdminUpdateContactStatus,
+  apiAdminUpdateOrganizationPermissions,
   type AdminContactRecord,
+  type AdminOrganizationRecord,
   type AdminOverviewResponse,
+  type OrganizationPermissions,
   type OrganizationRequestRecord,
 } from '../lib/api'
 import shell from './EmployerDashboard.module.css'
 import styles from './AdminDashboard.module.css'
 
-type Tab = 'orgs' | 'contacts' | 'overview'
+type Tab = 'orgs' | 'permissions' | 'contacts' | 'overview'
 
 const TABS: { id: Tab; label: string; title: string }[] = [
   { id: 'orgs', label: 'Organisation Requests', title: 'Organisation access & credentials' },
+  { id: 'permissions', label: 'Organisations & Permissions', title: 'Organisations & workspace permissions' },
   { id: 'contacts', label: 'Contact & Complaints', title: 'Contact us, demos & complaints' },
   { id: 'overview', label: 'Overview', title: 'Platform admin overview' },
+]
+
+const PERMISSION_LABELS: { key: keyof OrganizationPermissions; label: string }[] = [
+  { key: 'canCreateJobs', label: 'Create Jobs' },
+  { key: 'canInviteCandidates', label: 'Invite Candidates' },
+  { key: 'canRunAiInterviews', label: 'Run AI Interviews' },
+  { key: 'canViewReports', label: 'View Candidate Reports' },
+  { key: 'canManageTeam', label: 'Manage Team' },
 ]
 
 function formatWhen(iso?: string): string {
@@ -33,7 +46,11 @@ function formatWhen(iso?: string): string {
  *  - Track all Contact Us messages, demo enquiries, and user complaints
  */
 export function AdminDashboard() {
-  const [tab, setTab] = useState<Tab>('orgs')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialTab = searchParams.get('tab')
+  const [tab, setTab] = useState<Tab>(
+    initialTab === 'permissions' || initialTab === 'contacts' || initialTab === 'overview' ? initialTab : 'orgs',
+  )
   const [data, setData] = useState<AdminOverviewResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -42,6 +59,7 @@ export function AdminDashboard() {
   const [orgSearch, setOrgSearch] = useState('')
   const [contactFilter, setContactFilter] = useState<'all' | 'complaint' | 'support' | 'demo'>('all')
   const [contactSearch, setContactSearch] = useState('')
+  const [orgPermSearch, setOrgPermSearch] = useState('')
   const [copiedCreds, setCopiedCreds] = useState(false)
   const [provisionBanner, setProvisionBanner] = useState<{
     email: string
@@ -70,7 +88,19 @@ export function AdminDashboard() {
   }, [])
 
   useEffect(() => {
+    const paramTab = searchParams.get('tab')
+    if (paramTab === 'orgs' || paramTab === 'permissions' || paramTab === 'contacts' || paramTab === 'overview') {
+      setTab(paramTab)
+    }
+  }, [searchParams])
+
+  useEffect(() => {
     void load()
+    const onRefresh = () => {
+      void load()
+    }
+    window.addEventListener('hireright-admin-refresh', onRefresh)
+    return () => window.removeEventListener('hireright-admin-refresh', onRefresh)
   }, [load])
 
   async function handleProvision(req: OrganizationRequestRecord) {
@@ -153,6 +183,67 @@ export function AdminDashboard() {
     }
   }
 
+  async function handleTogglePermission(
+    org: AdminOrganizationRecord,
+    permKey: keyof OrganizationPermissions,
+  ) {
+    setBusyId(org.id)
+    setError('')
+    try {
+      await apiAdminUpdateOrganizationPermissions({
+        organizationId: org.id,
+        permissions: {
+          ...org.permissions,
+          [permKey]: !org.permissions[permKey],
+        },
+      })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update organisation permissions.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function handleGrantAllPermissions(org: AdminOrganizationRecord) {
+    setBusyId(org.id)
+    setError('')
+    try {
+      await apiAdminUpdateOrganizationPermissions({
+        organizationId: org.id,
+        status: 'active',
+        permissions: {
+          canCreateJobs: true,
+          canInviteCandidates: true,
+          canRunAiInterviews: true,
+          canViewReports: true,
+          canManageTeam: true,
+        },
+      })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not grant organisation permissions.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function handleToggleOrgStatus(org: AdminOrganizationRecord) {
+    setBusyId(org.id)
+    setError('')
+    try {
+      await apiAdminUpdateOrganizationPermissions({
+        organizationId: org.id,
+        status: org.status === 'suspended' ? 'active' : 'suspended',
+      })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update organisation status.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
   function handleCopyCredentials() {
     if (!provisionBanner) return
     const text = `Organisation: ${provisionBanner.companyName}\nEmail: ${provisionBanner.email}\nTemporary Password: ${provisionBanner.tempPassword}`
@@ -182,6 +273,17 @@ export function AdminDashboard() {
   }, [orgRequests, orgFilter, orgSearch])
 
   const contactRequests = useMemo(() => data?.contactRequests ?? [], [data?.contactRequests])
+  const organizations = useMemo(() => data?.organizations ?? [], [data?.organizations])
+  const filteredOrganizations = useMemo(() => {
+    const q = orgPermSearch.trim().toLowerCase()
+    if (!q) return organizations
+    return organizations.filter(
+      (o) =>
+        o.name.toLowerCase().includes(q) ||
+        o.billingEmail.toLowerCase().includes(q) ||
+        o.slug.toLowerCase().includes(q),
+    )
+  }, [organizations, orgPermSearch])
   const filteredContacts = useMemo(() => {
     const q = contactSearch.trim().toLowerCase()
     return contactRequests.filter((c) => {
@@ -227,9 +329,11 @@ export function AdminDashboard() {
               const badge =
                 t.id === 'orgs'
                   ? data?.pendingRequestsCount ?? 0
-                  : t.id === 'contacts'
-                    ? data?.openContactsCount ?? 0
-                    : 0
+                  : t.id === 'permissions'
+                    ? organizations.length
+                    : t.id === 'contacts'
+                      ? data?.openContactsCount ?? 0
+                      : 0
               return (
                 <button
                   key={t.id}
@@ -239,7 +343,10 @@ export function AdminDashboard() {
                   aria-selected={active}
                   tabIndex={active ? 0 : -1}
                   className={`${styles.tab} ${active ? styles.tabActive : ''}`}
-                  onClick={() => setTab(t.id)}
+                  onClick={() => {
+                    setTab(t.id)
+                    setSearchParams({ tab: t.id }, { replace: true })
+                  }}
                 >
                   {t.label}
                   {badge > 0 ? <span className={styles.tabBadge}>{badge}</span> : null}
@@ -439,6 +546,98 @@ export function AdminDashboard() {
                 </form>
               </section>
             </div>
+          )}
+
+          {!loading && tab === 'permissions' && (
+            <section className={styles.adminPanel} aria-label="Organisations and permissions">
+              <div className={styles.panelHeader}>
+                <h2 className={styles.panelTitle}>
+                  Provisioned Organisations &amp; Permissions ({filteredOrganizations.length})
+                </h2>
+                <div className={styles.toolbarRow}>
+                  <input
+                    type="search"
+                    className={styles.searchBox}
+                    placeholder="Search organisation name or email…"
+                    value={orgPermSearch}
+                    onChange={(e) => setOrgPermSearch(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {filteredOrganizations.length === 0 ? (
+                <p className={styles.emptyState}>
+                  No provisioned organisations yet. Approve an organisation request or create one directly to manage its
+                  permissions here.
+                </p>
+              ) : (
+                <div className={styles.requestList}>
+                  {filteredOrganizations.map((org) => {
+                    const suspended = org.status === 'suspended'
+                    const allGranted = PERMISSION_LABELS.every(({ key }) => org.permissions[key])
+                    return (
+                      <div key={org.id} className={styles.permCard}>
+                        <div className={styles.permCardHeader}>
+                          <div>
+                            <div className={styles.requestHead}>
+                              <strong className={styles.requestCompany}>{org.name}</strong>
+                              <span
+                                className={`${styles.statusBadge} ${
+                                  suspended ? styles.badgeRejected : styles.badgeProvisioned
+                                }`}
+                              >
+                                {suspended ? 'suspended' : 'active'}
+                              </span>
+                            </div>
+                            <div className={styles.requestSub}>
+                              {org.billingEmail || 'No billing email'} · {org.memberCount} member
+                              {org.memberCount === 1 ? '' : 's'} · Created: {formatWhen(org.createdAt)}
+                            </div>
+                          </div>
+                          <div className={styles.requestActions}>
+                            {!allGranted && (
+                              <button
+                                type="button"
+                                className="ds-btn ds-btn--primary ds-btn--sm"
+                                disabled={busyId === org.id}
+                                onClick={() => void handleGrantAllPermissions(org)}
+                              >
+                                Grant All Permissions
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="ds-btn ds-btn--secondary ds-btn--sm"
+                              disabled={busyId === org.id}
+                              onClick={() => void handleToggleOrgStatus(org)}
+                            >
+                              {suspended ? 'Activate Access' : 'Suspend Access'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className={styles.permGrid}>
+                          {PERMISSION_LABELS.map(({ key, label }) => {
+                            const checked = Boolean(org.permissions[key])
+                            return (
+                              <label key={key} className={styles.permToggle}>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={busyId === org.id}
+                                  onChange={() => void handleTogglePermission(org, key)}
+                                />
+                                <span>{label}</span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
           )}
 
           {!loading && tab === 'contacts' && (

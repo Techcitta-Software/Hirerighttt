@@ -39,6 +39,8 @@ export type FaceTrackStatus = {
   /** Normalised head turn, -1..1 (about ±60°). */
   yaw: number
   lookingForward: boolean
+  /** Normalised bounding box of the primary face in the frame (0..1), when detected. */
+  faceBox?: NormBox
 }
 
 /** Raw per-frame measurements, consumed by the proctoring engine and the review-event log (same model, same frame). */
@@ -48,6 +50,8 @@ export type FaceObservation = {
   pitchDeg: number
   gazeScore: number
   gazeDirection: 'left' | 'right' | 'center'
+  /** Normalised bounding box of the primary face (0..1), when detected. */
+  faceBox?: NormBox
   /** Signed horizontal eye gaze from blendshapes, -1 (candidate's left) .. 1 (candidate's right). */
   eyeX?: number
   /** Signed vertical eye gaze from blendshapes, -1 (up) .. 1 (down). */
@@ -324,6 +328,7 @@ export function observationFromResult(result: Pick<FaceLandmarkerResult, 'faceLa
       faceCount: count,
       yawDeg,
       pitchDeg,
+      faceBox: boxes[main],
       ...gaze,
       irisX: irisOffsetFromLandmarks(faces[main]),
       mouthOpen: mouthOpenFromLandmarks(faces[main]),
@@ -346,11 +351,13 @@ export function buildStatus(
     yaw?: number
     area?: number
     lookingForward?: boolean
+    faceBox?: NormBox
   } = {},
 ): FaceTrackStatus {
   const yaw = opts.yaw ?? 0
   const area = opts.area ?? 0
   const lookingForward = opts.lookingForward ?? true
+  const faceBox = opts.faceBox
 
   if (faceCount === 0) {
     return {
@@ -427,6 +434,7 @@ export function buildStatus(
       faceAreaRatio: area,
       yaw,
       lookingForward: true,
+      faceBox,
     }
   }
 
@@ -439,6 +447,7 @@ export function buildStatus(
     faceAreaRatio: area,
     yaw,
     lookingForward: true,
+    faceBox,
   }
 }
 
@@ -615,7 +624,12 @@ export class FaceTracker {
       return unable('Move closer and center your face')
     }
     const yaw = Math.max(-1, Math.min(1, observation.yawDeg / YAW_FULL_SCALE_DEG))
-    return buildStatus(count, { yaw, area: bestArea, lookingForward: Math.abs(yaw) < YAW_WARN })
+    return buildStatus(count, {
+      yaw,
+      area: bestArea,
+      lookingForward: Math.abs(yaw) < YAW_WARN,
+      faceBox: observation.faceBox,
+    })
   }
 
   /**

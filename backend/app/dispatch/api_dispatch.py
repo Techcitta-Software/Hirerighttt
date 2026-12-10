@@ -2079,11 +2079,40 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             org_requests = list(db.get("organizationRequests") or [])
             contact_requests = list(db.get("contactRequests") or [])
             orgs = list(db.get("organizations") or [])
+            members = list(db.get("organizationMembers") or [])
+            default_perms = {
+                "canCreateJobs": True,
+                "canInviteCandidates": True,
+                "canRunAiInterviews": True,
+                "canViewReports": True,
+                "canManageTeam": True,
+            }
+
+            def _org_payload(org: dict) -> dict:
+                raw_perms = org.get("permissions")
+                if not isinstance(raw_perms, dict):
+                    raw_perms = (org.get("settings") or {}).get("permissions") if isinstance(org.get("settings"), dict) else {}
+                perms = {k: bool((raw_perms or {}).get(k, v)) for k, v in default_perms.items()}
+                org_id = str(org.get("id") or "")
+                member_count = sum(1 for m in members if isinstance(m, dict) and str(m.get("organizationId") or "") == org_id)
+                return {
+                    "id": org_id,
+                    "name": org.get("name") or "",
+                    "slug": org.get("slug") or "",
+                    "billingEmail": org.get("billingEmail") or "",
+                    "status": org.get("status") or "active",
+                    "memberCount": member_count,
+                    "permissions": perms,
+                    "createdAt": org.get("createdAt") or "",
+                    "updatedAt": org.get("updatedAt") or "",
+                }
+
             return _json(
                 200,
                 {
                     "organizationRequests": org_requests,
                     "contactRequests": contact_requests,
+                    "organizations": [_org_payload(o) for o in orgs if isinstance(o, dict)],
                     "organizationsCount": len(orgs),
                     "pendingRequestsCount": sum(1 for r in org_requests if (r or {}).get("status") == "pending"),
                     "openContactsCount": sum(1 for c in contact_requests if (c or {}).get("status", "new") != "resolved"),
@@ -2140,7 +2169,27 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     user["phone"] = phone
                 user["passwordHash"] = pw_hash
                 user["mustChangePassword"] = True
-            provision_employer_tenant(db, user)
+            org_obj = provision_employer_tenant(db, user)
+            if isinstance(org_obj, dict):
+                default_perms = {
+                    "canCreateJobs": True,
+                    "canInviteCandidates": True,
+                    "canRunAiInterviews": True,
+                    "canViewReports": True,
+                    "canManageTeam": True,
+                }
+                req_perms = body.get("permissions") if isinstance(body.get("permissions"), dict) else {}
+                existing_perms = org_obj.get("permissions") if isinstance(org_obj.get("permissions"), dict) else {}
+                merged_perms = {
+                    k: bool(req_perms.get(k, existing_perms.get(k, v)))
+                    for k, v in default_perms.items()
+                }
+                org_obj["permissions"] = merged_perms
+                settings = org_obj.get("settings") if isinstance(org_obj.get("settings"), dict) else {}
+                settings["permissions"] = merged_perms
+                org_obj["settings"] = settings
+                org_obj["status"] = "active"
+                org_obj["updatedAt"] = now_iso
 
             if req_obj is not None:
                 req_obj["status"] = "provisioned"
@@ -2187,6 +2236,69 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     "tempPassword": temp_password,
                     "emailSent": email_sent,
                     "request": req_obj,
+                },
+            )
+
+        if method == "POST" and path == "/api/admin/organizations/permissions":
+            from app.admin_account import is_admin_email
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            body = await runtime.read_json_body(request)
+            org_id = str(body.get("organizationId") or "").strip()
+            if not org_id:
+                return _json(400, {"error": "organizationId is required."})
+            db = ctx.load_db()
+            org_obj = next(
+                (o for o in (db.get("organizations") or []) if isinstance(o, dict) and str(o.get("id") or "") == org_id),
+                None,
+            )
+            if not org_obj:
+                return _json(404, {"error": "Organization not found."})
+
+            now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            next_status = str(body.get("status") or "").strip().lower()
+            if next_status in {"active", "suspended"}:
+                org_obj["status"] = next_status
+            default_perms = {
+                "canCreateJobs": True,
+                "canInviteCandidates": True,
+                "canRunAiInterviews": True,
+                "canViewReports": True,
+                "canManageTeam": True,
+            }
+            existing_perms = org_obj.get("permissions") if isinstance(org_obj.get("permissions"), dict) else {}
+            if not existing_perms and isinstance(org_obj.get("settings"), dict):
+                existing_perms = org_obj["settings"].get("permissions") or {}
+            incoming_perms = body.get("permissions") if isinstance(body.get("permissions"), dict) else {}
+            updated_perms = {
+                k: bool(incoming_perms.get(k, existing_perms.get(k, v)))
+                for k, v in default_perms.items()
+            }
+            org_obj["permissions"] = updated_perms
+            settings = org_obj.get("settings") if isinstance(org_obj.get("settings"), dict) else {}
+            settings["permissions"] = updated_perms
+            org_obj["settings"] = settings
+            org_obj["updatedAt"] = now_iso
+            await ctx.save_db(db)
+            members = list(db.get("organizationMembers") or [])
+            member_count = sum(1 for m in members if isinstance(m, dict) and str(m.get("organizationId") or "") == org_id)
+            return _json(
+                200,
+                {
+                    "ok": True,
+                    "organization": {
+                        "id": org_id,
+                        "name": org_obj.get("name") or "",
+                        "slug": org_obj.get("slug") or "",
+                        "billingEmail": org_obj.get("billingEmail") or "",
+                        "status": org_obj.get("status") or "active",
+                        "memberCount": member_count,
+                        "permissions": org_obj["permissions"],
+                        "createdAt": org_obj.get("createdAt") or "",
+                        "updatedAt": org_obj.get("updatedAt") or "",
+                    },
                 },
             )
 

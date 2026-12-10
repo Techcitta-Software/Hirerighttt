@@ -9,6 +9,7 @@ import {
   setAuthInvalidMessage,
 } from '../lib/authSession'
 import { ensureApiSession } from '../lib/apiSession'
+import { isAdminUser } from '../lib/adminAccess'
 import { getUser, type UserRole } from '../lib/store'
 import { PageLoader } from './SignalLoader'
 
@@ -124,13 +125,17 @@ export function RequireAuth({ children, role }: Props) {
     return <Navigate to="/change-password" replace />
   }
 
+  if (isVendorArea(location.pathname) && isAdminUser()) {
+    return <Navigate to="/admin" replace />
+  }
+
   if (role) {
     const allowedRoles = Array.isArray(role) ? role : [role]
     const current = user.role ?? 'jobseeker'
     if (!allowedRoles.includes(current)) {
       return (
         <Navigate
-          to={current === 'employer' ? '/employer/dashboard' : '/dashboard'}
+          to={isAdminUser() ? '/admin' : current === 'employer' ? '/employer/dashboard' : '/dashboard'}
           replace
         />
       )

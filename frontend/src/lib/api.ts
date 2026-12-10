@@ -399,9 +399,30 @@ export type AdminContactRecord = {
   updatedAt?: string
 }
 
+export type OrganizationPermissions = {
+  canCreateJobs: boolean
+  canInviteCandidates: boolean
+  canRunAiInterviews: boolean
+  canViewReports: boolean
+  canManageTeam: boolean
+}
+
+export type AdminOrganizationRecord = {
+  id: string
+  name: string
+  slug: string
+  billingEmail: string
+  status: 'active' | 'suspended'
+  memberCount: number
+  permissions: OrganizationPermissions
+  createdAt: string
+  updatedAt?: string
+}
+
 export type AdminOverviewResponse = {
   organizationRequests: OrganizationRequestRecord[]
   contactRequests: AdminContactRecord[]
+  organizations?: AdminOrganizationRecord[]
   organizationsCount: number
   pendingRequestsCount: number
   openContactsCount: number
@@ -458,6 +479,17 @@ export async function apiAdminRejectOrganization(requestId: string): Promise<{ o
     method: 'POST',
     body: JSON.stringify({ requestId }),
   })) as { ok: boolean }
+}
+
+export async function apiAdminUpdateOrganizationPermissions(payload: {
+  organizationId: string
+  status?: 'active' | 'suspended'
+  permissions?: Partial<OrganizationPermissions>
+}): Promise<{ ok: boolean; organization: AdminOrganizationRecord }> {
+  return (await request('/api/admin/organizations/permissions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })) as { ok: boolean; organization: AdminOrganizationRecord }
 }
 
 export async function apiAdminUpdateContactStatus(

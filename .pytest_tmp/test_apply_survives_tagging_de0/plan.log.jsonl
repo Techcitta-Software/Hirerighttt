@@ -1,3 +1,0 @@
-{"at": "2026-12-08T13:34:42.344800Z", "op": "plan", "mode": "apply", "objects": 1}
-{"at": "2026-12-08T13:34:42.346522Z", "op": "copy", "old_key": "users/0da8fb5444dce4a1/video/039fb70e3a6fdbeeb4fb260c.webm", "new_key": "dev/candidates/0da8fb5444dce4a1/interviews/039fb70e3a6fdbeeb4fb260c/recording.webm", "skipped_existing": false}
-{"at": "2026-12-08T13:34:42.353283Z", "op": "verify", "old_key": "users/0da8fb5444dce4a1/video/039fb70e3a6fdbeeb4fb260c.webm", "result": "ok"}

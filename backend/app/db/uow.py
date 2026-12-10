@@ -436,6 +436,11 @@ LIST_SPECS: dict[str, ListSpec] = {
         "SELECT key, data FROM app_kv WHERE namespace = 'contact' ORDER BY updated_at DESC LIMIT 1000",
         _kv_writer("contact"), _kv_deleter("contact"),
     ),
+    "organizationRequests": ListSpec(
+        "organizationRequests", lambda r: r.get("id"), _kv_obj,
+        "SELECT key, data FROM app_kv WHERE namespace = 'org_request' ORDER BY updated_at DESC LIMIT 1000",
+        _kv_writer("org_request"), _kv_deleter("org_request"),
+    ),
 }
 
 
@@ -1028,7 +1033,7 @@ class UnitOfWork(dict):
             # parents before children (foreign keys)
             order = [
                 "organizations", "users", "organizationMembers", "organizationSubscriptions", "jobs",
-                "employerApplications", "confidentialVault", "contactRequests",
+                "employerApplications", "confidentialVault", "contactRequests", "organizationRequests",
             ]
             count = 0
             for name in order:

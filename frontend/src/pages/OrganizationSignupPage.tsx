@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { BrandLogo } from '../components/BrandLogo'
-import { apiConnectionHint, apiHealth, apiRequestOrganizationAccess } from '../lib/api'
-import { requireApiForAuth } from '../lib/authConfig'
+import { apiConnectionHint, apiRequestOrganizationAccess } from '../lib/api'
 import { isValidPhone, normalizePhone } from '../lib/phone'
 import styles from './OrganizationSignupPage.module.css'
 
@@ -63,20 +62,20 @@ function OrganizationRequestForm() {
     setLoading(true)
     try {
       const phoneNorm = normalizePhone(phone) || phone.trim()
-      if (await apiHealth()) {
-        await apiRequestOrganizationAccess({
-          name: name.trim(),
-          companyName: company.trim(),
-          email: cleanEmail,
-          phone: phoneNorm,
-        })
-      } else if (requireApiForAuth()) {
-        setError(apiConnectionHint())
-        return
-      }
+      await apiRequestOrganizationAccess({
+        name: name.trim(),
+        companyName: company.trim(),
+        email: cleanEmail,
+        phone: phoneNorm,
+      })
       setSubmittedEmail(cleanEmail)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not submit your organization request.')
+      const msg = err instanceof Error ? err.message : ''
+      if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+        setError(apiConnectionHint())
+      } else {
+        setError(msg || 'Could not submit your organization request.')
+      }
     } finally {
       setLoading(false)
     }

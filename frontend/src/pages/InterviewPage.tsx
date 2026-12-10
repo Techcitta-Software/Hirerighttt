@@ -47,6 +47,12 @@ import {
   preloadFaceTracker,
   type FaceTrackStatus,
 } from '../lib/faceTracker'
+import {
+  evaluateFaceFraming,
+  faceFramingKey,
+  INITIAL_FACE_FRAMING,
+  type FaceFramingResult,
+} from '../lib/faceFramingGuide'
 import { LipActivityTracker } from '../lib/lipActivity'
 import { useActiveInterviewer, useShownInterviewer } from '../lib/interviewerPersona'
 import { InterviewProctorEngine } from '../lib/interviewProctorEngine'
@@ -562,6 +568,10 @@ export function InterviewPage() {
   /** Latest status from every tick (state only follows visible changes). */
   const faceStatusRef = useRef<FaceTrackStatus>(INITIAL_FACE_STATUS)
   const faceStatusKeyRef = useRef('')
+  const [faceFraming, setFaceFraming] = useState<FaceFramingResult>(INITIAL_FACE_FRAMING)
+  const faceFramingKeyRef = useRef('')
+  const framingAlignedSinceRef = useRef<number | null>(null)
+  const [framingStable, setFramingStable] = useState(false)
   const [interviewBanned, setInterviewBanned] = useState(false)
   const [banMessage, setBanMessage] = useState('')
   const [isRecording, setIsRecording] = useState(false)
@@ -1253,7 +1263,13 @@ export function InterviewPage() {
   // status, the review-event log and the proctoring engine. React state only changes when what the candidate sees
   // changes, so typing and speech are never competing with a re-render every tick.
   useEffect(() => {
-    if (stage === 'setup' && (skipCamera || !streamReady)) return
+    if (stage === 'setup' && (skipCamera || !streamReady)) {
+      framingAlignedSinceRef.current = null
+      setFramingStable(false)
+      setFaceFraming(INITIAL_FACE_FRAMING)
+      faceFramingKeyRef.current = ''
+      return
+    }
     if (stage === 'analyzing' || stage === 'results') return
     const tracker = new FaceTracker()
     faceTrackerRef.current = tracker
@@ -1270,6 +1286,27 @@ export function InterviewPage() {
       if (key !== faceStatusKeyRef.current) {
         faceStatusKeyRef.current = key
         setFaceStatus(status)
+      }
+
+      if (stageRef.current === 'setup') {
+        const framing = evaluateFaceFraming(status, tracker.lastObservation)
+        const fKey = faceFramingKey(framing)
+        if (fKey !== faceFramingKeyRef.current) {
+          faceFramingKeyRef.current = fKey
+          setFaceFraming(framing)
+        }
+        if (framing.aligned) {
+          const now = Date.now()
+          if (framingAlignedSinceRef.current === null) {
+            framingAlignedSinceRef.current = now
+          }
+          if (now - framingAlignedSinceRef.current >= 450) {
+            setFramingStable(true)
+          }
+        } else {
+          framingAlignedSinceRef.current = null
+          setFramingStable(false)
+        }
       }
 
       if (stageRef.current === 'interview') {
@@ -3223,7 +3260,7 @@ export function InterviewPage() {
     !syncingReadinessProfile &&
     interviewReadiness.ready &&
     scheduleAllowsStart &&
-    (skipCamera || (streamReady && !faceBlocks && faceStatus.faceCount === 1))
+    (skipCamera || (streamReady && !faceBlocks && faceStatus.faceCount === 1 && framingStable))
   const closingTurn = stage === 'interview' && isClosingStatement(question)
   // While the interviewer is speaking that is what the status says: room noise picked up by the microphone used to
   // flip it to "Recording your answer…" several times a second. A real interruption stops her voice (aiSpeaking
@@ -3364,13 +3401,63 @@ export function InterviewPage() {
               <div className={styles.previewCard}>
                 <div className={styles.previewFrame}>
                   {streamReady && camOn ? (
-                    <video
-                      ref={bindLobbyVideo}
-                      className={styles.previewVideo}
-                      autoPlay
-                      muted
-                      playsInline
-                    />
+                    <>
+                      <video
+                        ref={bindLobbyVideo}
+                        className={styles.previewVideo}
+                        autoPlay
+                        muted
+                        playsInline
+                      />
+                      {!skipCamera && (
+                        <div
+                          className={`${styles.framingOverlay} ${
+                            faceFraming.tone === 'green'
+                              ? styles.framingGreen
+                              : faceFraming.tone === 'red'
+                                ? styles.framingRed
+                                : styles.framingAmber
+                          }`}
+                          aria-hidden="true"
+                        >
+                          <svg
+                            className={styles.framingSvg}
+                            viewBox="0 0 320 200"
+                            preserveAspectRatio="xMidYMid slice"
+                          >
+                            <defs>
+                              <mask id="lobby-face-cutout">
+                                <rect x="0" y="0" width="320" height="200" fill="white" />
+                                <ellipse cx="160" cy="88" rx="48" ry="62" fill="black" />
+                              </mask>
+                            </defs>
+                            <rect
+                              x="0"
+                              y="0"
+                              width="320"
+                              height="200"
+                              className={styles.framingScrim}
+                              mask="url(#lobby-face-cutout)"
+                            />
+                            <ellipse
+                              cx="160"
+                              cy="88"
+                              rx="48"
+                              ry="62"
+                              className={styles.framingHeadOutline}
+                            />
+                            <path
+                              d="M 88 198 C 94 166, 122 154, 160 154 C 198 154, 226 166, 232 198"
+                              className={styles.framingShouldersOutline}
+                            />
+                          </svg>
+                          <div className={styles.framingPill} role="status" aria-live="polite">
+                            <span className={styles.framingPillDot} />
+                            <span>{faceFraming.title}</span>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <div className={styles.previewEmpty}>
                       <div className={styles.emptyOrb}>You</div>
@@ -3657,8 +3744,8 @@ export function InterviewPage() {
                                 : 'Sit in front of the camera so we can see your face.'
                             : !streamReady
                               ? 'Allow your camera and microphone to join.'
-                              : !skipCamera && faceStatus.faceCount !== 1
-                                ? 'Sit in front of the camera so we can see your face.'
+                              : !skipCamera && (faceStatus.faceCount !== 1 || !framingStable)
+                                ? faceFraming.hint
                                 : 'Tick the box above to join.'}
                   </p>
                 )}

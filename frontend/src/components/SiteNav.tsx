@@ -4,6 +4,7 @@ import { handleLoginNavigation, handleSignupNavigation } from '../lib/authSessio
 import { AnimatePresence, motion } from 'framer-motion'
 import { isAdminUser } from '../lib/adminAccess'
 import { accountDisplayName, getUser, isLoggedIn } from '../lib/store'
+import { AdminNotificationBell } from './AdminNotificationBell'
 import { CandidateNotificationBell } from './CandidateNotificationBell'
 import { EmployerNotificationBell } from './EmployerNotificationBell'
 import { openSignOutModal } from '../lib/signOutModal'
@@ -39,7 +40,6 @@ const EMPLOYER_NAV = [
 
 const ADMIN_NAV = [
   { to: '/admin', label: 'Admin Console' },
-  { to: '/employer/dashboard', label: 'Employer View' },
 ]
 
 type SiteNavProps = {
@@ -233,7 +233,11 @@ export function SiteNav({ variant = 'default', suppressSignOut = false }: SiteNa
                 </Link>
               )}
               {user?.role === 'employer' ? (
-                <EmployerNotificationBell />
+                isAdminUser() ? (
+                  <AdminNotificationBell />
+                ) : (
+                  <EmployerNotificationBell />
+                )
               ) : (
                 <CandidateNotificationBell />
               )}
@@ -277,24 +281,45 @@ export function SiteNav({ variant = 'default', suppressSignOut = false }: SiteNa
                       </div>
                       <div className={styles.profileDropdownDivider} />
                       {user?.role === 'employer' ? (
-                        <>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className={styles.profileDropdownItem}
-                            onClick={() => goFromProfileMenu('/employer/jobs')}
-                          >
-                            Jobs &amp; openings
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className={styles.profileDropdownItem}
-                            onClick={() => goFromProfileMenu('/settings')}
-                          >
-                            Account settings
-                          </button>
-                        </>
+                        isAdminUser() ? (
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={styles.profileDropdownItem}
+                              onClick={() => goFromProfileMenu('/admin')}
+                            >
+                              Admin console
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={styles.profileDropdownItem}
+                              onClick={() => goFromProfileMenu('/settings')}
+                            >
+                              Account settings
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={styles.profileDropdownItem}
+                              onClick={() => goFromProfileMenu('/employer/jobs')}
+                            >
+                              Jobs &amp; openings
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={styles.profileDropdownItem}
+                              onClick={() => goFromProfileMenu('/settings')}
+                            >
+                              Account settings
+                            </button>
+                          </>
+                        )
                       ) : (
                         <>
                           <button

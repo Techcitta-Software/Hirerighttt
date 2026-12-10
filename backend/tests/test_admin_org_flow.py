@@ -147,4 +147,31 @@ def test_single_env_admin_account_and_org_provisioning_flow(monkeypatch, tmp_pat
         assert res.status_code == 200
         assert json.loads(res.body)["contact"]["status"] == "resolved"
 
+        # 7. Admin views provisioned organisation & updates permissions
+        res = await dispatch(_FakeRequest("GET", "/api/admin/overview", headers={"authorization": "Bearer admin-tok"}))
+        assert res.status_code == 200
+        overview2 = json.loads(res.body)
+        assert len(overview2["organizations"]) == 1
+        org = overview2["organizations"][0]
+        assert org["permissions"]["canCreateJobs"] is True
+        assert org["permissions"]["canManageTeam"] is True
+
+        res = await dispatch(
+            _FakeRequest(
+                "POST",
+                "/api/admin/organizations/permissions",
+                {
+                    "organizationId": org["id"],
+                    "status": "suspended",
+                    "permissions": {"canCreateJobs": False, "canInviteCandidates": True},
+                },
+                headers={"authorization": "Bearer admin-tok"},
+            )
+        )
+        assert res.status_code == 200
+        updated_org = json.loads(res.body)["organization"]
+        assert updated_org["status"] == "suspended"
+        assert updated_org["permissions"]["canCreateJobs"] is False
+        assert updated_org["permissions"]["canInviteCandidates"] is True
+
     asyncio.run(run_flow())
