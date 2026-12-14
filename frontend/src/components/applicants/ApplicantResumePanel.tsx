@@ -23,15 +23,6 @@ const TABS: { key: PanelTab; label: string }[] = [
 
 const VIDEO_ID = 'applicant-report-video'
 
-/** Date on the interview result, when the API sent one. */
-function interviewRecordDate(result: { date?: string; completedAt?: string; createdAt?: string }): string {
-  const iso = result.completedAt || result.createdAt || result.date
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
 /** In-tab link: scroll the drawer to a report section and move focus to its heading. */
 function jumpTo(id: string) {
   const el = document.getElementById(id)
@@ -71,6 +62,13 @@ type Props = {
  * original resume file, and the interview report with the proctoring recording. Owner decision: e-mail, phone, the
  * original file and the full report are shown for every candidate the API returns (it leaves out hidden profiles).
  */
+function initialsOf(name: string): string {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'C'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
 export function ApplicantResumePanel({
   row,
   terms,
@@ -139,10 +137,6 @@ export function ApplicantResumePanel({
   const downloadDisabled =
     (originalResume ? !a.hasResumeFile && !contactVisible : !contactVisible) || nothingToDownload || busy === 'download'
   const fileName = /\.(pdf|docx?)$/i.test(a.resumeName || '') ? (a.resumeName as string) : 'Original resume'
-  const interviewedOn = a.interviewResult ? interviewRecordDate(a.interviewResult) : ''
-  const interviewScore = a.interviewResult
-    ? Math.round(typeof a.interviewResult.overall === 'number' ? a.interviewResult.overall : (row.score ?? 0))
-    : null
 
   function goTab(next: PanelTab) {
     onTab(next)
@@ -178,38 +172,43 @@ export function ApplicantResumePanel({
           </button>
         </div>
 
-        <div className={styles.panelIdentity}>
-          <div className={styles.panelTitleRow}>
-            <h2 id="applicant-panel-name" ref={headingRef} tabIndex={-1} className={styles.panelName}>
-              {a.candidateName}
-            </h2>
-            <span className={styles.panelScore} title="Overall AI interview score out of 100">
-              {row.score !== null ? (
-                <>
-                  <strong>{Math.round(row.score)}</strong>/100
-                  {showRank ? <span className={styles.panelRank}> · Rank #{a.rank} of {rankTotal}</span> : null}
-                </>
-              ) : progressLabel ? (
-                <span className={styles.inProgressText}>{progressLabel}</span>
-              ) : (
-                <span className={styles.notInterviewed}>Not interviewed</span>
-              )}
-            </span>
+        <div className={styles.panelIdentityRow}>
+          <div className={styles.panelAvatar} aria-hidden="true">
+            {initialsOf(a.candidateName)}
           </div>
-          <p className={styles.panelSub}>
-            {[roleLine, exp, row.headline.location].filter(Boolean).join(' · ')}
-          </p>
-          {invite ? <InviteStatusLine invite={invite} showUrl /> : null}
-          {contactVisible || a.candidatePhone ? (
-            <p className={styles.panelContact} aria-label="Contact" data-testid="panel-contact">
-              {contactVisible ? (
-                <a href={`mailto:${a.candidateEmail}`}>{a.candidateEmail}</a>
-              ) : null}
-              {a.candidatePhone ? (
-                <a href={phoneTelHref(a.candidatePhone)}>{formatPhoneForDisplay(a.candidatePhone)}</a>
-              ) : null}
+          <div className={styles.panelIdentity}>
+            <div className={styles.panelTitleRow}>
+              <h2 id="applicant-panel-name" ref={headingRef} tabIndex={-1} className={styles.panelName}>
+                {a.candidateName}
+              </h2>
+              <span className={styles.panelScore} title="Overall AI interview score out of 100">
+                {row.score !== null ? (
+                  <>
+                    <strong>{Math.round(row.score)}</strong>/100
+                    {showRank ? <span className={styles.panelRank}> · Rank #{a.rank} of {rankTotal}</span> : null}
+                  </>
+                ) : progressLabel ? (
+                  <span className={styles.inProgressText}>{progressLabel}</span>
+                ) : (
+                  <span className={styles.notInterviewed}>Not interviewed</span>
+                )}
+              </span>
+            </div>
+            <p className={styles.panelSub}>
+              {[roleLine, exp, row.headline.location].filter(Boolean).join(' · ')}
             </p>
-          ) : null}
+            {invite ? <InviteStatusLine invite={invite} showUrl /> : null}
+            {contactVisible || a.candidatePhone ? (
+              <p className={styles.panelContact} aria-label="Contact" data-testid="panel-contact">
+                {contactVisible ? (
+                  <a href={`mailto:${a.candidateEmail}`}>{a.candidateEmail}</a>
+                ) : null}
+                {a.candidatePhone ? (
+                  <a href={phoneTelHref(a.candidatePhone)}>{formatPhoneForDisplay(a.candidatePhone)}</a>
+                ) : null}
+              </p>
+            ) : null}
+          </div>
         </div>
 
         <div className={styles.tabs} role="tablist" aria-label={originalResume ? 'Candidate details' : 'Applicant details'}>
@@ -235,24 +234,6 @@ export function ApplicantResumePanel({
       <div className={styles.panelBody} ref={bodyRef}>
         {tab === 'profile' ? (
           <section id="applicant-tabpanel-profile" role="tabpanel" aria-labelledby="applicant-tab-profile" tabIndex={0}>
-            <div className={styles.snap} data-testid="profile-interview">
-              {a.interviewResult ? (
-                <>
-                  <p className={styles.snapEmpty}>
-                    <span>
-                      <strong>{interviewScore}</strong>
-                      <span className={styles.snapMax}>/100</span>
-                      {interviewedOn ? ` · ${interviewedOn}` : ''}
-                    </span>
-                  </p>
-                  <button type="button" className={styles.snapLink} onClick={() => goTab('report')}>
-                    Open report
-                  </button>
-                </>
-              ) : (
-                <p className={styles.snapEmpty}>No interview yet</p>
-              )}
-            </div>
             <ProfileDetails
               row={row}
               terms={terms}

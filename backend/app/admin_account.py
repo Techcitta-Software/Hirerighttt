@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.auth_passwords import hash_password, verify_password
-from app.db.finders import find_user
+from app.db.finders import find_user, find_user_by_phone
 
 DEFAULT_ADMIN_EMAIL = "admin@hirerighttt.com"
 DEFAULT_ADMIN_PASSWORD = "HireRightAdmin#2026"
@@ -38,11 +38,19 @@ def ensure_single_admin_user(db: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     account = find_user(db, email=admin_email)
     if not account:
+        import secrets
+
+        admin_id = "platform-admin-1"
+        if find_user(db, user_id=admin_id):
+            admin_id = f"platform-admin-{secrets.token_hex(4)}"
+        admin_phone: str | None = "+919000000000"
+        if find_user_by_phone(db, admin_phone):
+            admin_phone = None
         account = {
-            "id": "platform-admin-1",
+            "id": admin_id,
             "name": "Platform Admin",
             "email": admin_email,
-            "phone": "+919000000000",
+            "phone": admin_phone,
             "passwordHash": hash_password(admin_password),
             "role": "employer",
             "companyName": "HireRighttt Admin",

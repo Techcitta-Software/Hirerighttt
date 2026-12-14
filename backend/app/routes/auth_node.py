@@ -377,15 +377,18 @@ def _me_payload(email: str, lite: bool) -> dict:
     has_booked_interview = bool(
         isinstance(profile, dict) and str(profile.get("interviewNotes") or "").startswith("Scheduled:")
     )
-    if not has_started_interview and (
-        not isinstance(profile, dict) or int(profile.get("completedSteps") or 0) < 5
-    ):
-        from app.db.finders import sessions_for_email
+    if not has_started_interview:
+        try:
+            completed_steps = int(profile.get("completedSteps") or 0) if isinstance(profile, dict) else 0
+        except (TypeError, ValueError):
+            completed_steps = 0
+        if not isinstance(profile, dict) or completed_steps < 5:
+            from app.db.finders import sessions_for_email
 
-        for s in sessions_for_email(db, email):
-            if str(s.get("status") or "") in ("active", "completed"):
-                has_started_interview = True
-                break
+            for s in sessions_for_email(db, email):
+                if str(s.get("status") or "") in ("active", "completed"):
+                    has_started_interview = True
+                    break
     return {
         **base,
         "profile": profile,
@@ -462,7 +465,8 @@ async def put_profile(request: Request, body: dict) -> dict:
     db = runtime.load_db()
 
     def _merge() -> dict:
-        prev = dict((db.get("profiles") or {}).get(email) or {})
+        raw_prev = (db.get("profiles") or {}).get(email)
+        prev = dict(raw_prev) if isinstance(raw_prev, dict) else {}
         prev.update(patch)  # server-owned fields (resume storage key, ...) keep their stored values
         account = find_user(db, email=email)
         if is_candidate_account(account):

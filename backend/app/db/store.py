@@ -276,7 +276,7 @@ def _dedupe_by(rows: list[dict], key_fn) -> list[dict]:
 
 
 def _recordset(rows: list[dict]) -> list[Any]:
-    return [json.dumps(rows)]
+    return [json.dumps(rows, default=str)]
 
 
 def _diff_rows(table: str, rows: list[dict], key_fn) -> tuple[list[dict], list[dict], bool]:
@@ -658,7 +658,12 @@ def append_interview_history(database_url: str, email: str, data: dict, ctx: dic
         return
     url = _require_database_url(database_url)
     ctx = ctx or {}
-    overall = int(data.get("overall") or 0) if isinstance(data, dict) else None
+    overall = None
+    if isinstance(data, dict) and "overall" in data:
+        try:
+            overall = int(round(float(data.get("overall") or 0)))
+        except (TypeError, ValueError):
+            overall = 0
     pool = _ensure_pool(url)
     with pool.connection() as conn:
         conn.execute(

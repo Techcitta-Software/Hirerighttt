@@ -620,9 +620,6 @@ export class FaceTracker {
 
     if (count === 0) return buildStatus(0)
     const bestArea = Math.max(...areas)
-    if (count === 1 && bestArea < TOO_FAR_RATIO) {
-      return unable('Move closer and center your face')
-    }
     const yaw = Math.max(-1, Math.min(1, observation.yawDeg / YAW_FULL_SCALE_DEG))
     return buildStatus(count, {
       yaw,

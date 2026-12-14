@@ -547,34 +547,11 @@ export function ApplicantsSearch({
     [result.rows, commit],
   )
 
-  /* At 1024px and wider the drawer sits beside the list instead of over it: the list narrows (filters hidden, compact
-     rows) so the scores of the other applicants stay visible while one is open. */
   const rootRef = useRef<HTMLDivElement>(null)
-  const [pushPad, setPushPad] = useState(0)
-  useEffect(() => {
-    if (!activeId || typeof window.matchMedia !== 'function') {
-      setPushPad(0)
-      return
-    }
-    function measure() {
-      const root = rootRef.current
-      const panel = document.querySelector<HTMLElement>('[data-applicant-panel]')
-      if (!root || !panel || !window.matchMedia('(min-width: 1024px)').matches) return setPushPad(0)
-      const prev = root.style.paddingRight
-      root.style.paddingRight = ''
-      const overlap = root.getBoundingClientRect().right - panel.getBoundingClientRect().left
-      root.style.paddingRight = prev
-      setPushPad(overlap > 0 ? Math.ceil(overlap) + 16 : 0)
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [activeId])
 
-  // Below 1024px the drawer covers the page, so the page behind it must not scroll.
+  // Full-screen profile view covers the page, so the page behind it must not scroll.
   useEffect(() => {
-    if (!activeId || typeof window.matchMedia !== 'function') return
-    if (!window.matchMedia('(max-width: 1023px)').matches) return
+    if (!activeId) return
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
@@ -692,8 +669,7 @@ export function ApplicantsSearch({
   return (
     <div
       ref={rootRef}
-      className={`${styles.root} ${selected.size ? styles.rootWithBulk : ''} ${pushPad ? styles.rootWithPanel : ''}`}
-      style={pushPad ? { paddingRight: pushPad } : undefined}
+      className={`${styles.root} ${selected.size ? styles.rootWithBulk : ''}`}
     >
       <form className={styles.searchCard} onSubmit={submitSearch} role="search" aria-label={`Search ${people}`}>
         <div className={styles.searchGrid}>

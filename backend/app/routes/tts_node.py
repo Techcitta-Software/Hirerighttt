@@ -252,17 +252,20 @@ async def stream_speech(websocket: WebSocket) -> None:
 
     role = (websocket.query_params.get("role") or "")[:120]
     skills = websocket.query_params.get("skills")
-    session = streaming_stt.create_streaming_session(role=role, skills=skills)
+    session = None
     try:
+        session = streaming_stt.create_streaming_session(role=role, skills=skills)
         await session.start()
     except stt.SttUnavailable as exc:
         await websocket.send_json({"type": "unavailable", "detail": str(exc)})
-        await session.close()
+        if session is not None:
+            await session.close()
         await websocket.close(code=1000)
         return
     except Exception as exc:
         await websocket.send_json({"type": "error", "detail": str(exc)})
-        await session.close()
+        if session is not None:
+            await session.close()
         await websocket.close(code=1011)
         return
 
@@ -359,7 +362,10 @@ async def transcribe_speech(request: Request):
     audio_bytes = b""
 
     if "multipart/form-data" in content_type:
-        form = await request.form()
+        try:
+            form = await request.form()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid multipart form data.")
         upload = form.get("audio") or form.get("file")
         if upload is None or not hasattr(upload, "read"):
             raise HTTPException(status_code=400, detail="Send an audio file in the 'audio' field.")

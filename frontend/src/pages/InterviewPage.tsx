@@ -4018,8 +4018,21 @@ export function InterviewPage() {
           </motion.section>
         )}
 
-        {/* stage === 'analyzing' renders nothing: finish() hands off to /interview/complete within ~1.5s and the
-            scoring, recording upload and report work continue in the background. */}
+        {stage === 'analyzing' && (
+          <motion.section
+            key="analyzing"
+            className={styles.lobby}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            role="status"
+            aria-live="polite"
+            style={{ textAlign: 'center', padding: '48px 20px' }}
+          >
+            <p className={styles.eyebrow}>Wrapping up</p>
+            <h2>Saving your responses and preparing your report…</h2>
+          </motion.section>
+        )}
 
         {stage === 'results' && result && (
           <motion.section

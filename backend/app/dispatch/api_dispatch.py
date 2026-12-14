@@ -8,6 +8,7 @@ from app.db.finders import (
     find_employer_app_for,
     find_job,
     find_user,
+    find_user_by_phone,
     remove_job,
     session_items_for_email,
     vault_for_org,
@@ -418,7 +419,7 @@ def _session_start_payload(session_id: str, session: dict, *, resumed: bool = Fa
         "fallbackCount": sum(1 for q in questions if _is_fallback_question(q)),
         "total": session.get("totalTurns"),
         "questionIndex": index,
-        "question": questions[index] if questions else None,
+        "question": questions[index] if 0 <= index < len(questions) else (questions[-1] if questions else None),
         "questions": questions,
         "varietySeed": session.get("varietySeed"),
         "jdFirst": bool(session.get("jdFirst")),
@@ -1568,7 +1569,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 and not invite_token
                 and isinstance(profile, dict)
                 and profile.get("completedSteps") is not None
-                and int(profile.get("completedSteps") or 0) < 3
+                and _int_param(profile.get("completedSteps"), 0, lo=0, hi=100) < 3
                 and not str(profile.get("interviewNotes") or "").startswith("Scheduled:")
                 and not any(s.get("status") in ("active", "completed") for s in own_sessions)
             ):
@@ -1615,7 +1616,14 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                                     "level": reuse_session.get("level"),
                                     "jobDescription": reuse_session.get("jobDescription") or "",
                                     "history": reuse_session.get("history") or [],
-                                    "lastAnswer": str(((reuse_session.get("history") or [{}])[-1] or {}).get("answer") or ""),
+                                    "lastAnswer": str(
+                                        (
+                                            (reuse_session.get("history") or [{}])[-1]
+                                            if isinstance((reuse_session.get("history") or [{}])[-1], dict)
+                                            else {}
+                                        ).get("answer")
+                                        or ""
+                                    ),
                                     "accountName": account.get("name") if account else None,
                                     "varietySeed": str(reuse_session.get("varietySeed") or ""),
                                     "totalTurns": reuse_session.get("totalTurns") or ia.INTERVIEW_TURN_COUNT,
@@ -1696,7 +1704,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             job_record = find_job(db, str(body.get("jobId") or "")) if body.get("jobId") else None
             required_skills = (
                 [str(s) for s in body.get("primarySkills") or []]
-                if body.get("primarySkills")
+                if isinstance(body.get("primarySkills"), list) and body.get("primarySkills")
                 else (job_record or {}).get("requiredSkills") or []
             )
             effective_jd = job_description or (job_record or {}).get("jobDescription") or ""
@@ -1776,6 +1784,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     }
                 )
                 questions = batch["questions"]
+                if not questions:
+                    return _json(503, {"error": "Could not prepare interview questions.", "code": "LLM_QUESTION_FAILED"})
                 jd_first = bool(batch.get("jdFirst"))
                 first = questions[0]
                 session_fallback_turn = batch.get("fallbackTurn")
@@ -2092,7 +2102,9 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 raw_perms = org.get("permissions")
                 if not isinstance(raw_perms, dict):
                     raw_perms = (org.get("settings") or {}).get("permissions") if isinstance(org.get("settings"), dict) else {}
-                perms = {k: bool((raw_perms or {}).get(k, v)) for k, v in default_perms.items()}
+                if not isinstance(raw_perms, dict):
+                    raw_perms = {}
+                perms = {k: bool(raw_perms.get(k, v)) for k, v in default_perms.items()}
                 org_id = str(org.get("id") or "")
                 member_count = sum(1 for m in members if isinstance(m, dict) and str(m.get("organizationId") or "") == org_id)
                 return {
@@ -2140,6 +2152,15 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             phone = str((req_obj or {}).get("phone") or body.get("phone") or "").strip()
             if not target_email or not company_name or "@" not in target_email:
                 return _json(400, {"error": "Valid organization email and company name are required."})
+
+            if phone:
+                from app.auth_phone import is_valid_phone_input, normalize_phone
+
+                if is_valid_phone_input(phone):
+                    phone = normalize_phone(phone)
+                existing_phone_user = find_user_by_phone(db, phone)
+                if existing_phone_user and str(existing_phone_user.get("email") or "").lower() != target_email:
+                    return _json(409, {"error": "An account with this mobile number already exists."})
 
             temp_password = str(body.get("tempPassword") or "").strip() or f"Hr@{secrets.token_urlsafe(8)}9"
             now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -2271,6 +2292,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             existing_perms = org_obj.get("permissions") if isinstance(org_obj.get("permissions"), dict) else {}
             if not existing_perms and isinstance(org_obj.get("settings"), dict):
                 existing_perms = org_obj["settings"].get("permissions") or {}
+            if not isinstance(existing_perms, dict):
+                existing_perms = {}
             incoming_perms = body.get("permissions") if isinstance(body.get("permissions"), dict) else {}
             updated_perms = {
                 k: bool(incoming_perms.get(k, existing_perms.get(k, v)))
@@ -2371,8 +2394,9 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             # V-14: role, level (rubric difficulty) and profile come from the server's session / stored profile only.
             profile = await asyncio.to_thread(runtime.merge_interview_profile, db, email, None)
             # The server's own question list is authoritative; client-sent questions only if the session has none.
-            raw_questions = session.get("questions") or body.get("questions")
-            answers = [str(a)[:20000] for a in (body.get("answers") or [])[:50]]
+            raw_questions = session.get("questions") or (body.get("questions") if isinstance(body.get("questions"), list) else [])
+            raw_answers = body.get("answers") if isinstance(body.get("answers"), list) else []
+            answers = [str(a)[:20000] for a in raw_answers[:50]]
             role = str(session.get("role") or "Full Stack Engineer")
             level = str(session.get("level") or "1–3 years")
             questions = []

@@ -177,7 +177,7 @@ def _write_users(conn, objs: list[dict]) -> None:
             "primary_organization_id": u.get("primaryOrganizationId"),
             "status": u.get("status") or "active",
             "phone": u.get("phone"),
-            "created_at": u.get("createdAt"),
+            "created_at": u.get("createdAt") or None,
         }
         for u in objs
     ]
@@ -207,8 +207,8 @@ def _write_orgs(conn, objs: list[dict]) -> None:
             "billing_email": o.get("billingEmail"),
             "status": o.get("status") or "active",
             "settings": o.get("settings") or {},
-            "created_at": o.get("createdAt"),
-            "updated_at": o.get("updatedAt"),
+            "created_at": o.get("createdAt") or None,
+            "updated_at": o.get("updatedAt") or None,
         }
         for o in objs
     ]
@@ -234,7 +234,7 @@ def _write_members(conn, objs: list[dict]) -> None:
             "user_id": m["userId"],
             "role": m.get("role") or "recruiter",
             "invited_by_user_id": m.get("invitedByUserId"),
-            "joined_at": m.get("joinedAt"),
+            "joined_at": m.get("joinedAt") or None,
         }
         for m in objs
         if m.get("id") and m.get("organizationId") and m.get("userId")
@@ -260,9 +260,9 @@ def _write_subs(conn, objs: list[dict]) -> None:
             "organization_id": s["organizationId"],
             "plan_id": s.get("planId") or "plan-starter",
             "status": s.get("status") or "trialing",
-            "trial_ends_at": s.get("trialEndsAt"),
-            "created_at": s.get("createdAt"),
-            "updated_at": s.get("updatedAt"),
+            "trial_ends_at": s.get("trialEndsAt") or None,
+            "created_at": s.get("createdAt") or None,
+            "updated_at": s.get("updatedAt") or None,
         }
         for s in objs
         if s.get("id") and s.get("organizationId")
@@ -303,7 +303,7 @@ def _write_employer_apps(conn, objs: list[dict]) -> None:
             "candidate_user_id": a.get("candidateUserId"),
             "status": a.get("status") or "new",
             "data": a.get("data") or {},
-            "applied_at": a.get("appliedAt"),
+            "applied_at": a.get("appliedAt") or None,
         }
         for a in objs
         if a.get("id") and a.get("organizationId") and a.get("jobId")
@@ -573,7 +573,7 @@ def _upsert_applications(conn, items: list[tuple[str, Any]]) -> None:
             if app_id in seen:
                 continue
             seen.add(app_id)
-            rows.append({"id": app_id, "email": email, "data": a, "created_at": a.get("appliedAt") or a.get("createdAt")})
+            rows.append({"id": app_id, "email": email, "data": a, "created_at": (a.get("appliedAt") or a.get("createdAt")) or None})
         # Row by row: delete only applications this request had loaded and then removed (a withdraw), and upsert the
         # rest. Replacing the whole set lost an application written by a parallel request (two tabs / a retry).
         prev_ids = {_app_id(a) for a in (previous or []) if isinstance(a, dict) and _app_id(a)}

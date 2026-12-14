@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   availabilityLabel,
+  experienceLabel,
   resumeCertifications,
   resumeEducationEntries,
   resumeExperienceEntries,
@@ -31,19 +32,6 @@ type Props = {
 function shortDate(iso: string | undefined): string {
   const d = new Date(String(iso ?? ''))
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
-/** "2 looking away, 1 another person": what the proctoring flags were, for the tooltip and screen readers. */
-function proctoringBreakdown(row: IndexedApplicant): string {
-  const counts = row.applicant.interviewResult?.integrity?.proctoring?.counts
-  if (!counts) return ''
-  return [
-    counts.lookingSide ? `${counts.lookingSide} looking away` : '',
-    counts.multiplePeople ? `${counts.multiplePeople} another person` : '',
-    counts.noFace ? `${counts.noFace} no face` : '',
-  ]
-    .filter(Boolean)
-    .join(', ')
 }
 
 /** "Copy" next to a contact value: copies it and says so for two seconds (also to screen readers). */
@@ -110,7 +98,6 @@ export function ProfileDetails({ row, terms, contactVisible, rank = null, direct
   const interviewed = row.score !== null || Boolean(a.interviewResult)
   const showFit = row.fit !== null || !directory
   const showRank = Boolean(rank) || !directory
-  const breakdown = proctoringBreakdown(row)
 
   const jobTitles = Array.from(
     new Set(
@@ -128,13 +115,16 @@ export function ProfileDetails({ row, terms, contactVisible, rank = null, direct
     jobTitles.length ? null : { icon: 'user' as const, text: sourceLabel(a.recordSource), title: 'How they reached you' },
   ].filter((m): m is { icon: 'clock' | 'calendar' | 'user'; text: string; title: string } => Boolean(m))
 
+  const expLabel = experienceLabel(row)
+  const locLabel = row.headline.location || String((a as { currentLocation?: string }).currentLocation || '').trim()
+
   const hasResumeDetails = Boolean(
     about || skills.length || roles.length || projects.length || education.length || certifications.length || languages.length,
   )
 
   return (
     <div className={styles.profile} data-testid="profile-details">
-      <div className={styles.snap}>
+      <div className={styles.snap} data-testid="profile-interview">
         {interviewed ? (
           <dl className={styles.snapStats} aria-label="Interview summary">
             <div>
@@ -162,19 +152,6 @@ export function ProfileDetails({ row, terms, contactVisible, rank = null, direct
                 <dd>{row.fit !== null ? `${Math.round(row.fit)}%` : '—'}</dd>
               </div>
             ) : null}
-            <div>
-              <dt>Proctoring</dt>
-              <dd>
-                {row.flags > 0 ? (
-                  <span className={styles.flagText} title={breakdown || undefined} data-testid="proctor-deviated">
-                    <HrIcon name="warning" size={13} /> Deviated · {row.flags} flag{row.flags === 1 ? '' : 's'}
-                    {breakdown ? <span className="ds-sr-only">: {breakdown}</span> : null}
-                  </span>
-                ) : (
-                  <span className={styles.cleanText}>No flags</span>
-                )}
-              </dd>
-            </div>
           </dl>
         ) : (
           <p className={styles.snapEmpty}>
@@ -194,184 +171,198 @@ export function ProfileDetails({ row, terms, contactVisible, rank = null, direct
         ) : null}
       </div>
 
-      <div className={styles.metaBlock}>
-        <ul className={styles.metaList} aria-label="Activity">
-          {meta.map((m) => (
-            <li key={m.text} title={m.title || undefined}>
-              <HrIcon name={m.icon} size={14} /> {m.text}
-            </li>
-          ))}
-        </ul>
-        {jobTitles.length ? (
-          <div className={styles.appliedRow}>
-            <span className={styles.appliedLabel}>Applied to</span>
-            <ul className={styles.appliedChips} aria-label="Jobs applied to">
-              {jobTitles.map((t) => (
-                <li key={t} className={styles.jobChip}>
-                  <HrIcon name="briefcase" size={12} /> {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
+      <div className={styles.profileColumns}>
+        <div className={styles.profileMain}>
+          {about ? (
+            <Section id="about" title="About">
+              <p className={styles.profileText}>
+                <Highlighted text={about} terms={terms} />
+              </p>
+            </Section>
+          ) : null}
 
-      <Section id="contact" title="Contact">
-        <dl className={styles.contactGrid} data-testid="profile-contact">
-          <div>
-            <dt>Email</dt>
-            <dd>
-              {contactVisible ? (
-                <>
-                  <a href={`mailto:${a.candidateEmail}`}>{a.candidateEmail}</a>
-                  <CopyButton value={a.candidateEmail} label="email" />
-                </>
-              ) : (
-                <span className={styles.muted}>Not provided</span>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>Phone</dt>
-            <dd>
-              {a.candidatePhone ? (
-                <>
-                  <a href={phoneTelHref(a.candidatePhone)}>{formatPhoneForDisplay(a.candidatePhone)}</a>
-                  <CopyButton value={formatPhoneForDisplay(a.candidatePhone)} label="phone number" />
-                </>
-              ) : (
-                <span className={styles.muted}>Not provided</span>
-              )}
-            </dd>
-          </div>
-        </dl>
-      </Section>
+          {skills.length ? (
+            <Section
+              id="skills"
+              title="Key skills"
+              aside={hits ? `${hits} match${hits === 1 ? 'es' : ''} your search` : `${skills.length} skill${skills.length === 1 ? '' : 's'}`}
+            >
+              <ul className={styles.panelSkills} aria-label="Key skills">
+                {skills.map((s) =>
+                  hit(s) ? (
+                    <li key={s} className={`${styles.skillChip} ${styles.skillChipHit}`}>
+                      <HrIcon name="check" size={11} />
+                      <mark className={styles.markBare}>{s}</mark>
+                    </li>
+                  ) : (
+                    <li key={s} className={styles.skillChip}>
+                      {s}
+                    </li>
+                  ),
+                )}
+              </ul>
+            </Section>
+          ) : null}
 
-      {about ? (
-        <Section id="about" title="About">
-          <p className={styles.profileText}>
-            <Highlighted text={about} terms={terms} />
-          </p>
-        </Section>
-      ) : null}
+          {roles.length ? (
+            <Section id="experience" title="Work experience">
+              <ol className={styles.timeline}>
+                {roles.map((r, i) => (
+                  <li key={`${r.title}-${r.company}-${i}`} className={styles.timelineItem}>
+                    <span className={styles.timelineDot} aria-hidden="true" />
+                    <div className={styles.timelineHead}>
+                      <strong>
+                        <Highlighted text={r.title} terms={terms} />
+                      </strong>
+                      {r.company ? (
+                        <span className={styles.timelineCompany}>
+                          <Highlighted text={r.company} terms={terms} />
+                        </span>
+                      ) : null}
+                    </div>
+                    {r.period || r.location ? (
+                      <p className={styles.timelineMeta}>{[r.period, r.location].filter(Boolean).join(' · ')}</p>
+                    ) : null}
+                    {r.points.length ? (
+                      <ul className={styles.timelinePoints}>
+                        {r.points.map((p, j) => (
+                          <li key={j}>
+                            <Highlighted text={p} terms={terms} />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          ) : null}
 
-      {skills.length ? (
-        <Section
-          id="skills"
-          title="Key skills"
-          aside={hits ? `${hits} match${hits === 1 ? 'es' : ''} your search` : `${skills.length} skill${skills.length === 1 ? '' : 's'}`}
-        >
-          <ul className={styles.panelSkills} aria-label="Key skills">
-            {skills.map((s) =>
-              hit(s) ? (
-                <li key={s} className={`${styles.skillChip} ${styles.skillChipHit}`}>
-                  <HrIcon name="check" size={11} />
-                  <mark className={styles.markBare}>{s}</mark>
-                </li>
-              ) : (
-                <li key={s} className={styles.skillChip}>
-                  {s}
-                </li>
-              ),
-            )}
-          </ul>
-        </Section>
-      ) : null}
+          {projects.length ? (
+            <Section id="projects" title="Projects">
+              <ul className={styles.plainList}>
+                {projects.map((p) => (
+                  <li key={p}>
+                    <Highlighted text={p} terms={terms} />
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
 
-      {roles.length ? (
-        <Section id="experience" title="Work experience">
-          <ol className={styles.timeline}>
-            {roles.map((r, i) => (
-              <li key={`${r.title}-${r.company}-${i}`} className={styles.timelineItem}>
-                <span className={styles.timelineDot} aria-hidden="true" />
-                <div className={styles.timelineHead}>
-                  <strong>
-                    <Highlighted text={r.title} terms={terms} />
-                  </strong>
-                  {r.company ? (
-                    <span className={styles.timelineCompany}>
-                      <Highlighted text={r.company} terms={terms} />
-                    </span>
-                  ) : null}
+          {!hasResumeDetails ? (
+            <p className={styles.profileEmpty} data-testid="profile-empty">
+              <strong>No resume details on this profile yet.</strong>
+              {a.hasResumeFile ? ' Their uploaded file is in the Resume tab.' : ''}
+            </p>
+          ) : null}
+        </div>
+
+        <aside className={styles.profileSide} aria-label="Personal details and credentials">
+          <Section id="contact" title="Personal details">
+            <dl className={styles.contactGrid} data-testid="profile-contact">
+              <div>
+                <dt>Email</dt>
+                <dd>
+                  {contactVisible ? (
+                    <>
+                      <a href={`mailto:${a.candidateEmail}`}>{a.candidateEmail}</a>
+                      <CopyButton value={a.candidateEmail} label="email" />
+                    </>
+                  ) : (
+                    <span className={styles.muted}>Not provided</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Phone</dt>
+                <dd>
+                  {a.candidatePhone ? (
+                    <>
+                      <a href={phoneTelHref(a.candidatePhone)}>{formatPhoneForDisplay(a.candidatePhone)}</a>
+                      <CopyButton value={formatPhoneForDisplay(a.candidatePhone)} label="phone number" />
+                    </>
+                  ) : (
+                    <span className={styles.muted}>Not provided</span>
+                  )}
+                </dd>
+              </div>
+              {locLabel ? (
+                <div>
+                  <dt>Location</dt>
+                  <dd>{locLabel}</dd>
                 </div>
-                {r.period || r.location ? (
-                  <p className={styles.timelineMeta}>{[r.period, r.location].filter(Boolean).join(' · ')}</p>
-                ) : null}
-                {r.points.length ? (
-                  <ul className={styles.timelinePoints}>
-                    {r.points.map((p, j) => (
-                      <li key={j}>
-                        <Highlighted text={p} terms={terms} />
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        </Section>
-      ) : null}
+              ) : null}
+              {expLabel ? (
+                <div>
+                  <dt>Experience</dt>
+                  <dd>{expLabel}</dd>
+                </div>
+              ) : null}
+              {meta.map((m) => (
+                <div key={m.text}>
+                  <dt>{m.title || 'Timeline'}</dt>
+                  <dd>{m.text}</dd>
+                </div>
+              ))}
+            </dl>
+            {jobTitles.length ? (
+              <div className={styles.appliedRow} style={{ marginTop: 8 }}>
+                <span className={styles.appliedLabel}>Applied to</span>
+                <ul className={styles.appliedChips} aria-label="Jobs applied to">
+                  {jobTitles.map((t) => (
+                    <li key={t} className={styles.jobChip}>
+                      <HrIcon name="briefcase" size={12} /> {t}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </Section>
 
-      {projects.length ? (
-        <Section id="projects" title="Projects">
-          <ul className={styles.plainList}>
-            {projects.map((p) => (
-              <li key={p}>
-                <Highlighted text={p} terms={terms} />
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
+          {education.length ? (
+            <Section id="education" title="Education">
+              <ul className={styles.eduList}>
+                {education.map((e) => (
+                  <li key={e}>
+                    <HrIcon name="book" size={14} />
+                    <span>
+                      <Highlighted text={e} terms={terms} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
 
-      {education.length ? (
-        <Section id="education" title="Education">
-          <ul className={styles.eduList}>
-            {education.map((e) => (
-              <li key={e}>
-                <HrIcon name="book" size={14} />
-                <span>
-                  <Highlighted text={e} terms={terms} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
+          {certifications.length ? (
+            <Section id="certifications" title="Certifications">
+              <ul className={styles.eduList}>
+                {certifications.map((c) => (
+                  <li key={c}>
+                    <HrIcon name="shield-check" size={14} />
+                    <span>
+                      <Highlighted text={c} terms={terms} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
 
-      {certifications.length ? (
-        <Section id="certifications" title="Certifications">
-          <ul className={styles.eduList}>
-            {certifications.map((c) => (
-              <li key={c}>
-                <HrIcon name="shield-check" size={14} />
-                <span>
-                  <Highlighted text={c} terms={terms} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {languages.length ? (
-        <Section id="languages" title="Languages">
-          <ul className={styles.panelSkills} aria-label="Languages">
-            {languages.map((l) => (
-              <li key={l} className={styles.skillChip}>
-                {l}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      {!hasResumeDetails ? (
-        <p className={styles.profileEmpty} data-testid="profile-empty">
-          <strong>No resume details on this profile yet.</strong>
-          {a.hasResumeFile ? ' Their uploaded file is in the Resume tab.' : ''}
-        </p>
-      ) : null}
+          {languages.length ? (
+            <Section id="languages" title="Languages">
+              <ul className={styles.panelSkills} aria-label="Languages">
+                {languages.map((l) => (
+                  <li key={l} className={styles.skillChip}>
+                    {l}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
+        </aside>
+      </div>
     </div>
   )
 }

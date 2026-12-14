@@ -3,8 +3,6 @@ import {
   experienceLabel,
   interviewProgressLabel,
   keywordSnippet,
-  proctorFlagBreakdown,
-  proctorNotes,
   availabilityLabel,
   sourceLabel,
   type IndexedApplicant,
@@ -52,19 +50,6 @@ type Props = {
 function absoluteDate(iso: string): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
-function flagSummary(row: IndexedApplicant): string {
-  const breakdown = proctorFlagBreakdown(row.applicant)
-  if (breakdown.length) return `Proctoring flags: ${breakdown.join(', ')}`
-  const counts = row.applicant.interviewResult?.integrity?.proctoring?.counts
-  if (!counts) return `${row.flags} proctoring flag${row.flags === 1 ? '' : 's'}`
-  const parts = [
-    counts.lookingSide ? `${counts.lookingSide} looking away` : '',
-    counts.multiplePeople ? `${counts.multiplePeople} another person` : '',
-    counts.noFace ? `${counts.noFace} no face` : '',
-  ].filter(Boolean)
-  return parts.length ? `Proctoring flags: ${parts.join(', ')}` : `${row.flags} proctoring flags`
 }
 
 /** One result: who, what they know and how they interviewed, with the recruiter's actions. No contact details here. */
@@ -297,32 +282,6 @@ export const ApplicantTuple = memo(function ApplicantTuple({
             ) : (
               '—'
             )}
-          </dd>
-        </div>
-        )}
-        {directory && row.interview !== 'completed' ? null : (
-        <div>
-          <dt>Proctoring</dt>
-          <dd>
-            {row.interview !== 'completed' ? (
-              '—'
-            ) : row.flags > 0 ? (
-              <span className={styles.flagText} title={flagSummary(row)} data-testid="proctor-deviated">
-                <HrIcon name="warning" size={12} /> Deviated · {row.flags} flag{row.flags === 1 ? '' : 's'}
-                {/* The breakdown for keyboard and screen-reader users too, not only the mouse tooltip. */}
-                <span className="ds-sr-only">. {flagSummary(row)}</span>
-              </span>
-            ) : (
-              <span className={styles.cleanText}>No flags</span>
-            )}
-            {row.interview === 'completed'
-              ? proctorNotes(row.applicant).map((note) => (
-                  <span key={note} className={styles.flagText} data-testid="proctor-note">
-                    {' · '}
-                    {note}
-                  </span>
-                ))
-              : null}
           </dd>
         </div>
         )}
