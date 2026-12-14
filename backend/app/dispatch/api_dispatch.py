@@ -42,7 +42,7 @@ from app.db.uow import UnitOfWork
 from app.dispatch.context import DispatchContext
 from app.node_config import config, is_prod_like
 from app.proctoring.strip_proctoring import strip_interview_result_for_candidate
-from app.server import background, runtime
+from app.server import background, observability, runtime
 from app.services.ats_composite import compute_employer_interview_composite
 from app.server.json_safe import json_safe
 from app.services import audit
@@ -190,6 +190,18 @@ def _resume_key_prefix(key) -> str:
     return "/".join(parts[:2]) + "/" if parts else ""
 
 
+def _require_org_permission(tenant: dict[str, Any], permission: str) -> None:
+    """Enforce an organization permission flag, defaulting to True when absent."""
+    fn = getattr(runtime, "require_org_permission", None)
+    if callable(fn):
+        fn(tenant, permission)
+        return
+    org = (tenant or {}).get("organization") or {}
+    perms = org.get("permissions")
+    if isinstance(perms, dict) and perms.get(permission) is False:
+        raise HTTPException(status_code=403, detail=f"Organization permission '{permission}' is disabled.")
+
+
 def _vendor_recruiter_scope(access: dict) -> dict:
     user = access["user"]
     return {"createdByUserId": user.get("id"), "createdByEmail": user.get("email")}
@@ -200,25 +212,40 @@ def _is_open_vendor_job(job: dict | None) -> bool:
     return status in ("active", "published")
 
 
+def _ats_from_application(existing: dict | None) -> dict:
+    """Build a consistent ATS summary payload from an existing employer application record."""
+    if not isinstance(existing, dict):
+        return {"atsScore": None, "jdMatchScore": None, "matchedSkills": [], "missingSkills": []}
+    if isinstance(existing.get("ats"), dict):
+        return existing["ats"]
+    data = existing.get("data") if isinstance(existing.get("data"), dict) else {}
+    return {
+        "atsScore": existing.get("atsScore") if existing.get("atsScore") is not None else data.get("atsScore"),
+        "jdMatchScore": existing.get("jdMatchScore") if existing.get("jdMatchScore") is not None else data.get("jdMatchScore"),
+        "matchedSkills": existing.get("matchedSkills") or data.get("matchedSkills") or [],
+        "missingSkills": existing.get("missingSkills") or data.get("missingSkills") or [],
+    }
+
+
 async def _resolve_vendor_job_for_interview(db: dict, body: dict, email: str) -> dict:
     if body.get("applicationId"):
-        app = find_employer_app(db, str(body["applicationId"]))
+        app = await asyncio.to_thread(find_employer_app, db, str(body["applicationId"]))
         if not app:
             return {"error": {"status": 404, "message": "Application not found."}}
         if str(app.get("candidateEmail") or "").lower() != str(email or "").lower():
             return {"error": {"status": 403, "message": "This application does not belong to your account."}}
-        job = get_org_job(db, app["organizationId"], app["jobId"])
+        job = await asyncio.to_thread(get_org_job, db, app["organizationId"], app["jobId"])
         if not job and persistence_ready(config.database_url):
             await asyncio.to_thread(db_store.sync_open_jobs_from_database, config.database_url, db)
-            job = get_org_job(db, app["organizationId"], app["jobId"])
+            job = await asyncio.to_thread(get_org_job, db, app["organizationId"], app["jobId"])
         if not job:
             return {"error": {"status": 404, "message": "Job not found for this application."}}
         return {"job": job, "application": app}
     if body.get("jobId"):
-        job = find_job(db, str(body["jobId"]))
+        job = await asyncio.to_thread(find_job, db, str(body["jobId"]))
         if not job and persistence_ready(config.database_url):
             await asyncio.to_thread(db_store.sync_open_jobs_from_database, config.database_url, db)
-            job = find_job(db, str(body["jobId"]))
+            job = await asyncio.to_thread(find_job, db, str(body["jobId"]))
         if not job or not _is_open_vendor_job(job):
             return {"error": {"status": 404, "message": "Job not found or not open."}}
         return {"job": job, "application": None}
@@ -233,10 +260,10 @@ async def _link_invite_application(db: dict, invite: dict, email: str) -> dict |
     org_id = str(invite.get("organization_id") or "")
     if not job_id or not org_id:
         return None
-    job = get_org_job(db, org_id, job_id)
+    job = await asyncio.to_thread(get_org_job, db, org_id, job_id)
     if not job and persistence_ready(config.database_url):
         await asyncio.to_thread(db_store.sync_open_jobs_from_database, config.database_url, db)
-        job = get_org_job(db, org_id, job_id)
+        job = await asyncio.to_thread(get_org_job, db, org_id, job_id)
     if not job:
         return None
     existing = await asyncio.to_thread(find_employer_app_for, db, job_id, email)
@@ -803,6 +830,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         "applicationId": already.get("id"),
                         "alreadyApplied": True,
                         "job": public_job_payload(job),
+                        "ats": _ats_from_application(already),
                         "organizationId": job.get("organizationId"),
                     },
                 )
@@ -876,21 +904,26 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 except psycopg.errors.UniqueViolation:
                     # Double submit: a parallel request from this candidate created the application first (unique
                     # job_id + candidate_email). Nothing from this request is saved; answer with the existing one.
-                    def _existing_id() -> str | None:
+                    def _existing_row() -> tuple[str | None, dict | None]:
                         with db_store.db_pool(config.database_url).connection() as conn:
                             row = conn.execute(
-                                "SELECT id FROM employer_applications WHERE job_id = %s AND lower(candidate_email) = %s",
+                                "SELECT id, data FROM employer_applications WHERE job_id = %s AND lower(candidate_email) = %s",
                                 (job["id"], session_email),
                             ).fetchone()
-                        return (row or {}).get("id") if isinstance(row, dict) else (row[0] if row else None)
+                        if isinstance(row, dict):
+                            return row.get("id"), row.get("data") if isinstance(row.get("data"), dict) else None
+                        if row:
+                            return row[0], row[1] if len(row) > 1 and isinstance(row[1], dict) else None
+                        return None, None
 
-                    existing_id = await asyncio.to_thread(_existing_id)
+                    existing_id, existing_data = await asyncio.to_thread(_existing_row)
                     return _json(
                         200,
                         {
                             "applicationId": existing_id,
                             "alreadyApplied": True,
                             "job": public_job_payload(job),
+                            "ats": _ats_from_application({"data": existing_data} if existing_data else None),
                             "organizationId": job["organizationId"],
                         },
                     )
@@ -928,6 +961,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
         if method == "POST" and path == "/api/vendor/jobs":
             db = ctx.load_db()
             access = await runtime.require_employer_tenant(request, db)
+            _require_org_permission(access["tenant"], "canCreateJobs")
             body = await runtime.read_json_body(request)
             job: dict | None = None
             try:
@@ -970,10 +1004,16 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
         if method == "POST" and re.match(r"^/api/vendor/jobs/[^/]+/mark-deleted-for-candidates$", path):
             db = ctx.load_db()
             access = await runtime.require_employer_tenant(request, db)
+            _require_org_permission(access["tenant"], "canCreateJobs")
             job_id = path.split("/")[4]
             org_id = access["tenant"]["organization"]["id"]
+            member_role = (access["tenant"].get("membership") or {}).get("role")
             scope = _vendor_recruiter_scope(access)
-            job = get_org_job_for_recruiter(db, org_id, job_id, scope)
+            job = (
+                get_org_job(db, org_id, job_id)
+                if member_role in ("owner", "admin")
+                else get_org_job_for_recruiter(db, org_id, job_id, scope)
+            )
             if not job:
                 return _json(404, {"error": "Job not found."})
             marked = mark_candidate_job_applications_deleted(db, job_id, {"title": job.get("title"), "company": job.get("company")})
@@ -997,6 +1037,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             # Another organisation's job is a 404 (never reveal that it exists); a non-recruiter member is a 403.
             db = ctx.load_db()
             access = await runtime.require_employer_tenant(request, db)
+            _require_org_permission(access["tenant"], "canCreateJobs")
             body = await runtime.read_json_body(request)
             job_id = path.split("/")[4]
             org_id = access["tenant"]["organization"]["id"]
@@ -1044,15 +1085,21 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
         if method == "DELETE" and re.match(r"^/api/vendor/jobs/[^/]+$", path):
             db = ctx.load_db()
             access = await runtime.require_employer_tenant(request, db)
+            _require_org_permission(access["tenant"], "canCreateJobs")
             job_id = path.split("/")[4]
             org_id = access["tenant"]["organization"]["id"]
+            member_role = (access["tenant"].get("membership") or {}).get("role")
             scope = _vendor_recruiter_scope(access)
             try:
-                job = get_org_job_for_recruiter(db, org_id, job_id, scope)
-                marked = (
-                    mark_candidate_job_applications_deleted(db, job_id, {"title": job.get("title"), "company": job.get("company")})
-                    if job
-                    else {"updated": 0, "records": []}
+                job = await asyncio.to_thread(
+                    lambda: get_org_job(db, org_id, job_id)
+                    if member_role in ("owner", "admin")
+                    else get_org_job_for_recruiter(db, org_id, job_id, scope)
+                )
+                if not job:
+                    return _json(404, {"error": "Job not found."})
+                marked = mark_candidate_job_applications_deleted(
+                    db, job_id, {"title": job.get("title"), "company": job.get("company")}
                 )
                 removed = delete_vendor_job(db, org_id, job_id)
                 if persistence_ready(config.database_url):
@@ -1096,11 +1143,14 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
         if method == "GET" and path.startswith("/api/vendor/jobs/") and path.endswith("/applicants"):
             db = ctx.load_db()
             access = await runtime.require_employer_tenant(request, db)
+            _require_org_permission(access["tenant"], "canViewReports")
             if persistence_ready(config.database_url):
                 await asyncio.to_thread(db_store.sync_employer_applications_from_database, config.database_url, db)
             job_id = path.split("/")[4]
             scope = _vendor_recruiter_scope(access)
-            job = get_org_job_for_recruiter(db, access["tenant"]["organization"]["id"], job_id, scope)
+            job = await asyncio.to_thread(
+                get_org_job_for_recruiter, db, access["tenant"]["organization"]["id"], job_id, scope
+            )
             if not job:
                 return _json(404, {"error": "Job not found."})
             from app.services.vendor.applicant_ranking import rank_job_applicants
@@ -1160,6 +1210,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
         if method == "GET" and path == "/api/vendor/candidate-documents/resume":
             db = ctx.load_db()
             access = await runtime.require_employer_tenant(request, db)
+            _require_org_permission(access["tenant"], "canViewReports")
             candidate_email = str(request.query_params.get("email") or "").strip()
             candidate_user_id = str(request.query_params.get("userId") or "").strip()
             try:
@@ -1293,6 +1344,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
         if method == "GET" and path.startswith("/api/vendor/applicants/") and path.endswith("/report"):
             db = ctx.load_db()
             access = await runtime.require_employer_tenant(request, db)
+            _require_org_permission(access["tenant"], "canViewReports")
             app_id = path.split("/")[4]
             scope = _vendor_recruiter_scope(access)
             org_id_for_report = access["tenant"]["organization"]["id"]
@@ -1336,6 +1388,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
         if method == "GET" and re.match(r"^/api/vendor/applicants/[^/]+/interview-plan$", path):
             db = ctx.load_db()
             access = await runtime.require_employer_tenant(request, db)
+            _require_org_permission(access["tenant"], "canRunAiInterviews")
             app_id = path.split("/")[4]
             plan_org = access["tenant"]["organization"]["id"]
             # V-15: every uncached preview is a Gemini call on the shared key; cap it per organization.
@@ -1345,10 +1398,14 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             if not ctx.rate_limit(f"ivplan:{plan_org}", 40, 3_600_000):
                 return _json(429, {"error": "Too many interview previews this hour. Try again later."})
             scope = _vendor_recruiter_scope(access)
-            app = get_org_application_for_recruiter(db, access["tenant"]["organization"]["id"], app_id, scope)
+            app = await asyncio.to_thread(
+                get_org_application_for_recruiter, db, access["tenant"]["organization"]["id"], app_id, scope
+            )
             if not app:
                 return _json(404, {"error": "Applicant not found."})
-            job = get_org_job_for_recruiter(db, access["tenant"]["organization"]["id"], app["jobId"], scope)
+            job = await asyncio.to_thread(
+                get_org_job_for_recruiter, db, access["tenant"]["organization"]["id"], app["jobId"], scope
+            )
             jd = str((job or {}).get("jobDescription") or "")
             required = (job or {}).get("requiredSkills") or app.get("data", {}).get("primarySkills") or []
             applicant = app.get("data") or {}
@@ -1489,7 +1546,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         },
                     )
                 invite_token = str(body["inviteToken"])
-                if invite_attempt_used(ctx.load_db(), invite_token):
+                if await asyncio.to_thread(invite_attempt_used, ctx.load_db(), invite_token):
                     return _json(
                         409,
                         {
@@ -2086,50 +2143,51 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             if not is_admin_email(actor_email):
                 return _json(403, {"error": "Admin access required."})
             db = ctx.load_db()
-            org_requests = list(db.get("organizationRequests") or [])
-            contact_requests = list(db.get("contactRequests") or [])
-            orgs = list(db.get("organizations") or [])
-            members = list(db.get("organizationMembers") or [])
-            default_perms = {
-                "canCreateJobs": True,
-                "canInviteCandidates": True,
-                "canRunAiInterviews": True,
-                "canViewReports": True,
-                "canManageTeam": True,
-            }
 
-            def _org_payload(org: dict) -> dict:
-                raw_perms = org.get("permissions")
-                if not isinstance(raw_perms, dict):
-                    raw_perms = (org.get("settings") or {}).get("permissions") if isinstance(org.get("settings"), dict) else {}
-                if not isinstance(raw_perms, dict):
-                    raw_perms = {}
-                perms = {k: bool(raw_perms.get(k, v)) for k, v in default_perms.items()}
-                org_id = str(org.get("id") or "")
-                member_count = sum(1 for m in members if isinstance(m, dict) and str(m.get("organizationId") or "") == org_id)
-                return {
-                    "id": org_id,
-                    "name": org.get("name") or "",
-                    "slug": org.get("slug") or "",
-                    "billingEmail": org.get("billingEmail") or "",
-                    "status": org.get("status") or "active",
-                    "memberCount": member_count,
-                    "permissions": perms,
-                    "createdAt": org.get("createdAt") or "",
-                    "updatedAt": org.get("updatedAt") or "",
+            def _build_overview() -> dict:
+                org_requests = list(db.get("organizationRequests") or [])
+                contact_requests = list(db.get("contactRequests") or [])
+                orgs = list(db.get("organizations") or [])
+                members = list(db.get("organizationMembers") or [])
+                default_perms = {
+                    "canCreateJobs": True,
+                    "canInviteCandidates": True,
+                    "canRunAiInterviews": True,
+                    "canViewReports": True,
+                    "canManageTeam": True,
                 }
 
-            return _json(
-                200,
-                {
+                def _org_payload(org: dict) -> dict:
+                    raw_perms = org.get("permissions")
+                    if not isinstance(raw_perms, dict):
+                        raw_perms = (org.get("settings") or {}).get("permissions") if isinstance(org.get("settings"), dict) else {}
+                    if not isinstance(raw_perms, dict):
+                        raw_perms = {}
+                    perms = {k: bool(raw_perms.get(k, v)) for k, v in default_perms.items()}
+                    org_id = str(org.get("id") or "")
+                    member_count = sum(1 for m in members if isinstance(m, dict) and str(m.get("organizationId") or "") == org_id)
+                    return {
+                        "id": org_id,
+                        "name": org.get("name") or "",
+                        "slug": org.get("slug") or "",
+                        "billingEmail": org.get("billingEmail") or "",
+                        "status": org.get("status") or "active",
+                        "memberCount": member_count,
+                        "permissions": perms,
+                        "createdAt": org.get("createdAt") or "",
+                        "updatedAt": org.get("updatedAt") or "",
+                    }
+
+                return {
                     "organizationRequests": org_requests,
                     "contactRequests": contact_requests,
                     "organizations": [_org_payload(o) for o in orgs if isinstance(o, dict)],
                     "organizationsCount": len(orgs),
                     "pendingRequestsCount": sum(1 for r in org_requests if (r or {}).get("status") == "pending"),
                     "openContactsCount": sum(1 for c in contact_requests if (c or {}).get("status", "new") != "resolved"),
-                },
-            )
+                }
+
+            return _json(200, await asyncio.to_thread(_build_overview))
 
         if method == "POST" and path == "/api/admin/organizations/provision":
             from app.admin_account import is_admin_email
@@ -2158,20 +2216,20 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
 
                 if is_valid_phone_input(phone):
                     phone = normalize_phone(phone)
-                existing_phone_user = find_user_by_phone(db, phone)
+                existing_phone_user = await asyncio.to_thread(find_user_by_phone, db, phone)
                 if existing_phone_user and str(existing_phone_user.get("email") or "").lower() != target_email:
                     return _json(409, {"error": "An account with this mobile number already exists."})
 
             temp_password = str(body.get("tempPassword") or "").strip() or f"Hr@{secrets.token_urlsafe(8)}9"
             now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            user = find_user(db, email=target_email)
-            pw_hash = hash_password(temp_password)
+            user = await asyncio.to_thread(find_user, db, email=target_email)
+            pw_hash = await asyncio.to_thread(hash_password, temp_password)
             if not user:
                 user = {
                     "id": f"org-user-{secrets.token_hex(6)}",
                     "name": target_name or company_name,
                     "email": target_email,
-                    "phone": phone,
+                    "phone": phone or None,
                     "passwordHash": pw_hash,
                     "role": "employer",
                     "companyName": company_name,
@@ -2221,7 +2279,10 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             origin = (os.environ.get("PUBLIC_APP_URL") or "").strip().rstrip("/") or trusted_request_origin(request) or "http://localhost:5173"
             login_url = f"{origin}/login?role=employer"
             email_sent = False
-            if smtp_configured():
+            email_error: str | None = None
+            if not smtp_configured():
+                email_error = "SMTP/mail provider is not configured (set SMTP_EMAIL & SMTP_APP_PASSWORD or RESEND_API_KEY)."
+            else:
                 from html import escape
 
                 try:
@@ -2246,7 +2307,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         ),
                     )
                     email_sent = True
-                except Exception:
+                except Exception as exc:
+                    email_error = str(exc) or exc.__class__.__name__
                     logger.warning("Failed to email credentials to %s", target_email, exc_info=True)
             return _json(
                 200,
@@ -2256,6 +2318,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                     "companyName": company_name,
                     "tempPassword": temp_password,
                     "emailSent": email_sent,
+                    "emailError": email_error,
                     "request": req_obj,
                 },
             )
@@ -2325,6 +2388,83 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                 },
             )
 
+        if method == "POST" and path == "/api/admin/organizations/delete":
+            from app.admin_account import is_admin_email
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            body = await runtime.read_json_body(request)
+            org_id = str(body.get("organizationId") or "").strip()
+            if not org_id:
+                return _json(400, {"error": "organizationId is required."})
+            db = ctx.load_db()
+            orgs = db.get("organizations") or []
+            org_obj = next(
+                (o for o in orgs if isinstance(o, dict) and str(o.get("id") or "") == org_id),
+                None,
+            )
+            if not org_obj:
+                return _json(404, {"error": "Organization not found."})
+
+            def _remove_matching(coll, pred) -> int:
+                if not isinstance(coll, list) and not hasattr(coll, "remove_obj"):
+                    return 0
+                targets = [item for item in list(coll) if isinstance(item, dict) and pred(item)]
+                for target in targets:
+                    if hasattr(coll, "remove_obj"):
+                        coll.remove_obj(target)
+                    else:
+                        coll.remove(target)
+                return len(targets)
+
+            members = db.get("organizationMembers")
+            affected_user_ids = {
+                str(m.get("userId") or "")
+                for m in (members or [])
+                if isinstance(m, dict) and str(m.get("organizationId") or "") == org_id and m.get("userId")
+            }
+            _remove_matching(members, lambda m: str(m.get("organizationId") or "") == org_id)
+            _remove_matching(db.get("organizationSubscriptions"), lambda s: str(s.get("organizationId") or "") == org_id)
+            remaining_org_users = {
+                str(m.get("userId") or "")
+                for m in (db.get("organizationMembers") or [])
+                if isinstance(m, dict) and m.get("userId")
+            }
+            for u in db.get("users") or []:
+                if not isinstance(u, dict):
+                    continue
+                uid = str(u.get("id") or "")
+                if str(u.get("primaryOrganizationId") or "") == org_id:
+                    u["primaryOrganizationId"] = None
+                if uid in affected_user_ids and uid not in remaining_org_users and not is_admin_email(u.get("email")):
+                    u["status"] = "suspended"
+            _remove_matching(orgs, lambda o: str(o.get("id") or "") == org_id)
+            await ctx.save_db(db)
+            return _json(200, {"ok": True, "deletedId": org_id})
+
+        if method == "POST" and path == "/api/admin/organizations/request/delete":
+            from app.admin_account import is_admin_email
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            body = await runtime.read_json_body(request)
+            req_id = str(body.get("requestId") or "").strip()
+            if not req_id:
+                return _json(400, {"error": "requestId is required."})
+            db = ctx.load_db()
+            reqs = db.get("organizationRequests")
+            target = next((r for r in (reqs or []) if isinstance(r, dict) and str(r.get("id") or "") == req_id), None)
+            if not target:
+                return _json(404, {"error": "Organization request not found."})
+            if hasattr(reqs, "remove_obj"):
+                reqs.remove_obj(target)
+            elif isinstance(reqs, list):
+                reqs.remove(target)
+            await ctx.save_db(db)
+            return _json(200, {"ok": True, "deletedId": req_id})
+
         if method == "POST" and path == "/api/admin/organizations/reject":
             from app.admin_account import is_admin_email
 
@@ -2358,9 +2498,70 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             if not item:
                 return _json(404, {"error": "Contact entry not found."})
             item["status"] = status_val
+            if "adminRead" in body:
+                item["adminRead"] = bool(body.get("adminRead"))
+            elif status_val in ("in_review", "resolved"):
+                item["adminRead"] = True
             item["updatedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             await ctx.save_db(db)
             return _json(200, {"ok": True, "contact": item})
+
+        if method == "POST" and path == "/api/admin/contacts/delete":
+            from app.admin_account import is_admin_email
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            body = await runtime.read_json_body(request)
+            contact_id = str(body.get("id") or "").strip()
+            if not contact_id:
+                return _json(400, {"error": "id is required."})
+            db = ctx.load_db()
+            contacts = db.get("contactRequests")
+            item = next((c for c in (contacts or []) if isinstance(c, dict) and str(c.get("id") or "") == contact_id), None)
+            if not item:
+                return _json(404, {"error": "Contact entry not found."})
+            if hasattr(contacts, "remove_obj"):
+                contacts.remove_obj(item)
+            elif isinstance(contacts, list):
+                contacts.remove(item)
+            await ctx.save_db(db)
+            return _json(200, {"ok": True, "deletedId": contact_id})
+
+        if method == "POST" and path == "/api/admin/notifications/read":
+            from app.admin_account import is_admin_email
+
+            actor_email = await runtime.require_auth_email(request)
+            if not is_admin_email(actor_email):
+                return _json(403, {"error": "Admin access required."})
+            body = await runtime.read_json_body(request)
+            mark_all = bool(body.get("all"))
+            raw_ids = body.get("ids") if isinstance(body.get("ids"), list) else []
+            id_set = {str(x) for x in raw_ids if x}
+            now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            db = ctx.load_db()
+            updated = 0
+            for r in db.get("organizationRequests") or []:
+                if not isinstance(r, dict):
+                    continue
+                rid = str(r.get("id") or "")
+                if mark_all or f"org:{rid}" in id_set or rid in id_set:
+                    if not r.get("adminRead"):
+                        r["adminRead"] = True
+                        r["updatedAt"] = now_iso
+                        updated += 1
+            for c in db.get("contactRequests") or []:
+                if not isinstance(c, dict):
+                    continue
+                cid = str(c.get("id") or "")
+                if mark_all or f"contact:{cid}" in id_set or cid in id_set:
+                    if not c.get("adminRead"):
+                        c["adminRead"] = True
+                        c["updatedAt"] = now_iso
+                        updated += 1
+            if updated:
+                await ctx.save_db(db)
+            return _json(200, {"ok": True, "updated": updated})
 
         if method == "POST" and path == "/api/interview/score":
             email = await runtime.require_auth_email(request)
@@ -2592,15 +2793,10 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             return _json(201, {"applications": db["applications"][email], "application": record})
 
         if method == "GET" and path == "/api/talent/search":
-            email = await runtime.require_auth_email(request)
             db = ctx.load_db()
-            user = await asyncio.to_thread(find_user, db, email=email)
-            if not user or user.get("role") != "employer":
-                return _json(403, {"error": "Employer account required for talent search."})
-            tenant = await asyncio.to_thread(runtime.tenant_context_for_user, db, user)
+            access = await runtime.require_employer_tenant(request, db)
+            tenant = access["tenant"]
             org_id = _org_id(tenant)
-            if not org_id:
-                return _json(403, {"error": "No organization linked to this employer account."})
             if not ctx.rate_limit(f"talent-search:{org_id}", 120, 3_600_000):
                 return _json(429, {"error": "Too many searches this hour. Try again later."})
             params = request.query_params
@@ -3231,6 +3427,8 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             if access.get("status") == "invalid":
                 return _json(410, {"error": "This invitation has an invalid schedule. Ask for a new link."})
             db = ctx.load_db()
+            if await asyncio.to_thread(invite_attempt_used, db, token):
+                access = {**access, "status": "completed", "canStart": False, "reason": "already_completed"}
             org_id = row.get("organization_id")
             job = await asyncio.to_thread(get_org_job, db, org_id, row.get("job_id")) if org_id and row.get("job_id") else None
             app = (
@@ -3312,6 +3510,7 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
                         "contextSource": ctx_json.get("source"),
                         "status": access.get("status"),
                         "canStart": access.get("canStart"),
+                        "reason": access.get("reason"),
                         "canReschedule": can_reschedule,
                         # Latest reminder for this slot (emailed, or recorded in-app while email is off).
                         "reminder": _invite_reminder_info(row) if is_invitee else None,
@@ -3321,15 +3520,11 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
             )
 
         if method == "GET" and path.startswith("/api/talent/candidates/"):
-            email = await runtime.require_auth_email(request)
             db = ctx.load_db()
-            user = await asyncio.to_thread(find_user, db, email=email)
-            if not user or user.get("role") != "employer":
-                return _json(403, {"error": "Employer account required."})
-            tenant = await asyncio.to_thread(runtime.tenant_context_for_user, db, user)
+            access = await runtime.require_employer_tenant(request, db)
+            tenant = access["tenant"]
+            _require_org_permission(tenant, "canViewReports")
             org_id = _org_id(tenant)
-            if not org_id:
-                return _json(403, {"error": "No organization linked to this employer account."})
             user_id = path.replace("/api/talent/candidates/", "").split("/")[0][:64]
             candidate = await get_candidate_talent_by_id(config.database_url, org_id, user_id)
             if not candidate:
@@ -3343,9 +3538,10 @@ async def handle_api_dispatch(request: Request, ctx: DispatchContext) -> Respons
         return _json(exc.status_code, {"error": exc.detail})
     except NotImplementedError as exc:
         return _json(501, {"error": str(exc)})
-    except Exception:
+    except Exception as exc:
         # Never swallow errors silently: without this line a failing endpoint is invisible in production logs.
         logger.exception("API dispatch failed for %s %s", method, path)
+        observability.capture_exception(exc)
         return _json(500, {"error": "Server error"})
 
     from app.dispatch.schedule_routes import try_schedule_routes

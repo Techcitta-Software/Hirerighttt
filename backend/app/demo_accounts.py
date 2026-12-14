@@ -8,7 +8,7 @@ from app.auth_passwords import hash_password, verify_password
 from app.db.finders import find_user, memberships_for_user
 from app.db.saas_helpers import provision_employer_tenant
 from app.db.talent_index import upsert_candidate_talent
-from app.node_config import config
+from app.node_config import config, is_prod_like
 
 DEMO_SEED_USERS = (
     {
@@ -41,7 +41,7 @@ DEMO_SEED_USERS = (
 
 def seed_demo_users_if_needed(db: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     db, admin_changed = ensure_single_admin_user(db)
-    if not config.allow_demo_accounts:
+    if is_prod_like or not config.allow_demo_accounts:
         return db, admin_changed
     db.setdefault("users", [])
     changed = admin_changed

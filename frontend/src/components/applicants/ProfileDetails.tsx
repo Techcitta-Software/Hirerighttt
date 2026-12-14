@@ -78,7 +78,7 @@ function Section({ id, title, aside, children }: { id: string; title: string; as
  * languages). Everything comes from the application, the interview and the resume; nothing is guessed, and a section
  * with nothing to show is left out.
  */
-export function ProfileDetails({ row, terms, contactVisible, rank = null, directory = false, onOpenReport }: Props) {
+export function ProfileDetails({ row, terms, contactVisible }: Props) {
   const a = row.applicant
   const text = a.resumeText
   const roles = useMemo(() => resumeExperienceEntries(text), [text])
@@ -94,10 +94,6 @@ export function ProfileDetails({ row, terms, contactVisible, rank = null, direct
   }
   const skills = [...row.skills].sort((x, y) => Number(hit(y)) - Number(hit(x)))
   const hits = terms.length ? skills.filter(hit).length : 0
-
-  const interviewed = row.score !== null || Boolean(a.interviewResult)
-  const showFit = row.fit !== null || !directory
-  const showRank = Boolean(rank) || !directory
 
   const jobTitles = Array.from(
     new Set(
@@ -124,53 +120,6 @@ export function ProfileDetails({ row, terms, contactVisible, rank = null, direct
 
   return (
     <div className={styles.profile} data-testid="profile-details">
-      <div className={styles.snap} data-testid="profile-interview">
-        {interviewed ? (
-          <dl className={styles.snapStats} aria-label="Interview summary">
-            <div>
-              <dt>Interview score</dt>
-              <dd>
-                {row.score !== null ? (
-                  <>
-                    <strong>{Math.round(row.score)}</strong>
-                    <span className={styles.snapMax}>/100</span>
-                  </>
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-            {showRank ? (
-              <div>
-                <dt>Rank</dt>
-                <dd>{rank ? `#${rank.rank} of ${rank.total}` : '—'}</dd>
-              </div>
-            ) : null}
-            {showFit ? (
-              <div>
-                <dt>Skills fit</dt>
-                <dd>{row.fit !== null ? `${Math.round(row.fit)}%` : '—'}</dd>
-              </div>
-            ) : null}
-          </dl>
-        ) : (
-          <p className={styles.snapEmpty}>
-            <HrIcon name="mic" size={16} />
-            <span>
-              <strong>Not interviewed yet.</strong>{' '}
-              {contactVisible
-                ? 'Invite them to the AI interview to see a score, rank and skills fit here.'
-                : 'Their score, rank and skills fit appear here once they finish an AI interview.'}
-            </span>
-          </p>
-        )}
-        {interviewed ? (
-          <button type="button" className={styles.snapLink} onClick={onOpenReport}>
-            View interview report <HrIcon name="arrow-right" size={13} />
-          </button>
-        ) : null}
-      </div>
-
       <div className={styles.profileColumns}>
         <div className={styles.profileMain}>
           {about ? (

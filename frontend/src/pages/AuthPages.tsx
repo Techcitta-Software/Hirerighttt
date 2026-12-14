@@ -476,13 +476,11 @@ export function LoginPage({
     try {
       const roleParam = new URLSearchParams(location.search).get('role')
       const loginExpectedRole: RoleType | undefined =
-        (roleParam === 'employer' || roleParam === 'recruiter' || roleParam === 'vendor'
+        roleParam === 'employer' || roleParam === 'recruiter' || roleParam === 'vendor'
           ? 'employer'
           : roleParam === 'jobseeker' || roleParam === 'candidate'
             ? 'jobseeker'
-            : targetEmail.includes('employer') || targetEmail.includes('admin')
-              ? 'employer'
-              : undefined)
+            : undefined
       const { user, error: authError } = await authenticateWithEmailPassword(
         targetEmail,
         loginPassword,
@@ -1501,7 +1499,6 @@ export function SettingsPage() {
 export function ForceChangePasswordPage() {
   const navigate = useNavigate()
   const user = getUser()
-  const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
@@ -1509,8 +1506,9 @@ export function ForceChangePasswordPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!currentPassword || !newPassword) {
-      setError('Enter your temporary password and a new password.')
+    if (saving) return
+    if (!newPassword) {
+      setError('Enter a new password.')
       return
     }
     const ruleErr = passwordRuleError(newPassword)
@@ -1525,12 +1523,16 @@ export function ForceChangePasswordPage() {
     setError('')
     setSaving(true)
     try {
-      await apiChangePassword(currentPassword, newPassword)
+      await apiChangePassword(undefined, newPassword)
+      clearSessionValidationCache()
       if (user) {
         persistLoggedInUser({ ...user, mustChangePassword: false })
         saveUser({ ...user, mustChangePassword: false }, true, false)
       }
-      navigate(user?.role === 'employer' ? '/employer/dashboard' : '/dashboard', { replace: true })
+      navigate(
+        isAdminUser() ? '/admin' : user?.role === 'employer' ? '/employer/dashboard' : '/dashboard',
+        { replace: true },
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update password.')
     } finally {
@@ -1551,16 +1553,6 @@ export function ForceChangePasswordPage() {
           </div>
           <form className={styles.form} onSubmit={handleSubmit} noValidate aria-busy={saving || undefined}>
             <div className={styles.field}>
-              <label htmlFor="force-cur-pw">Temporary password</label>
-              <PasswordInput
-                id="force-cur-pw"
-                inputClassName={styles.formInput}
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                autoComplete="current-password"
-              />
-            </div>
-            <div className={styles.field}>
               <label htmlFor="force-new-pw">New password</label>
               <PasswordInput
                 id="force-new-pw"
@@ -1572,7 +1564,7 @@ export function ForceChangePasswordPage() {
               <p className={styles.hint}>{PASSWORD_RULE_TEXT}.</p>
             </div>
             <div className={styles.field}>
-              <label htmlFor="force-confirm-pw">Confirm new password</label>
+              <label htmlFor="force-confirm-pw">Confirm password</label>
               <PasswordInput
                 id="force-confirm-pw"
                 inputClassName={styles.formInput}

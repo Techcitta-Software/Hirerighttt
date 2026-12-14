@@ -7,6 +7,7 @@ import { defaultSlot, slotError, toLocalInputValue } from './inviteSlot'
 export type InviteChoice = { kind: 'open' } | { kind: 'scheduled'; scheduledStart: string; durationMinutes: number }
 
 type Props = {
+  applicantId?: string
   candidateName: string
   busy?: boolean
   onSubmit: (choice: InviteChoice) => void
@@ -17,7 +18,8 @@ type Props = {
 const DURATIONS = [20, 30, 45, 60]
 
 /** Row / profile "Invite": an open link the candidate can use any time, or a date and time slot. */
-export function InviteApplicantDialog({ candidateName, busy = false, onSubmit, onClose, now: nowProp }: Props) {
+export function InviteApplicantDialog({ applicantId, candidateName, busy = false, onSubmit, onClose, now: nowProp }: Props) {
+  const canSchedule = !applicantId || !applicantId.startsWith('talent-')
   const [now] = useState(() => nowProp ?? Date.now())
   const [kind, setKind] = useState<'open' | 'scheduled'>('open')
   const [slot, setSlot] = useState(() => defaultSlot(now))
@@ -29,7 +31,7 @@ export function InviteApplicantDialog({ candidateName, busy = false, onSubmit, o
   function submit(e: FormEvent) {
     e.preventDefault()
     if (busy) return
-    if (kind === 'open') {
+    if (!canSchedule || kind === 'open') {
       onSubmit({ kind: 'open' })
       return
     }
@@ -69,15 +71,17 @@ export function InviteApplicantDialog({ candidateName, busy = false, onSubmit, o
               <span className={styles.inviteHint}>They can start any time in the next 7 days.</span>
             </span>
           </label>
-          <label className={styles.inviteChoice}>
-            <input type="radio" name="invite-kind" checked={kind === 'scheduled'} onChange={() => setKind('scheduled')} />
-            <span>
-              <strong>Pick a date and time</strong>
-              <span className={styles.inviteHint}>The link opens at that time and they have 15 minutes to join.</span>
-            </span>
-          </label>
+          {canSchedule ? (
+            <label className={styles.inviteChoice}>
+              <input type="radio" name="invite-kind" checked={kind === 'scheduled'} onChange={() => setKind('scheduled')} />
+              <span>
+                <strong>Pick a date and time</strong>
+                <span className={styles.inviteHint}>The link opens at that time and they have 15 minutes to join.</span>
+              </span>
+            </label>
+          ) : null}
         </fieldset>
-        {kind === 'scheduled' ? (
+        {canSchedule && kind === 'scheduled' ? (
           <div className={styles.inviteSlotRow}>
             <label>
               <span>Date and time</span>
@@ -115,7 +119,7 @@ export function InviteApplicantDialog({ candidateName, busy = false, onSubmit, o
             Cancel
           </button>
           <button type="submit" className={`${styles.actBtn} ${styles.actPrimary}`} disabled={busy} aria-busy={busy}>
-            {busy ? 'Sending…' : kind === 'open' ? 'Send link' : 'Schedule interview'}
+            {busy ? 'Sending…' : !canSchedule || kind === 'open' ? 'Send link' : 'Schedule interview'}
           </button>
         </div>
       </form>

@@ -31,7 +31,7 @@ import { finalizePendingJobApplication, getPendingJob } from '../lib/pendingJobA
 import { sendOnboardingConfirmationEmail } from '../lib/scheduleInterviewConfirmation'
 import { beginImmediateInterview } from '../lib/interviewTestMode'
 import { evaluateInterviewReadiness } from '../lib/interviewReadiness'
-import { consumeInviteReturn } from '../lib/inviteReturn'
+import { consumeInviteReturn, peekInviteReturn } from '../lib/inviteReturn'
 import { easeOut, fadeUp, stepPanel } from '../motion/variants'
 import styles from './ProfileWizard.module.css'
 
@@ -99,14 +99,23 @@ export function ProfileWizard() {
     let cancelled = false
     const saved = getProfile()
     const email = getUser()?.email
-    if (isOnboardingComplete(saved) || hasInterviewStartedOrBooked(saved, email)) {
+    const allowInviteResumeUpload = (profile: ReturnType<typeof getProfile>) =>
+      (Boolean(peekInviteReturn()) || stepParam === 1) && !profile?.resumeText?.trim()
+
+    if (
+      isOnboardingComplete(saved) ||
+      (hasInterviewStartedOrBooked(saved, email) && !allowInviteResumeUpload(saved))
+    ) {
       navigate('/dashboard', { replace: true })
       return
     }
     void restoreOnboardingFromServer().then(() => {
       if (cancelled) return
       const refreshed = getProfile()
-      if (isOnboardingComplete(refreshed) || hasInterviewStartedOrBooked(refreshed, getUser()?.email)) {
+      if (
+        isOnboardingComplete(refreshed) ||
+        (hasInterviewStartedOrBooked(refreshed, getUser()?.email) && !allowInviteResumeUpload(refreshed))
+      ) {
         navigate('/dashboard', { replace: true })
       }
     })
@@ -193,7 +202,13 @@ export function ProfileWizard() {
   }
 
   async function handleSaveExit() {
-    await persist('Progress saved. You can come back anytime.')
+    const existingCompletedSteps = getProfile()?.completedSteps ?? 0
+    const legacyFromUi =
+      completedThrough >= 1 && completedThrough <= 3
+        ? legacyCompletedAfterUiStep(completedThrough as WizardStep)
+        : 0
+    const nextCompleted = Math.max(existingCompletedSteps, legacyFromUi)
+    await persist('Progress saved. You can come back anytime.', nextCompleted)
   }
 
   async function handleContinue() {

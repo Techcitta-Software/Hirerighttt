@@ -50,7 +50,9 @@ def test_single_env_admin_account_and_org_provisioning_flow(monkeypatch, tmp_pat
     sessions: dict[str, str] = {}
 
     async def fake_read_json(req):
-        return json.loads(req._raw.decode("utf-8"))
+        if hasattr(req, "_raw"):
+            return json.loads(req._raw.decode("utf-8"))
+        return json.loads((await req.body()).decode("utf-8") or "{}")
 
     async def fake_require_auth(req):
         tok = (req.headers.get("authorization") or "").replace("Bearer ", "").strip()
@@ -131,6 +133,8 @@ def test_single_env_admin_account_and_org_provisioning_flow(monkeypatch, tmp_pat
         assert prov["ok"] is True
         assert prov["email"] == "riya@acmehiring.com"
         assert prov["tempPassword"]
+        assert prov["emailSent"] is False
+        assert "not configured" in (prov["emailError"] or "").lower()
         org_user = next(u for u in db["users"] if u["email"] == "riya@acmehiring.com")
         assert org_user["mustChangePassword"] is True
         assert org_user["role"] == "employer"
@@ -173,5 +177,247 @@ def test_single_env_admin_account_and_org_provisioning_flow(monkeypatch, tmp_pat
         assert updated_org["status"] == "suspended"
         assert updated_org["permissions"]["canCreateJobs"] is False
         assert updated_org["permissions"]["canInviteCandidates"] is True
+        return prov["tempPassword"]
 
-    asyncio.run(run_flow())
+    temp_password = asyncio.run(run_flow())
+
+    # 8. First login with tempPassword -> mustChangePassword=True -> forced change-password -> login with new password
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    async def fake_save_db(next_db):
+        if next_db is not db:
+            db.clear()
+            db.update(next_db)
+
+    async def fake_register_session(token: str, email: str) -> None:
+        sessions[token] = email
+
+    monkeypatch.setattr(runtime, "load_db", lambda: db)
+    monkeypatch.setattr(runtime, "save_db", fake_save_db)
+    monkeypatch.setattr(runtime, "register_session", fake_register_session)
+    monkeypatch.setattr(runtime, "rate_limit", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(runtime, "forget_sessions", lambda **_kwargs: None)
+
+    with TestClient(app) as client:
+        login_res = client.post(
+            "/api/login",
+            json={
+                "email": "riya@acmehiring.com",
+                "password": temp_password,
+                "expectedRole": "employer",
+            },
+        )
+        assert login_res.status_code == 200, login_res.text
+        login_body = login_res.json()
+        assert login_body["user"]["mustChangePassword"] is True
+        assert login_body["user"]["role"] == "employer"
+        first_token = login_body["token"]
+
+        me_res = client.get("/api/me?lite=1", headers={"authorization": f"Bearer {first_token}"})
+        assert me_res.status_code == 200, me_res.text
+        assert me_res.json()["user"]["mustChangePassword"] is True
+
+        same_pw_res = client.post(
+            "/api/password/change",
+            json={"newPassword": temp_password},
+            headers={"authorization": f"Bearer {first_token}"},
+        )
+        assert same_pw_res.status_code == 400
+
+        change_res = client.post(
+            "/api/password/change",
+            json={"newPassword": "RiyaNewPass#2026"},
+            headers={"authorization": f"Bearer {first_token}"},
+        )
+        assert change_res.status_code == 200, change_res.text
+        change_body = change_res.json()
+        assert change_body["ok"] is True
+        new_token = change_body["token"]
+
+        org_user = next(u for u in db["users"] if u["email"] == "riya@acmehiring.com")
+        assert org_user["mustChangePassword"] is False
+
+        me_after = client.get("/api/me?lite=1", headers={"authorization": f"Bearer {new_token}"})
+        assert me_after.status_code == 200, me_after.text
+        assert me_after.json()["user"]["mustChangePassword"] is False
+
+        old_login = client.post(
+            "/api/login",
+            json={"email": "riya@acmehiring.com", "password": temp_password},
+        )
+        assert old_login.status_code == 401
+
+        new_login = client.post(
+            "/api/login",
+            json={
+                "email": "riya@acmehiring.com",
+                "password": "RiyaNewPass#2026",
+                "expectedRole": "employer",
+            },
+        )
+        assert new_login.status_code == 200, new_login.text
+        assert new_login.json()["user"]["mustChangePassword"] is False
+
+    # 9. Admin deletes the organisation
+    org_id = db["organizations"][0]["id"]
+    del_res = asyncio.run(
+        dispatch(
+            _FakeRequest(
+                "POST",
+                "/api/admin/organizations/delete",
+                {"organizationId": org_id},
+                headers={"authorization": "Bearer admin-tok"},
+            )
+        )
+    )
+    assert del_res.status_code == 200
+    assert json.loads(del_res.body)["deletedId"] == org_id
+    assert len(db["organizations"]) == 0
+    assert org_user["status"] == "suspended"
+
+    # 10. Mark as read & permanent deletion of contact/complaint and org request
+    async def verify_read_and_delete():
+        mark_res = await dispatch(
+            _FakeRequest(
+                "POST",
+                "/api/admin/notifications/read",
+                {"all": True},
+                headers={"authorization": "Bearer admin-tok"},
+            )
+        )
+        assert mark_res.status_code == 200
+        assert db["organizationRequests"][0]["adminRead"] is True
+        assert db["contactRequests"][0]["adminRead"] is True
+
+        cid = db["contactRequests"][0]["id"]
+        del_contact = await dispatch(
+            _FakeRequest(
+                "POST",
+                "/api/admin/contacts/delete",
+                {"id": cid},
+                headers={"authorization": "Bearer admin-tok"},
+            )
+        )
+        assert del_contact.status_code == 200
+        assert len(db["contactRequests"]) == 0
+
+        rid = db["organizationRequests"][0]["id"]
+        del_req = await dispatch(
+            _FakeRequest(
+                "POST",
+                "/api/admin/organizations/request/delete",
+                {"requestId": rid},
+                headers={"authorization": "Bearer admin-tok"},
+            )
+        )
+        assert del_req.status_code == 200
+        assert len(db["organizationRequests"]) == 0
+
+        ov = await dispatch(_FakeRequest("GET", "/api/admin/overview", headers={"authorization": "Bearer admin-tok"}))
+        ov_data = json.loads(ov.body)
+        assert ov_data["organizationRequests"] == []
+        assert ov_data["contactRequests"] == []
+
+    asyncio.run(verify_read_and_delete())
+
+
+def test_provision_email_delivery_and_uow_must_change_password(monkeypatch):
+    from app.db import uow
+    from app.dispatch import api_dispatch
+
+    # Verify UOW row mapping & writer include mustChangePassword
+    mapped_true = uow._user_obj(
+        {
+            "id": "u1",
+            "email": "org@example.com",
+            "name": "Org User",
+            "password_hash": "hash",
+            "role": "employer",
+            "must_change_password": True,
+        }
+    )
+    assert mapped_true["mustChangePassword"] is True
+
+    mapped_false = uow._user_obj(
+        {
+            "id": "u2",
+            "email": "org2@example.com",
+            "name": "Org User 2",
+            "password_hash": "hash",
+            "role": "employer",
+        }
+    )
+    assert mapped_false["mustChangePassword"] is False
+
+    captured_params = []
+
+    class _FakeConn:
+        def execute(self, sql, params):
+            captured_params.append((sql, json.loads(params[0])))
+
+    uow._write_users(_FakeConn(), [mapped_true, mapped_false])
+    assert "must_change_password" in captured_params[0][0]
+    assert captured_params[0][1][0]["must_change_password"] is True
+    assert captured_params[0][1][1]["must_change_password"] is False
+
+    # Verify provision sends email when SMTP is configured and surfaces errors on failure
+    db: dict = {"users": [], "organizations": [], "organizationRequests": [], "contactRequests": []}
+    sent_mails = []
+
+    async def fake_read_json(req):
+        if hasattr(req, "_raw"):
+            return json.loads(req._raw.decode("utf-8"))
+        return json.loads((await req.body()).decode("utf-8") or "{}")
+
+    async def fake_require_auth(_req):
+        return "admin@hirerighttt.com"
+
+    async def fake_send_mail(**kwargs):
+        sent_mails.append(kwargs)
+
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@hirerighttt.com")
+    monkeypatch.setattr(runtime, "read_json_body", fake_read_json)
+    monkeypatch.setattr(runtime, "require_auth_email", fake_require_auth)
+    monkeypatch.setattr(runtime, "client_ip", lambda _r: "127.0.0.1")
+    monkeypatch.setattr(api_dispatch, "smtp_configured", lambda: True)
+    monkeypatch.setattr(api_dispatch, "send_mail", fake_send_mail)
+
+    ctx = _make_ctx(db)
+
+    async def run_email_cases():
+        res_ok = await handle_api_dispatch(
+            _FakeRequest(
+                "POST",
+                "/api/admin/organizations/provision",
+                {"email": "ceo@newco.com", "name": "CEO", "companyName": "NewCo"},
+            ),
+            ctx,
+        )
+        assert res_ok.status_code == 200
+        body_ok = json.loads(res_ok.body)
+        assert body_ok["emailSent"] is True
+        assert body_ok["emailError"] is None
+        assert len(sent_mails) == 1
+        assert sent_mails[0]["to"] == "ceo@newco.com"
+        assert body_ok["tempPassword"] in sent_mails[0]["text"]
+        assert "/login?role=employer" in sent_mails[0]["text"]
+
+        async def failing_send_mail(**_kwargs):
+            raise RuntimeError("SMTP auth failed")
+
+        monkeypatch.setattr(api_dispatch, "send_mail", failing_send_mail)
+        res_err = await handle_api_dispatch(
+            _FakeRequest(
+                "POST",
+                "/api/admin/organizations/provision",
+                {"email": "ceo2@newco.com", "name": "CEO2", "companyName": "NewCo2"},
+            ),
+            ctx,
+        )
+        assert res_err.status_code == 200
+        body_err = json.loads(res_err.body)
+        assert body_err["emailSent"] is False
+        assert "SMTP auth failed" in body_err["emailError"]
+
+    asyncio.run(run_email_cases())

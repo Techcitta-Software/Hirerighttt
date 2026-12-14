@@ -59,8 +59,15 @@ def _client() -> Any:
     try:
         import redis  # type: ignore[import-not-found]
 
-        _redis = redis.Redis.from_url(url, socket_connect_timeout=1.5, socket_timeout=1.5, decode_responses=True)
-        logger.info("Rate limiter: using Redis")
+        _redis = redis.Redis.from_url(
+            url,
+            socket_connect_timeout=0.35,
+            socket_timeout=0.35,
+            health_check_interval=30,
+            retry_on_timeout=False,
+            decode_responses=True,
+        )
+        logger.info("Rate limiter: using Redis%s", " (TLS)" if url.lower().startswith("rediss://") else "")
     except Exception:
         logger.warning("REDIS_URL is set but Redis could not be initialised; using in-memory rate limits", exc_info=True)
         _redis = None

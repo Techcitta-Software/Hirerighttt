@@ -153,6 +153,7 @@ export function resolveAuthenticatedDestination(
   options?: { authMode?: AuthFlowMode },
 ): string {
   if (forcedPath) return forcedPath
+  if (user.mustChangePassword) return '/change-password'
   const authMode = options?.authMode
 
   const isUploadIntent =

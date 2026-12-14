@@ -1229,11 +1229,11 @@ export function experienceLabel(row: Pick<IndexedApplicant, 'applicant' | 'exper
 /* ─────────────────────────── URL state ─────────────────────────── */
 
 /** Drawer tabs, in order: the profile is the landing tab. */
-export type PanelTabKey = 'profile' | 'resume' | 'report'
+export type PanelTabKey = 'profile' | 'resume' | 'report' | 'details'
 
 /** A `tab=` value from the address bar. Old links: `contact` (now a section of Profile) opens Profile. */
 export function panelTabFromParam(value: string | null): PanelTabKey {
-  return value === 'resume' || value === 'report' ? value : 'profile'
+  return value === 'resume' || value === 'report' || value === 'details' ? value : 'profile'
 }
 
 /** Everything that defines the view, as kept in the address bar (reload / share / back-forward reproduce it). */

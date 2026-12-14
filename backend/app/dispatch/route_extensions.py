@@ -10,7 +10,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from app.db import store as db_store
@@ -53,6 +53,18 @@ logger = logging.getLogger("hireright.invites")
 MAIL_SEND_FAILED = "The email could not be sent. Share the link manually."
 _APPLICANT_STATUSES = ("applied", "interviewed", "shortlisted", "rejected")
 
+
+
+def _require_org_permission(tenant: dict[str, Any], permission: str) -> None:
+    """Enforce an organization permission flag, defaulting to True when absent."""
+    fn = getattr(runtime, "require_org_permission", None)
+    if callable(fn):
+        fn(tenant, permission)
+        return
+    org = (tenant or {}).get("organization") or {}
+    perms = org.get("permissions")
+    if isinstance(perms, dict) and perms.get(permission) is False:
+        raise HTTPException(status_code=403, detail=f"Organization permission '{permission}' is disabled.")
 
 
 def _candidate_linked_to_org(db: Any, email: str, org_id: Any) -> bool:
@@ -226,6 +238,7 @@ async def try_extended_routes(
         access = await runtime.require_employer_tenant(request, db)
         if not access:
             return None
+        _require_org_permission(access["tenant"], "canInviteCandidates")
         if not persistence_ready(config.database_url):
             return json_fn(503, {"error": "Database required for interview invites."})
         app_id = path.split("/")[4]
@@ -395,6 +408,7 @@ async def try_extended_routes(
         access = await runtime.require_employer_tenant(request, db)
         if not access:
             return None
+        _require_org_permission(access["tenant"], "canInviteCandidates")
         if not persistence_ready(config.database_url):
             return json_fn(503, {"error": "Database required for interview invites."})
         if not ctx.rate_limit(f"invite-send:{access['user'].get('email')}", 20, 3_600_000):
@@ -639,6 +653,7 @@ async def try_extended_routes(
         access = await runtime.require_employer_tenant(request, db)
         if not access:
             return None
+        _require_org_permission(access["tenant"], "canViewReports")
         candidate_email = str(request.query_params.get("email") or "").strip()
         session_id = str(request.query_params.get("sessionId") or request.query_params.get("interviewId") or "").strip()
         try:
@@ -685,6 +700,7 @@ async def try_extended_routes(
         access = await runtime.require_employer_tenant(request, db)
         if not access:
             return None
+        _require_org_permission(access["tenant"], "canViewReports")
         candidate_email = str(request.query_params.get("email") or "").strip()
         try:
             assert_vendor_may_view_candidate_documents(db, access["tenant"]["organization"]["id"], candidate_email, vendor_scope(access))
@@ -711,6 +727,7 @@ async def try_extended_routes(
         access = await runtime.require_employer_tenant(request, db)
         if not access:
             return None
+        _require_org_permission(access["tenant"], "canViewReports")
         user = access["user"]
         tenant = access["tenant"]
         if user.get("status") == "disabled" or tenant["organization"].get("status") != "active":
@@ -789,6 +806,7 @@ async def try_extended_routes(
         access = await runtime.require_employer_tenant(request, db)
         if not access:
             return None
+        _require_org_permission(access["tenant"], "canViewReports")
         if (access["tenant"].get("membership") or {}).get("role") not in ("owner", "admin", "recruiter"):
             return json_fn(403, {"error": "Reviewer access required."})
         recording_id = path.replace("/api/interview/recordings/", "").replace("/download", "").strip()

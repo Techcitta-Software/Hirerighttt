@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
+  apiAdminDeleteContact,
+  apiAdminDeleteOrganization,
+  apiAdminDeleteOrganizationRequest,
+  apiAdminMarkNotificationsRead,
   apiAdminOverview,
   apiAdminProvisionOrganization,
   apiAdminRejectOrganization,
@@ -60,6 +64,9 @@ export function AdminDashboard() {
   const [contactFilter, setContactFilter] = useState<'all' | 'complaint' | 'support' | 'demo'>('all')
   const [contactSearch, setContactSearch] = useState('')
   const [orgPermSearch, setOrgPermSearch] = useState('')
+  const [confirmDeleteOrgId, setConfirmDeleteOrgId] = useState('')
+  const [confirmDeleteReqId, setConfirmDeleteReqId] = useState('')
+  const [confirmDeleteContactId, setConfirmDeleteContactId] = useState('')
   const [copiedCreds, setCopiedCreds] = useState(false)
   const [provisionBanner, setProvisionBanner] = useState<{
     email: string
@@ -170,14 +177,59 @@ export function AdminDashboard() {
     }
   }
 
-  async function handleContactStatus(item: AdminContactRecord, status: 'new' | 'in_review' | 'resolved') {
+  async function handleContactStatus(
+    item: AdminContactRecord,
+    status: 'new' | 'in_review' | 'resolved',
+    adminRead?: boolean,
+  ) {
     setBusyId(item.id)
     setError('')
     try {
-      await apiAdminUpdateContactStatus(item.id, status)
+      await apiAdminUpdateContactStatus(item.id, status, adminRead)
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update status.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function handleDeleteOrgRequest(reqId: string) {
+    setBusyId(reqId)
+    setError('')
+    try {
+      await apiAdminDeleteOrganizationRequest(reqId)
+      setConfirmDeleteReqId('')
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete organisation request.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function handleDeleteContact(contactId: string) {
+    setBusyId(contactId)
+    setError('')
+    try {
+      await apiAdminDeleteContact(contactId)
+      setConfirmDeleteContactId('')
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete submission.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function handleMarkRequestRead(reqId: string) {
+    setBusyId(reqId)
+    setError('')
+    try {
+      await apiAdminMarkNotificationsRead({ ids: [`org:${reqId}`] })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not mark request as read.')
     } finally {
       setBusyId('')
     }
@@ -244,6 +296,20 @@ export function AdminDashboard() {
     }
   }
 
+  async function handleDeleteOrg(org: AdminOrganizationRecord) {
+    setBusyId(org.id)
+    setError('')
+    try {
+      await apiAdminDeleteOrganization(org.id)
+      setConfirmDeleteOrgId('')
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete organisation.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
   function handleCopyCredentials() {
     if (!provisionBanner) return
     const text = `Organisation: ${provisionBanner.companyName}\nEmail: ${provisionBanner.email}\nTemporary Password: ${provisionBanner.tempPassword}`
@@ -255,6 +321,7 @@ export function AdminDashboard() {
     const idx = TABS.findIndex((t) => t.id === tab)
     const next = TABS[(idx + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]
     setTab(next.id)
+    setSearchParams({ tab: next.id }, { replace: true })
     e.currentTarget.querySelector<HTMLButtonElement>(`#admin-tab-${next.id}`)?.focus()
   }
 
@@ -500,6 +567,45 @@ export function AdminDashboard() {
                                 Reject
                               </button>
                             )}
+                            {!req.adminRead && (
+                              <button
+                                type="button"
+                                className="ds-btn ds-btn--secondary ds-btn--sm"
+                                disabled={busyId === req.id}
+                                onClick={() => void handleMarkRequestRead(req.id)}
+                              >
+                                Mark as Read
+                              </button>
+                            )}
+                            {confirmDeleteReqId === req.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ds-btn ds-btn--danger ds-btn--sm"
+                                  disabled={busyId === req.id}
+                                  onClick={() => void handleDeleteOrgRequest(req.id)}
+                                >
+                                  {busyId === req.id ? 'Deleting…' : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ds-btn ds-btn--secondary ds-btn--sm"
+                                  disabled={busyId === req.id}
+                                  onClick={() => setConfirmDeleteReqId('')}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="ds-btn ds-btn--secondary ds-btn--sm"
+                                disabled={busyId === req.id}
+                                onClick={() => setConfirmDeleteReqId(req.id)}
+                              >
+                                Delete
+                              </button>
+                            )}
                           </div>
                         </div>
                       )
@@ -613,6 +719,35 @@ export function AdminDashboard() {
                             >
                               {suspended ? 'Activate Access' : 'Suspend Access'}
                             </button>
+                            {confirmDeleteOrgId === org.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ds-btn ds-btn--danger ds-btn--sm"
+                                  disabled={busyId === org.id}
+                                  onClick={() => void handleDeleteOrg(org)}
+                                >
+                                  {busyId === org.id ? 'Deleting…' : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ds-btn ds-btn--secondary ds-btn--sm"
+                                  disabled={busyId === org.id}
+                                  onClick={() => setConfirmDeleteOrgId('')}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="ds-btn ds-btn--secondary ds-btn--sm"
+                                disabled={busyId === org.id}
+                                onClick={() => setConfirmDeleteOrgId(org.id)}
+                              >
+                                Delete
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -704,12 +839,22 @@ export function AdminDashboard() {
                           <div className={styles.requestTime}>{formatWhen(c.createdAt)}</div>
                         </div>
                         <div className={styles.requestActions}>
+                          {!c.adminRead && (
+                            <button
+                              type="button"
+                              className="ds-btn ds-btn--secondary ds-btn--sm"
+                              disabled={busyId === c.id}
+                              onClick={() => void handleContactStatus(c, c.status || 'new', true)}
+                            >
+                              Mark as Read
+                            </button>
+                          )}
                           {st !== 'in_review' && (
                             <button
                               type="button"
                               className="ds-btn ds-btn--secondary ds-btn--sm"
                               disabled={busyId === c.id}
-                              onClick={() => void handleContactStatus(c, 'in_review')}
+                              onClick={() => void handleContactStatus(c, 'in_review', true)}
                             >
                               Mark In Review
                             </button>
@@ -719,9 +864,38 @@ export function AdminDashboard() {
                               type="button"
                               className="ds-btn ds-btn--primary ds-btn--sm"
                               disabled={busyId === c.id}
-                              onClick={() => void handleContactStatus(c, 'resolved')}
+                              onClick={() => void handleContactStatus(c, 'resolved', true)}
                             >
                               Resolve
+                            </button>
+                          )}
+                          {confirmDeleteContactId === c.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="ds-btn ds-btn--danger ds-btn--sm"
+                                disabled={busyId === c.id}
+                                onClick={() => void handleDeleteContact(c.id)}
+                              >
+                                {busyId === c.id ? 'Deleting…' : 'Confirm Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                className="ds-btn ds-btn--secondary ds-btn--sm"
+                                disabled={busyId === c.id}
+                                onClick={() => setConfirmDeleteContactId('')}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="ds-btn ds-btn--secondary ds-btn--sm"
+                              disabled={busyId === c.id}
+                              onClick={() => setConfirmDeleteContactId(c.id)}
+                            >
+                              Delete
                             </button>
                           )}
                         </div>

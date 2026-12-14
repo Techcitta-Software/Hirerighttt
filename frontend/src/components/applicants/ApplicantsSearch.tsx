@@ -1247,6 +1247,7 @@ export function ApplicantsSearch({
 
       {inviteFor ? (
         <InviteApplicantDialog
+          applicantId={inviteFor.applicant.id}
           candidateName={inviteFor.applicant.candidateName}
           busy={busy[inviteFor.applicant.id] === 'invite'}
           onSubmit={(choice) => void submitInvite(choice)}

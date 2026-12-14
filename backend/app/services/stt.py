@@ -19,6 +19,7 @@ Configure in the repo-root .env:
 from __future__ import annotations
 
 from array import array
+import asyncio
 import base64
 import json
 import logging
@@ -27,6 +28,7 @@ import os
 import re
 import struct
 import time
+import weakref
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
@@ -44,6 +46,13 @@ DEFAULT_DEEPGRAM_MODEL = "nova-3"
 DEFAULT_DEEPGRAM_LANGUAGE = "en-IN"
 DEEPGRAM_REST_URL = "https://api.deepgram.com/v1/listen"
 DEEPGRAM_MIN_CONFIDENCE = 0.30
+DEEPGRAM_MAX_CONCURRENCY = 32
+DEEPGRAM_COOLDOWN_SECONDS = 15.0
+_OFFLOAD_THRESHOLD_BYTES = 64_000
+_deepgram_gates: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
+    weakref.WeakKeyDictionary()
+)
+_deepgram_down_until: float = 0.0
 _SILENCE_MIN_SAMPLES = 800
 _SILENCE_RMS_THRESHOLD = 0.0045
 _SILENCE_PEAK_THRESHOLD = 0.015
@@ -366,6 +375,24 @@ def clean_deepgram_transcript(
     return candidate
 
 
+def _deepgram_concurrency_limit() -> int:
+    raw = (os.environ.get("DEEPGRAM_MAX_CONCURRENCY") or "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    return DEEPGRAM_MAX_CONCURRENCY
+
+
+def _deepgram_gate() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    gate = _deepgram_gates.get(loop)
+    if gate is None:
+        gate = _deepgram_gates[loop] = asyncio.Semaphore(_deepgram_concurrency_limit())
+    return gate
+
+
 async def transcribe_audio_deepgram(
     audio_bytes: bytes,
     mime_type: str = "audio/wav",
@@ -374,9 +401,12 @@ async def transcribe_audio_deepgram(
     client: Any = None,
 ) -> SttResult:
     """Transcribe pre-recorded audio bytes using Deepgram Nova-3 REST `/v1/listen` (with 1 transient retry)."""
+    global _deepgram_down_until
     api_key = (os.environ.get("DEEPGRAM_API_KEY") or "").strip()
     if not api_key:
         raise SttUnavailable("DEEPGRAM_API_KEY is not configured.")
+    if _deepgram_down_until > time.time():
+        raise SttUnavailable("Deepgram REST STT in cooldown")
     model = deepgram_model_name()
     language = deepgram_language()
     params = deepgram_listen_params(model=model, language=language, skills=skills, streaming=False)
@@ -386,32 +416,41 @@ async def transcribe_audio_deepgram(
 
     res = None
     last_exc: Exception | None = None
-    for attempt in range(2):
-        try:
-            res = await http.post(
-                url,
-                headers={
-                    "Authorization": f"Token {api_key}",
-                    "Content-Type": mime_type,
-                },
-                content=audio_bytes,
-                timeout=6.0,
-            )
-            status = getattr(res, "status_code", 500)
-            if getattr(res, "is_success", 200 <= status < 300):
-                break
-            # Fail fast on auth/payment/bad-input errors instead of wasting a 2nd Deepgram attempt.
-            if status in {400, 401, 402, 403, 404}:
-                raise SttUnavailable(f"Deepgram REST STT rejected request (HTTP {status})")
-            last_exc = SttUnavailable(f"Deepgram REST STT failed (HTTP {status})")
-        except SttUnavailable:
-            raise
-        except Exception as exc:
-            last_exc = SttUnavailable(f"Deepgram REST STT network error: {type(exc).__name__}")
-        if attempt == 0:
-            logger.info("Deepgram REST STT attempt 1 failed (%s); retrying once", last_exc)
+    last_status: int | None = None
+    async with _deepgram_gate():
+        if _deepgram_down_until > time.time():
+            raise SttUnavailable("Deepgram REST STT in cooldown")
+        for attempt in range(2):
+            try:
+                res = await http.post(
+                    url,
+                    headers={
+                        "Authorization": f"Token {api_key}",
+                        "Content-Type": mime_type,
+                    },
+                    content=audio_bytes,
+                    timeout=6.0,
+                )
+                status = getattr(res, "status_code", 500)
+                if getattr(res, "is_success", 200 <= status < 300):
+                    last_status = status
+                    break
+                # Fail fast on auth/payment/bad-input errors instead of wasting a 2nd Deepgram attempt.
+                if status in {400, 401, 402, 403, 404}:
+                    raise SttUnavailable(f"Deepgram REST STT rejected request (HTTP {status})")
+                last_status = status
+                last_exc = SttUnavailable(f"Deepgram REST STT failed (HTTP {status})")
+            except SttUnavailable:
+                raise
+            except Exception as exc:
+                last_status = None
+                last_exc = SttUnavailable(f"Deepgram REST STT network error: {type(exc).__name__}")
+            if attempt == 0:
+                logger.info("Deepgram REST STT attempt 1 failed (%s); retrying once", last_exc)
 
     if res is None or not getattr(res, "is_success", 200 <= getattr(res, "status_code", 500) < 300):
+        if last_status == 429 or (last_status is not None and last_status >= 500):
+            _deepgram_down_until = time.time() + DEEPGRAM_COOLDOWN_SECONDS
         raise last_exc or SttUnavailable("Deepgram REST STT unavailable")
 
     try:
@@ -449,7 +488,12 @@ async def transcribe_audio(
     normalized_mime = normalize_mime_type(mime_type)
     if normalized_mime not in ALLOWED_AUDIO_MIME_TYPES:
         raise ValueError(f"Unsupported audio format: {mime_type or 'unknown'}")
-    if _wav_is_silent(audio_bytes, normalized_mime):
+    is_silent = (
+        await asyncio.to_thread(_wav_is_silent, audio_bytes, normalized_mime)
+        if len(audio_bytes) > _OFFLOAD_THRESHOLD_BYTES
+        else _wav_is_silent(audio_bytes, normalized_mime)
+    )
+    if is_silent:
         return SttResult(text="", model="silence-gate", latency_ms=0, provider=active_stt_provider())
 
     if deepgram_active():
@@ -466,7 +510,12 @@ async def transcribe_audio(
                 raise
 
     t0 = time.perf_counter()
-    encoded = base64.b64encode(audio_bytes).decode("ascii")
+    encoded_bytes = (
+        await asyncio.to_thread(base64.b64encode, audio_bytes)
+        if len(audio_bytes) > _OFFLOAD_THRESHOLD_BYTES
+        else base64.b64encode(audio_bytes)
+    )
+    encoded = encoded_bytes.decode("ascii")
     prompt = build_stt_context_prompt(role=role, question=question, skills=skills)
     models = stt_models()
 

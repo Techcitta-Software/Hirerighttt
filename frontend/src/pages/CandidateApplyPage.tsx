@@ -269,32 +269,38 @@ export function CandidateApplyPage() {
           companySlug || job.companySlug,
         )
 
-        setAtsSummary({
-          atsScore: applied.ats.atsScore,
-          jdMatchScore: applied.ats.jdMatchScore,
-          matchedSkills: applied.ats.matchedSkills || [],
-          missingSkills: applied.ats.missingSkills || [],
-          summary: applied.ats.summary,
-        })
+        const ats = applied.ats
+        if (ats) {
+          setAtsSummary({
+            atsScore: ats.atsScore,
+            jdMatchScore: ats.jdMatchScore,
+            matchedSkills: ats.matchedSkills || [],
+            missingSkills: ats.missingSkills || [],
+            summary: ats.summary,
+          })
+        }
 
         writeTargetJob({
-            title: job.title,
-            company: job.company,
-            role: job.roleTrack,
-            level: job.experienceLevel,
-            jd: job.jobDescription,
-            jobId: applied.job.id,
-            applicationId: applied.applicationId,
-            organizationId: applied.organizationId,
-            primarySkills: applied.ats.primarySkills || job.requiredSkills,
-            atsScore: applied.ats.atsScore,
-            jdMatchScore: applied.ats.jdMatchScore,
-          })
+          title: job.title,
+          company: job.company,
+          role: job.roleTrack,
+          level: job.experienceLevel,
+          jd: job.jobDescription,
+          jobId: applied.job.id,
+          applicationId: applied.applicationId,
+          organizationId: applied.organizationId,
+          primarySkills: ats?.primarySkills || job.requiredSkills,
+          atsScore: ats?.atsScore,
+          jdMatchScore: ats?.jdMatchScore,
+        })
         persistApplyResumeToProfile(
           resumeText.trim(),
           resumeFile ? resumeFile.name : profileResumeName || 'Candidate_Resume.pdf',
           true,
         )
+        if (applied.alreadyApplied || !ats) {
+          navigate('/interview')
+        }
         return
       }
 

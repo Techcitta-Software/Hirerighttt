@@ -16,13 +16,16 @@ Keys come from the same list as every other Gemini call (see gemini_client.gemin
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
 import logging
 import os
 import tempfile
+import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Any, AsyncIterator
 
@@ -51,8 +54,21 @@ ALLOWED_VOICES = frozenset(
 )
 
 KEY_COOLDOWN_SECONDS = 60
+_cache_lock = threading.RLock()
 _key_until: dict[int, float] = {}
 _model_until: dict[str, float] = {}
+_inflight_synthesis: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, str], asyncio.Future[bytes]]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _loop_inflight() -> dict[tuple[str, str], asyncio.Future[bytes]]:
+    """Return the per-event-loop single-flight synthesis map."""
+    loop = asyncio.get_running_loop()
+    bucket = _inflight_synthesis.get(loop)
+    if bucket is None:
+        bucket = _inflight_synthesis[loop] = {}
+    return bucket
 
 
 class TtsUnavailable(Exception):
@@ -106,22 +122,24 @@ def _remember_memory(voice: str, text: str, audio: bytes) -> None:
     if not audio or not cacheable(text) or len(audio) > _CACHE_MAX_BYTES // 8:
         return
     key = (voice, text)
-    old = _speech_cache.pop(key, None)
-    if old is not None:
-        _speech_cache_bytes -= len(old)
-    _speech_cache[key] = audio
-    _speech_cache_bytes += len(audio)
-    while _speech_cache and (len(_speech_cache) > _CACHE_MAX_ENTRIES or _speech_cache_bytes > _CACHE_MAX_BYTES):
-        _, dropped = _speech_cache.popitem(last=False)
-        _speech_cache_bytes -= len(dropped)
+    with _cache_lock:
+        old = _speech_cache.pop(key, None)
+        if old is not None:
+            _speech_cache_bytes -= len(old)
+        _speech_cache[key] = audio
+        _speech_cache_bytes += len(audio)
+        while _speech_cache and (len(_speech_cache) > _CACHE_MAX_ENTRIES or _speech_cache_bytes > _CACHE_MAX_BYTES):
+            _, dropped = _speech_cache.popitem(last=False)
+            _speech_cache_bytes -= len(dropped)
 
 
 def cached_speech(voice: str, text: str) -> bytes | None:
     key = (voice, text)
-    audio = _speech_cache.get(key)
-    if audio is not None:
-        _speech_cache.move_to_end(key)
-        return audio
+    with _cache_lock:
+        audio = _speech_cache.get(key)
+        if audio is not None:
+            _speech_cache.move_to_end(key)
+            return audio
     if not cacheable(text):
         return None
     cache_dir = _shared_cache_dir()
@@ -161,8 +179,9 @@ def remember_speech(voice: str, text: str, audio: bytes) -> None:
 
 def clear_speech_cache(*, clear_memory_only: bool = False) -> None:
     global _speech_cache_bytes
-    _speech_cache.clear()
-    _speech_cache_bytes = 0
+    with _cache_lock:
+        _speech_cache.clear()
+        _speech_cache_bytes = 0
     if clear_memory_only or not _shared_cache_enabled():
         return
     cache_dir = _shared_cache_dir()
@@ -244,15 +263,16 @@ async def open_speech(text: str, voice: str | None = None, *, client: Any = None
     }
     now = time.time()
     combos = [(m, i) for m in _models() for i in range(len(keys))]
-    ready = [
-        (m, i)
-        for (m, i) in combos
-        if _key_until.get(i, 0) <= now
-        and _model_until.get(m, 0) <= now
-        and _gemini_health.key_until.get(i, 0) <= now
-        and _gemini_health.rate_until.get((i, m), 0) <= now
-        and _gemini_health.model_until.get(m, 0) <= now
-    ]
+    with _cache_lock:
+        ready = [
+            (m, i)
+            for (m, i) in combos
+            if _key_until.get(i, 0) <= now
+            and _model_until.get(m, 0) <= now
+            and _gemini_health.key_until.get(i, 0) <= now
+            and _gemini_health.rate_until.get((i, m), 0) <= now
+            and _gemini_health.model_until.get(m, 0) <= now
+        ]
     order = ready or combos
 
     http = client or shared_http_client()  # keep-alive: no new TLS handshake per sentence
@@ -274,12 +294,15 @@ async def open_speech(text: str, voice: str | None = None, *, client: Any = None
                 if response.status_code != 200:
                     stamp = time.time()
                     if response.status_code == 429:
-                        _key_until[idx] = stamp + KEY_COOLDOWN_SECONDS
+                        with _cache_lock:
+                            _key_until[idx] = stamp + KEY_COOLDOWN_SECONDS
                         _gemini_health.rate_until[(idx, model)] = stamp + KEY_COOLDOWN_SECONDS
                     elif response.status_code in (401, 403):
-                        _key_until[idx] = stamp + 15 * 60
+                        with _cache_lock:
+                            _key_until[idx] = stamp + 15 * 60
                     elif response.status_code == 404:
-                        _model_until[model] = stamp + 30 * 60
+                        with _cache_lock:
+                            _model_until[model] = stamp + 30 * 60
                     last_error = f"{model}: HTTP {response.status_code}"
                     await response.aclose()
                     continue
@@ -314,3 +337,52 @@ async def open_speech(text: str, voice: str | None = None, *, client: Any = None
                     pass
     logger.warning("Neural voice unavailable (%s)", last_error)
     raise TtsUnavailable(last_error)
+
+
+async def synthesize_speech(text: str, voice: str | None = None, *, client: Any = None) -> bytes:
+    """Buffer and cache a full TTS clip, deduplicating concurrent cold-cache requests per (voice, text)."""
+    prepared = clean_text(text)
+    if not prepared:
+        raise TtsUnavailable("empty text")
+    chosen = resolve_voice(voice)
+    if cacheable(prepared):
+        hit = await asyncio.to_thread(cached_speech, chosen, prepared)
+        if hit is not None:
+            return hit
+        bucket = _loop_inflight()
+        key = (chosen, prepared)
+        pending = bucket.get(key)
+        if pending is not None:
+            return await pending
+        fut = asyncio.get_running_loop().create_future()
+        bucket[key] = fut
+        try:
+            first, rest, close = await open_speech(prepared, chosen, client=client)
+            buf = [first]
+            try:
+                async for chunk in rest:
+                    buf.append(chunk)
+            finally:
+                await close()
+            joined = b"".join(buf)
+            await asyncio.to_thread(remember_speech, chosen, prepared, joined)
+            if not fut.done():
+                fut.set_result(joined)
+            return joined
+        except Exception as exc:
+            if not fut.done():
+                fut.set_exception(exc)
+                fut.exception()
+            raise
+        finally:
+            if bucket.get(key) is fut:
+                bucket.pop(key, None)
+
+    first, rest, close = await open_speech(prepared, chosen, client=client)
+    buf = [first]
+    try:
+        async for chunk in rest:
+            buf.append(chunk)
+    finally:
+        await close()
+    return b"".join(buf)

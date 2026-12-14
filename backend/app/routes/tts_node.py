@@ -55,17 +55,10 @@ async def _warm_static_lines() -> None:
     voice = tts.resolve_voice()
     for raw in tts.STATIC_WARM_LINES:
         text = tts.clean_text(raw)
-        if not text or tts.cached_speech(voice, text) is not None:
+        if not text:
             continue
         try:
-            first, rest, close = await tts.open_speech(text, voice)
-            buf = [first]
-            try:
-                async for chunk in rest:
-                    buf.append(chunk)
-            finally:
-                await close()
-            tts.remember_speech(voice, text, b"".join(buf))
+            await tts.synthesize_speech(text, voice)
         except Exception:
             break
 
@@ -102,31 +95,44 @@ async def speak(request: Request):
     headers = {"X-Audio-Format": "pcm_s16le", "X-Sample-Rate": str(tts.SAMPLE_RATE), "Cache-Control": cache_hdr}
     # The voice comes from the session's interviewer persona; a "voice" field in the body is ignored.
     voice = await session_voice(body.get("sessionId"), email)
-    hit = tts.cached_speech(voice, text) if is_cacheable else None
+    hit = await asyncio.to_thread(tts.cached_speech, voice, text) if is_cacheable else None
     if hit is not None:
         return StreamingResponse(iter([hit]), media_type="application/octet-stream", headers=headers)
 
+    bucket: dict[tuple[str, str], asyncio.Future[bytes]] | None = None
+    key = (voice, text)
+    inflight_fut: asyncio.Future[bytes] | None = None
     if is_cacheable:
-        key = (voice, text)
-        pending = _INFLIGHT_CACHEABLE.get(key)
+        bucket = tts._loop_inflight()
+        pending = bucket.get(key)
         if pending is not None:
             try:
                 shared_audio = await pending
                 return StreamingResponse(iter([shared_audio]), media_type="application/octet-stream", headers=headers)
             except tts.TtsUnavailable:
                 return JSONResponse(status_code=503, content={"error": "Neural voice is not available."})
+        inflight_fut = asyncio.get_running_loop().create_future()
+        bucket[key] = inflight_fut
 
     try:
         first, rest, close = await tts.open_speech(text, voice)
-    except tts.TtsUnavailable:
+    except tts.TtsUnavailable as exc:
+        if bucket is not None and inflight_fut is not None:
+            if bucket.get(key) is inflight_fut:
+                bucket.pop(key, None)
+            if not inflight_fut.done():
+                inflight_fut.set_exception(exc)
+                inflight_fut.exception()
         # The browser reads this status and switches to the device voice immediately.
         return JSONResponse(status_code=503, content={"error": "Neural voice is not available."})
-
-    inflight_fut: asyncio.Future[bytes] | None = None
-    if is_cacheable:
-        key = (voice, text)
-        inflight_fut = asyncio.get_running_loop().create_future()
-        _INFLIGHT_CACHEABLE[key] = inflight_fut
+    except Exception:
+        if bucket is not None and inflight_fut is not None:
+            if bucket.get(key) is inflight_fut:
+                bucket.pop(key, None)
+            if not inflight_fut.done():
+                inflight_fut.set_exception(tts.TtsUnavailable("stream aborted"))
+                inflight_fut.exception()
+        raise
 
     async def audio():
         kept: list[bytes] | None = [first] if is_cacheable else None
@@ -139,16 +145,19 @@ async def speak(request: Request):
                 yield chunk
             complete = True
         finally:
-            await close()
-            if complete and kept is not None:
-                joined = b"".join(kept)
-                tts.remember_speech(voice, text, joined)
+            try:
+                await close()
+                if complete and kept is not None:
+                    joined = b"".join(kept)
+                    await asyncio.to_thread(tts.remember_speech, voice, text, joined)
+                    if inflight_fut is not None and not inflight_fut.done():
+                        inflight_fut.set_result(joined)
+            finally:
                 if inflight_fut is not None and not inflight_fut.done():
-                    inflight_fut.set_result(joined)
-            elif inflight_fut is not None and not inflight_fut.done():
-                inflight_fut.set_exception(tts.TtsUnavailable("stream aborted"))
-            if inflight_fut is not None:
-                _INFLIGHT_CACHEABLE.pop((voice, text), None)
+                    inflight_fut.set_exception(tts.TtsUnavailable("stream aborted"))
+                    inflight_fut.exception()
+                if bucket is not None and inflight_fut is not None and bucket.get(key) is inflight_fut:
+                    bucket.pop(key, None)
 
     return StreamingResponse(audio(), media_type="application/octet-stream", headers=headers)
 
@@ -170,14 +179,17 @@ def _ws_endpoint_url() -> str | None:
     return None
 
 
+async def _is_active_user(email: str) -> bool:
+    from app.db.finders import find_user
+
+    return await asyncio.to_thread(lambda: find_user(runtime.load_db(), email=email, active_only=True) is not None)
+
+
 async def _resolve_active_session_email(token: str) -> str | None:
     resolved = await asyncio.to_thread(runtime.resolve_session_email, config.database_url, token)
     if not resolved:
         return None
-    from app.db.finders import find_user
-
-    active = await asyncio.to_thread(lambda: find_user(runtime.load_db(), email=resolved, active_only=True) is not None)
-    return resolved if active else None
+    return resolved if await _is_active_user(resolved) else None
 
 
 async def _authenticate_stt_websocket(websocket: WebSocket) -> str | None:
@@ -185,7 +197,7 @@ async def _authenticate_stt_websocket(websocket: WebSocket) -> str | None:
     if query_token:
         signed_email = streaming_stt.verify_stt_ws_token(query_token)
         if signed_email:
-            return signed_email
+            return signed_email if await _is_active_user(signed_email) else None
         if len(query_token) <= 256:
             resolved = await _resolve_active_session_email(query_token)
             if resolved:
@@ -223,6 +235,8 @@ async def _authenticate_stt_websocket(websocket: WebSocket) -> str | None:
 @router.get("/interview/stt/ws-token")
 async def stt_ws_token(request: Request) -> dict:
     email = await runtime.require_auth_email(request)
+    if not runtime.rate_limit(f"stt-ws-token:{email}:{runtime.client_ip(request)}", 30, 60_000):
+        raise HTTPException(status_code=429, detail="Too many token requests. Try again shortly.")
     enabled = streaming_stt.streaming_stt_enabled()
     return {
         "enabled": enabled,

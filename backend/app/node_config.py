@@ -96,19 +96,29 @@ def assert_production_config() -> None:
                 file=sys.stderr,
             )
         return
-    errors: list[str] = []
+    from app.admin_account import DEFAULT_ADMIN_PASSWORD
+
+    fatal_errors: list[str] = []
     if not config.session_secret or len(config.session_secret) < 32:
-        errors.append("SESSION_SECRET (or SECRET_KEY) must be at least 32 random characters in production.")
+        fatal_errors.append("SESSION_SECRET (or SECRET_KEY) must be at least 32 random characters in production.")
     if not config.cors_origins or "*" in config.cors_origins:
-        errors.append("Set CORS_ORIGINS to your exact frontend URL(s) — no wildcards in production.")
+        fatal_errors.append("Set CORS_ORIGINS to your exact frontend URL(s) — no wildcards in production.")
     if config.allow_demo_accounts:
         # Demo logins have known passwords. Never allow them on a production-like deployment, strict mode or not.
-        print(
-            "[config] ALLOW_DEMO_ACCOUNTS=true is not permitted when ENVIRONMENT is production/staging. "
-            "Set ALLOW_DEMO_ACCOUNTS=false.",
-            file=sys.stderr,
+        fatal_errors.append(
+            "ALLOW_DEMO_ACCOUNTS=true is not permitted when ENVIRONMENT is production/staging. "
+            "Set ALLOW_DEMO_ACCOUNTS=false."
         )
+    if (os.environ.get("ADMIN_PASSWORD") or "").strip() == DEFAULT_ADMIN_PASSWORD:
+        fatal_errors.append(
+            "ADMIN_PASSWORD must not be set to the default development password in production/staging."
+        )
+    if fatal_errors:
+        msg = "\n".join(f"  - {e}" for e in fatal_errors)
+        print(f"[config] Production configuration errors:\n{msg}", file=sys.stderr)
         raise SystemExit(1)
+
+    errors: list[str] = []
     from app.services.gemini_client import gemini_configured
 
     has_llm = gemini_configured()

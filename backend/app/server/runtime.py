@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 import time
 from typing import Any
 
@@ -142,6 +143,7 @@ def client_ip(request: Request) -> str:
 from collections import OrderedDict
 
 _SESSION_CACHE: OrderedDict[str, tuple[str, float]] = OrderedDict()
+_SESSION_CACHE_LOCK = threading.RLock()
 _SESSION_CACHE_MAX = 25000
 try:
     _SESSION_CACHE_TTL_S = max(0.0, float(__import__("os").environ.get("SESSION_CACHE_TTL_SECONDS", "20") or 20))
@@ -150,33 +152,36 @@ except ValueError:
 
 
 def _cached_session_email(token: str) -> str | None:
-    hit = _SESSION_CACHE.get(token)
-    if not hit:
-        return None
-    email, expires = hit
-    if time.monotonic() >= expires:
-        _SESSION_CACHE.pop(token, None)
-        return None
-    _SESSION_CACHE.move_to_end(token)
-    return email
+    with _SESSION_CACHE_LOCK:
+        hit = _SESSION_CACHE.get(token)
+        if not hit:
+            return None
+        email, expires = hit
+        if time.monotonic() >= expires:
+            _SESSION_CACHE.pop(token, None)
+            return None
+        _SESSION_CACHE.move_to_end(token)
+        return email
 
 
 def remember_session(token: str, email: str) -> None:
     if _SESSION_CACHE_TTL_S <= 0:
         return
-    if token in _SESSION_CACHE:
-        _SESSION_CACHE.move_to_end(token)
-    _SESSION_CACHE[token] = (email, time.monotonic() + _SESSION_CACHE_TTL_S)
-    while len(_SESSION_CACHE) > _SESSION_CACHE_MAX:
-        _SESSION_CACHE.popitem(last=False)
+    with _SESSION_CACHE_LOCK:
+        if token in _SESSION_CACHE:
+            _SESSION_CACHE.move_to_end(token)
+        _SESSION_CACHE[token] = (email, time.monotonic() + _SESSION_CACHE_TTL_S)
+        while len(_SESSION_CACHE) > _SESSION_CACHE_MAX:
+            _SESSION_CACHE.popitem(last=False)
 
 
 def forget_sessions(*, token: str | None = None, email: str | None = None) -> None:
-    if token:
-        _SESSION_CACHE.pop(token, None)
-    if email:
-        for t in [t for t, (e, _) in _SESSION_CACHE.items() if e == email]:
-            _SESSION_CACHE.pop(t, None)
+    with _SESSION_CACHE_LOCK:
+        if token:
+            _SESSION_CACHE.pop(token, None)
+        if email:
+            for t in [t for t, (e, _) in _SESSION_CACHE.items() if e == email]:
+                _SESSION_CACHE.pop(t, None)
 
 
 async def require_auth_email(request: Request) -> str:
@@ -348,25 +353,36 @@ async def require_employer_tenant(request: Request, db: dict[str, Any]) -> dict 
     if not user or user.get("role") != "employer":
         raise HTTPException(status_code=403, detail="Employer account required.")
     tenant = await asyncio.to_thread(tenant_context_for_user, db, user)
-    if not tenant.get("organization") or not tenant["organization"].get("id"):
+    org = tenant.get("organization")
+    if not org or not org.get("id"):
         raise HTTPException(status_code=403, detail="No organization linked to this employer account.")
+    if (org or {}).get("status") not in (None, "", "active"):
+        raise HTTPException(status_code=403, detail="Organization access is suspended.")
     member_role = (tenant.get("membership") or {}).get("role") or ""
     if member_role not in ("owner", "admin", "recruiter"):
         raise HTTPException(status_code=403, detail="Recruiter access required for this organization.")
     return {"user": user, "tenant": tenant}
 
 
-def is_platform_admin(email: str | None) -> bool:
-    """Platform admins (ADMIN_EMAILS, comma separated) are the only accounts allowed to view interview video."""
-    import os
-
-    wanted = (email or "").strip().lower()
-    if not wanted:
-        return False
-    allowed = {e.strip().lower() for e in (os.environ.get("ADMIN_EMAILS") or "").split(",") if e.strip()}
-    if config.allow_demo_accounts:
-        allowed.add("admin@hireright.com")
-    return wanted in allowed
+def require_org_permission(tenant: dict[str, Any] | None, perm_key: str) -> None:
+    """Enforce an organization-level permission flag (defaults to True unless explicitly False)."""
+    if not isinstance(tenant, dict):
+        return
+    if "organization" in tenant:
+        org = tenant.get("organization") or {}
+    elif isinstance(tenant.get("tenant"), dict) and "organization" in tenant["tenant"]:
+        org = tenant["tenant"].get("organization") or {}
+    else:
+        org = tenant
+    if not isinstance(org, dict):
+        return
+    perms = org.get("permissions")
+    if not isinstance(perms, dict) or perm_key not in perms:
+        settings = org.get("settings")
+        if isinstance(settings, dict) and isinstance(settings.get("permissions"), dict):
+            perms = settings["permissions"]
+    if isinstance(perms, dict) and perms.get(perm_key) is False:
+        raise HTTPException(status_code=403, detail=f"Organization permission '{perm_key}' is disabled.")
 
 
 async def read_json_body(request: Request) -> dict:

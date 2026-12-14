@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.admin_account import is_admin_email
+import app.auth_passwords as auth_passwords
 from app.auth_passwords import hash_password, verify_password
 from app.auth_register import UniqueAccountError, register_account
 from app.auth_roles import login_role_mismatch_message, validate_employer_signup
@@ -20,7 +21,7 @@ from app.db.talent_index import upsert_candidate_talent
 from app.node_config import config, is_prod_like
 from app.proctoring.strip_proctoring import strip_interview_result_for_candidate
 from app.server import background, runtime
-from app.server.session_cookie import clear_session_cookie, read_session_token, session_json
+from app.server.session_cookie import assert_cookie_origin, clear_session_cookie, read_session_token, session_json
 from app.services import audit, login_guard, password_reset as pw_reset
 from app.services.candidate_name import apply_resume_name, is_candidate_account
 from app.services.interview_question_model import apply_question_model
@@ -29,6 +30,22 @@ from app.services.mail_service import send_mail, smtp_configured
 
 router = APIRouter()
 logger = logging.getLogger("hireright.auth")
+
+
+async def _hash_password(password: str) -> str:
+    """Hash password using async scrypt helper when available, otherwise via thread pool."""
+    fn = getattr(auth_passwords, "hash_password_async", None)
+    if callable(fn):
+        return await fn(password)
+    return await asyncio.to_thread(hash_password, password)
+
+
+async def _verify_password(password: str, stored: str) -> bool:
+    """Verify password using async scrypt helper when available, otherwise via thread pool."""
+    fn = getattr(auth_passwords, "verify_password_async", None)
+    if callable(fn):
+        return await fn(password, stored)
+    return await asyncio.to_thread(verify_password, password, stored)
 
 
 @router.post("/signup", status_code=201)
@@ -81,7 +98,7 @@ async def signup(request: Request, body: dict) -> JSONResponse:
         raise HTTPException(status_code=400, detail=employer_err)
     created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     # scrypt is deliberately slow (tens of ms of CPU): never run it on the event loop thread.
-    password_hash = await asyncio.to_thread(hash_password, password)
+    password_hash = await _hash_password(password)
     try:
         registered = await asyncio.to_thread(
             register_account,
@@ -164,7 +181,7 @@ async def login(request: Request, body: dict) -> JSONResponse:
     if (
         not user
         or user.get("status") != "active"
-        or not await asyncio.to_thread(verify_password, password, user.get("passwordHash") or "")
+        or not await _verify_password(password, user.get("passwordHash") or "")
     ):
         audit.fire(audit.LOGIN_FAILED, meta={"ip": ip, "email_fp": audit.email_fingerprint(email)})
         if email:
@@ -178,7 +195,7 @@ async def login(request: Request, body: dict) -> JSONResponse:
     if role_err:
         raise HTTPException(status_code=403, detail=role_err)
     if not str(user.get("passwordHash") or "").startswith("scrypt$"):
-        user["passwordHash"] = await asyncio.to_thread(hash_password, password)
+        user["passwordHash"] = await _hash_password(password)
         await runtime.save_db(db)
     token = secrets.token_hex(16)
     await runtime.register_session(token, email)
@@ -202,8 +219,8 @@ async def login(request: Request, body: dict) -> JSONResponse:
                 "companyName": user.get("companyName"),
                 "phone": user.get("phone"),
                 "primaryOrganizationId": user.get("primaryOrganizationId"),
-            "isAdmin": is_admin_email(user["email"]),
-            "mustChangePassword": bool(user.get("mustChangePassword")),
+                "isAdmin": is_admin_email(user["email"]),
+                "mustChangePassword": bool(user.get("mustChangePassword")),
             },
         },
         token,
@@ -280,7 +297,8 @@ async def reset_password(request: Request, body: dict) -> dict:
     user = await asyncio.to_thread(find_user, db, email=email)
     if not user or user.get("status") != "active":
         raise HTTPException(status_code=400, detail="This reset link is invalid or has expired. Request a new one.")
-    user["passwordHash"] = await asyncio.to_thread(hash_password, password)  # scrypt (~60 ms): off the event loop
+    user["passwordHash"] = await _hash_password(password)  # scrypt (~60 ms): off the event loop
+    user["mustChangePassword"] = False
     await runtime.save_db(db)
     runtime.forget_sessions(email=email)
     await asyncio.to_thread(pw_reset.revoke_all_sessions, config.database_url, email)
@@ -290,27 +308,33 @@ async def reset_password(request: Request, body: dict) -> dict:
 
 @router.post("/password/change")
 async def change_password(request: Request, body: dict) -> JSONResponse:
-    """Signed-in password change (Settings > Email & password). Needs the current password; signs out every other
-    session and returns a fresh token for this one."""
+    """Signed-in password change (Settings > Email & password, or forced first-login password setup).
+    Needs the current password for voluntary changes; first-login forced change (mustChangePassword=True) only
+    requires the new password."""
     email = await runtime.require_auth_email(request)
     if not runtime.rate_limit(f"pwchange:{email}", 10, 15 * 60_000, strict=True):
         raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
     current = str(body.get("currentPassword") or "")
     new_password = str(body.get("newPassword") or "")
-    if not current:
-        raise HTTPException(status_code=400, detail="Enter your current password.")
     password_error = pw_reset.validate_new_password(new_password)
     if password_error:
         raise HTTPException(status_code=400, detail=password_error)
-    if new_password == current:
-        raise HTTPException(status_code=400, detail="Choose a password different from your current one.")
     db = runtime.load_db()
     user = await asyncio.to_thread(find_user, db, email=email)
     if not user or user.get("status") != "active":
         raise HTTPException(status_code=401, detail="Unauthorized")
-    if len(current) > 1024 or not await asyncio.to_thread(verify_password, current, user.get("passwordHash") or ""):
-        raise HTTPException(status_code=400, detail="Current password is incorrect.")
-    user["passwordHash"] = await asyncio.to_thread(hash_password, new_password)
+    forced_first_login = bool(user.get("mustChangePassword"))
+    if forced_first_login and not current:
+        if len(new_password) <= 1024 and await _verify_password(new_password, user.get("passwordHash") or ""):
+            raise HTTPException(status_code=400, detail="Choose a password different from your temporary one.")
+    else:
+        if not current:
+            raise HTTPException(status_code=400, detail="Enter your current password.")
+        if new_password == current:
+            raise HTTPException(status_code=400, detail="Choose a password different from your current one.")
+        if len(current) > 1024 or not await _verify_password(current, user.get("passwordHash") or ""):
+            raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    user["passwordHash"] = await _hash_password(new_password)
     user["mustChangePassword"] = False
     await runtime.save_db(db)
     runtime.forget_sessions(email=email)
@@ -327,7 +351,9 @@ async def change_password(request: Request, body: dict) -> JSONResponse:
 
 @router.post("/logout")
 async def logout(request: Request) -> JSONResponse:
-    token, _source = read_session_token(request)
+    token, source = read_session_token(request)
+    if source == "cookie":
+        assert_cookie_origin(request)
     if token:
         await runtime.logout_token(token)
     response = JSONResponse({"ok": True})

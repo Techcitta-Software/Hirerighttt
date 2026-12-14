@@ -121,14 +121,14 @@ describe('Interview report tab order', () => {
     }
   }
 
-  function panel(applicant: EmployerApplicant) {
+  function panel(applicant: EmployerApplicant, tab: 'report' | 'details' = 'report') {
     const noop = () => {}
     return renderToStaticMarkup(
       createElement(MemoryRouter, null, createElement(ApplicantResumePanel, {
         row: indexApplicant(applicant),
         terms: [],
         position: { index: 0, total: 1 },
-        tab: 'report',
+        tab,
         onTab: noop,
         onClose: noop,
         onShortlist: noop,
@@ -140,22 +140,25 @@ describe('Interview report tab order', () => {
     )
   }
 
-  it('reads the scorecard, then the interview video, and the video section appears exactly once', () => {
-    const html = panel(app({ interviewResult: result() }))
-    const report = html.indexOf('id="report-summary-heading"')
-    const video = html.indexOf('data-testid="interview-video"')
-    expect(report).toBeGreaterThan(-1)
-    expect(html).not.toContain('data-testid="questions-asked"')
-    expect(html).not.toContain('Questions asked')
-    expect(video).toBeGreaterThan(report)
-    expect(html.match(/data-testid="interview-video"/g)).toHaveLength(1)
-    expect(html.match(/data-testid="proctor-timeline"/g) ?? []).toHaveLength(0) // still loading: no second bar anywhere
-    expect(html).not.toContain('Interview recording and proctoring timeline')
-    expect(html).toContain('aria-label="On this tab"')
+  it('Report tab renders only the scorecard; Interview details tab renders Questions asked then Interview video once', () => {
+    const reportHtml = panel(app({ interviewResult: result() }), 'report')
+    expect(reportHtml.indexOf('id="report-summary-heading"')).toBeGreaterThan(-1)
+    expect(reportHtml).not.toContain('Questions asked')
+    expect(reportHtml).not.toContain('data-testid="interview-video"')
+
+    const detailsHtml = panel(app({ interviewResult: result() }), 'details')
+    const questions = detailsHtml.indexOf('Questions asked')
+    const video = detailsHtml.indexOf('data-testid="interview-video"')
+    expect(questions).toBeGreaterThan(-1)
+    expect(video).toBeGreaterThan(questions)
+    expect(detailsHtml.match(/data-testid="interview-video"/g)).toHaveLength(1)
+    expect(detailsHtml.match(/data-testid="proctor-timeline"/g) ?? []).toHaveLength(0) // still loading: no second bar anywhere
+    expect(detailsHtml).not.toContain('Interview recording and proctoring timeline')
+    expect(detailsHtml).toContain('aria-label="On this tab"')
   })
 
-  it('with no session id the video section says there is no recording', () => {
-    const html = panel(app({ interviewResult: result({ sessionId: undefined }) }))
+  it('with no session id the video section in Interview details says there is no recording', () => {
+    const html = panel(app({ interviewResult: result({ sessionId: undefined }) }), 'details')
     expect(html).toContain('No recording for this interview.')
   })
 

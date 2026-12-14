@@ -151,7 +151,7 @@ def _ensure_pool(database_url: str) -> ConnectionPool:
             _pool = ConnectionPool(
                 conninfo=_pool_conninfo(database_url),
                 min_size=int(os.environ.get("DB_POOL_MIN", "2") or 2),
-                max_size=int(os.environ.get("DB_POOL_MAX", "10") or 10),
+                max_size=int(os.environ.get("DB_POOL_MAX", "25") or 25),
                 kwargs={
                     "row_factory": dict_row,
                     "connect_timeout": 15,

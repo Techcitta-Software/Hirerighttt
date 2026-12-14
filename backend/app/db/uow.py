@@ -63,6 +63,7 @@ def _user_obj(r: dict) -> dict:
         "primaryOrganizationId": r.get("primary_organization_id"),
         "status": r.get("status") or "active",
         "phone": r.get("phone"),
+        "mustChangePassword": bool(r.get("must_change_password")),
         "createdAt": _iso(r.get("created_at")),
     }
 
@@ -177,20 +178,22 @@ def _write_users(conn, objs: list[dict]) -> None:
             "primary_organization_id": u.get("primaryOrganizationId"),
             "status": u.get("status") or "active",
             "phone": u.get("phone"),
+            "must_change_password": bool(u.get("mustChangePassword")),
             "created_at": u.get("createdAt") or None,
         }
         for u in objs
     ]
     conn.execute(
-        """INSERT INTO users (id, email, name, password_hash, role, company_name, primary_organization_id, status, phone, created_at)
-           SELECT id, email, name, password_hash, role, company_name, primary_organization_id, status, phone,
+        """INSERT INTO users (id, email, name, password_hash, role, company_name, primary_organization_id, status, phone, must_change_password, created_at)
+           SELECT id, email, name, password_hash, role, company_name, primary_organization_id, status, phone, must_change_password,
              COALESCE(created_at::timestamptz, NOW())
            FROM jsonb_to_recordset(%s::jsonb) AS x(id text, email text, name text, password_hash text, role text,
-             company_name text, primary_organization_id text, status text, phone text, created_at timestamptz)
+             company_name text, primary_organization_id text, status text, phone text, must_change_password boolean, created_at timestamptz)
            ON CONFLICT (email) DO UPDATE SET
              name = EXCLUDED.name, password_hash = EXCLUDED.password_hash, role = EXCLUDED.role,
              company_name = EXCLUDED.company_name, primary_organization_id = EXCLUDED.primary_organization_id,
-             status = EXCLUDED.status, phone = COALESCE(EXCLUDED.phone, users.phone)
+             status = EXCLUDED.status, phone = COALESCE(EXCLUDED.phone, users.phone),
+             must_change_password = EXCLUDED.must_change_password
            WHERE users.id = EXCLUDED.id""",
         _rs(rows),
     )

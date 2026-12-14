@@ -41,6 +41,7 @@ function OrganizationRequestForm() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (loading) return
     const cleanEmail = email.trim().toLowerCase()
     if (!name.trim() || !company.trim() || !cleanEmail) {
       setError('Fill in your name, organization name, and work email.')

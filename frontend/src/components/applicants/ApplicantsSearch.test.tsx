@@ -278,9 +278,9 @@ const KAVYA_RESUME = [
 ].join('\n')
 
 describe('Applicant drawer', () => {
-  it('lands on Profile, with the tabs in the order Profile, Resume, Interview report', () => {
+  it('lands on Profile, with the tabs in the order Profile, Resume, Report, Interview details', () => {
     const html = render('/employer/applicants?applicant=ana')
-    expect(tabOrder(html)).toEqual(['Profile', 'Resume', 'Interview report'])
+    expect(tabOrder(html)).toEqual(['Profile', 'Resume', 'Report', 'Interview details'])
     expect(selectedTab(html)).toBe('Profile')
     expect(html).toContain('id="applicant-tabpanel-profile"')
     expect(html).toContain('data-testid="profile-details"')
@@ -292,10 +292,11 @@ describe('Applicant drawer', () => {
     expect(html).toContain('data-testid="profile-contact"')
   })
 
-  it('maps old tab=contact links to Profile and keeps tab=resume / tab=report', () => {
+  it('maps old tab=contact links to Profile and keeps tab=resume / tab=report / tab=details', () => {
     expect(selectedTab(render('/employer/applicants?applicant=ana&tab=contact'))).toBe('Profile')
     expect(selectedTab(render('/employer/applicants?applicant=ana&tab=resume'))).toBe('Resume')
-    expect(selectedTab(render('/employer/applicants?applicant=ana&tab=report'))).toBe('Interview report')
+    expect(selectedTab(render('/employer/applicants?applicant=ana&tab=report'))).toBe('Report')
+    expect(selectedTab(render('/employer/applicants?applicant=ana&tab=details'))).toBe('Interview details')
   })
 
   it('reads the resume as a profile: about, skills with search hits, experience, education, certifications, languages', () => {
@@ -313,9 +314,8 @@ describe('Applicant drawer', () => {
     expect(html).toContain('AWS Certified Cloud Practitioner')
     expect(html).toContain('data-testid="profile-languages"')
     expect(html).toContain('>Tamil<')
-    // Interview summary card and the header line from the resume headline.
-    expect(html).toContain('aria-label="Interview summary"')
-    expect(html).toContain('View interview report')
+    // Header line from the resume headline (and no duplicate interview summary card on Profile).
+    expect(html).not.toContain('aria-label="Interview summary"')
     expect(html).toContain('Frontend Developer at CartWave Technologies')
     // Sections with nothing to show are left out (no projects on this resume).
     expect(html).not.toContain('data-testid="profile-projects"')
@@ -354,7 +354,7 @@ describe('Applicant drawer', () => {
     expect(empty).toContain('data-testid="profile-contact"')
     expect(empty).toContain('Not provided')
     expect(empty).not.toContain('contact-locked')
-    expect(empty).toContain('Not interviewed yet.')
+    expect(empty).toContain('Not interviewed')
   })
 
   it('Resume shows only the original file with Download: no Formatted toggle and no extracted text', () => {
@@ -431,8 +431,8 @@ describe('Applicant drawer', () => {
       ],
     })
     expect(html).not.toContain('report-locked')
-    expect(html).toMatch(/<strong>72<\/strong><span[^>]*>\/100</)
-    expect(html).toContain('Open the full report and recording')
+    expect(html).toContain('<strong>72</strong>/100')
+    expect(html).toContain('id="applicant-tabpanel-report"')
   })
 
   it('the Interview report tab still renders the report (CareerIntelligenceDashboard) as before', () => {
@@ -450,13 +450,36 @@ describe('Applicant drawer', () => {
     vi.mocked(CareerIntelligenceDashboard).mockClear()
     const html = render('/employer/applicants?applicant=ana&tab=report', { applicants: rows })
     expect(html).toContain('id="applicant-tabpanel-report"')
-    expect(html).toContain('Open the full report and recording')
+    expect(html).not.toContain('id="applicant-report-video"')
     expect(html).toContain('81/100')
     // The report component itself, with the same props as before (its UI is not touched by the drawer).
     const calls = vi.mocked(CareerIntelligenceDashboard).mock.calls
     expect(calls.length).toBeGreaterThan(0)
     expect(calls.at(-1)?.[0]).toMatchObject({ embedded: true, result, candidateName: 'Ananya Rao' })
-    expect(selectedTab(html)).toBe('Interview report')
+    expect(selectedTab(html)).toBe('Report')
+  })
+
+  it('the Interview details tab shows Questions asked and Interview video with jump buttons', () => {
+    const result = {
+      overall: 81,
+      role: 'Frontend Developer',
+      level: 'mid',
+      date: new Date(NOW - 86_400_000).toISOString(),
+      categories: [],
+      answers: [
+        { question: 'Explain React reconciliation.', answer: 'React compares virtual DOM trees.', score: 85, feedback: 'Clear' },
+      ],
+      strengths: ['Clear explanations'],
+      improvements: [],
+    }
+    const rows = [app({ id: 'ana', candidateName: 'Ananya Rao', aiScore: 81, interviewResult: result as never })]
+    const html = render('/employer/applicants?applicant=ana&tab=details', { applicants: rows })
+    expect(html).toContain('id="applicant-tabpanel-details"')
+    expect(html).toContain('Questions asked')
+    expect(html).toContain('Interview video')
+    expect(html).toContain('Explain React reconciliation.')
+    expect(html).toContain('React compares virtual DOM trees.')
+    expect(selectedTab(html)).toBe('Interview details')
   })
 
   it('is closed without ?applicant and opens as a dialog for the applicant in the URL', () => {

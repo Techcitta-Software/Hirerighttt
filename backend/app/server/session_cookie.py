@@ -7,6 +7,7 @@ clients (tests, scripts) still receive the token in the JSON body and send Autho
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -64,17 +65,8 @@ def read_session_token(request: Request) -> tuple[str, str]:
     return "", ""
 
 
-def assert_cookie_origin(request: Request) -> None:
-    """A cookie-authenticated change must come from our own site.
-
-    Browsers send Origin on these requests. A missing Origin is a non-browser client.
-    """
-    if request.method in ("GET", "HEAD", "OPTIONS"):
-        return
-    origin = (request.headers.get("origin") or "").rstrip("/")
-    if not origin:
-        return
-    allowed = {o.rstrip("/") for o in config.cors_origins if o and o != "*"}
+def _allowed_origins() -> set[str]:
+    allowed = {o.strip().rstrip("/").lower() for o in config.cors_origins if o and o != "*"}
     if not is_prod_like:
         allowed.update(
             {
@@ -84,7 +76,28 @@ def assert_cookie_origin(request: Request) -> None:
                 "http://127.0.0.1:4173",
             }
         )
-    if origin not in allowed:
+    return allowed
+
+
+def assert_cookie_origin(request: Request) -> None:
+    """A cookie-authenticated change must come from our own site.
+
+    Browsers send Origin (or Referer) on these requests. A missing Origin and Referer is a non-browser client.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    origin = (request.headers.get("origin") or "").strip().rstrip("/").lower()
+    if not origin:
+        referer = (request.headers.get("referer") or "").strip()
+        if not referer:
+            if is_prod_like:
+                raise HTTPException(status_code=403, detail="This action was blocked.")
+            return
+        parsed = urlsplit(referer)
+        if not parsed.scheme or not parsed.netloc:
+            raise HTTPException(status_code=403, detail="This action was blocked.")
+        origin = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+    if origin not in _allowed_origins():
         raise HTTPException(status_code=403, detail="This action was blocked.")
 
 

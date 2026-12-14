@@ -5,7 +5,7 @@
 # `sync: false` value. Leave an optional one blank. Never put a secret in this file.
 #
 # This service is the one Vercel already calls:
-#   https://hireright-backend-0pgv.onrender.com
+#   https://hirerighttt-api-3rz9.onrender.com
 # Do not rename it here. A different `name` creates a second service and leaves the site
 # pointing at the old one. Region cannot be changed after the service exists; Singapore is
 # the region whose outbound IPs are allowed into RDS on port 5432.
@@ -82,6 +82,8 @@ services:
       # provisional result. Leave STRICT_PRODUCTION_CONFIG unset on this free instance.
       - key: GEMINI_API_KEY
         sync: false
+      - key: STRICT_PRODUCTION_CONFIG
+        value: "true"
 
       # Origin only, used in invite and password emails. Same host as CORS_ORIGINS.
       - key: PUBLIC_APP_URL
@@ -103,6 +105,14 @@ services:
       - key: GEMINI_API_KEY_3
         sync: false
       - key: ADMIN_EMAILS
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SENTRY_DSN
         sync: false
       # Guards /api/internal/* (reminders, maintenance).
       - key: CRON_SECRET

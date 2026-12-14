@@ -75,6 +75,8 @@ export async function syncSessionFromApi(): Promise<User | null> {
       companyName?: string
       phone?: string
       primaryOrganizationId?: string
+      isAdmin?: boolean
+      mustChangePassword?: boolean
     }
     if (!u?.email) return local
     const role = u.role === 'employer' ? 'employer' : 'jobseeker'
@@ -94,6 +96,9 @@ export async function syncSessionFromApi(): Promise<User | null> {
       companyName: u.companyName || local?.companyName,
       phone: u.phone || local?.phone,
       primaryOrganizationId: u.primaryOrganizationId || local?.primaryOrganizationId,
+      isAdmin: typeof u.isAdmin === 'boolean' ? u.isAdmin : local?.isAdmin,
+      mustChangePassword:
+        typeof u.mustChangePassword === 'boolean' ? u.mustChangePassword : local?.mustChangePassword,
     })
   } catch {
     return local

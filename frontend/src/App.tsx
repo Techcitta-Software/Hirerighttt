@@ -129,6 +129,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/interview/now': 'AI interview',
   '/interview/complete': 'Interview complete',
   '/admin': 'Admin',
+  '/change-password': 'Set your new password',
   '/logout': 'Signing out',
   '/forgot-password': 'Reset your password',
   '/reset-password': 'Choose a new password',

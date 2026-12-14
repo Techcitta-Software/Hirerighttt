@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { apiAdminOverview, type AdminOverviewResponse } from '../lib/api'
+import { apiAdminMarkNotificationsRead, apiAdminOverview, type AdminOverviewResponse } from '../lib/api'
 import { ensureApiSession } from '../lib/apiSession'
 import styles from './CandidateNotificationBell.module.css'
 import toastStyles from './AdminNotificationBell.module.css'
@@ -38,7 +38,7 @@ function writeSeenIds(ids: Set<string>) {
 
 function buildAdminAlerts(overview: AdminOverviewResponse): AdminAlertItem[] {
   const orgAlerts: AdminAlertItem[] = (overview.organizationRequests ?? [])
-    .filter((r) => r.status === 'pending')
+    .filter((r) => r.status === 'pending' && !r.adminRead)
     .map((r) => ({
       id: `org:${r.id}`,
       tab: 'orgs',
@@ -49,7 +49,7 @@ function buildAdminAlerts(overview: AdminOverviewResponse): AdminAlertItem[] {
     }))
 
   const contactAlerts: AdminAlertItem[] = (overview.contactRequests ?? [])
-    .filter((c) => (c.status || 'new') !== 'resolved')
+    .filter((c) => (c.status || 'new') !== 'resolved' && !c.adminRead)
     .map((c) => ({
       id: `contact:${c.id}`,
       tab: 'contacts',
@@ -149,6 +149,7 @@ export function AdminNotificationBell() {
     writeSeenIds(seen)
     setItems((prev) => prev.filter((item) => item.id !== id))
     setToasts((prev) => prev.filter((item) => item.id !== id))
+    void apiAdminMarkNotificationsRead({ ids: [id] }).catch(() => undefined)
   }
 
   function dismissAll() {
@@ -157,6 +158,7 @@ export function AdminNotificationBell() {
     writeSeenIds(seen)
     setItems([])
     setToasts([])
+    void apiAdminMarkNotificationsRead({ all: true }).catch(() => undefined)
   }
 
   function openAlert(item: AdminAlertItem) {

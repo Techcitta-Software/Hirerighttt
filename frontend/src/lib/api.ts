@@ -383,6 +383,7 @@ export type OrganizationRequestRecord = {
   teamSize?: string
   notes?: string
   status: 'pending' | 'provisioned' | 'rejected'
+  adminRead?: boolean
   createdAt: string
   provisionedAt?: string
   provisionedBy?: string
@@ -392,6 +393,7 @@ export type AdminContactRecord = {
   id: string
   type: 'demo' | 'support' | 'complaint'
   status?: 'new' | 'in_review' | 'resolved'
+  adminRead?: boolean
   name: string
   email: string
   message: string
@@ -492,14 +494,50 @@ export async function apiAdminUpdateOrganizationPermissions(payload: {
   })) as { ok: boolean; organization: AdminOrganizationRecord }
 }
 
+export async function apiAdminDeleteOrganization(
+  organizationId: string,
+): Promise<{ ok: boolean; deletedId: string }> {
+  return (await request('/api/admin/organizations/delete', {
+    method: 'POST',
+    body: JSON.stringify({ organizationId }),
+  })) as { ok: boolean; deletedId: string }
+}
+
 export async function apiAdminUpdateContactStatus(
   id: string,
   status: 'new' | 'in_review' | 'resolved',
+  adminRead?: boolean,
 ): Promise<{ ok: boolean; contact: AdminContactRecord }> {
   return (await request('/api/admin/contacts/status', {
     method: 'POST',
-    body: JSON.stringify({ id, status }),
+    body: JSON.stringify(adminRead !== undefined ? { id, status, adminRead } : { id, status }),
   })) as { ok: boolean; contact: AdminContactRecord }
+}
+
+export async function apiAdminDeleteOrganizationRequest(
+  requestId: string,
+): Promise<{ ok: boolean; deletedId: string }> {
+  return (await request('/api/admin/organizations/request/delete', {
+    method: 'POST',
+    body: JSON.stringify({ requestId }),
+  })) as { ok: boolean; deletedId: string }
+}
+
+export async function apiAdminDeleteContact(id: string): Promise<{ ok: boolean; deletedId: string }> {
+  return (await request('/api/admin/contacts/delete', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  })) as { ok: boolean; deletedId: string }
+}
+
+export async function apiAdminMarkNotificationsRead(payload: {
+  ids?: string[]
+  all?: boolean
+}): Promise<{ ok: boolean; updated: number }> {
+  return (await request('/api/admin/notifications/read', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })) as { ok: boolean; updated: number }
 }
 
 /** Emails a single-use reset link. The server answers the same way whether or not the account exists. */
@@ -512,10 +550,14 @@ export async function apiRequestPasswordReset(email: string): Promise<string> {
 }
 
 /** Signed-in password change. The server signs out other sessions and returns a new token for this one. */
-export async function apiChangePassword(currentPassword: string, newPassword: string): Promise<string> {
+export async function apiChangePassword(
+  currentPassword: string | undefined,
+  newPassword: string,
+): Promise<string> {
+  const payload = currentPassword ? { currentPassword, newPassword } : { newPassword }
   const data = await request('/api/password/change', {
     method: 'POST',
-    body: JSON.stringify({ currentPassword, newPassword }),
+    body: JSON.stringify(payload),
   })
   markCookieSession()
   return String(data.message || 'Password updated.')

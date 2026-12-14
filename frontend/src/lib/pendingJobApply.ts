@@ -173,9 +173,9 @@ export async function finalizePendingJobApplication(): Promise<boolean> {
       jobId: applied.job?.id || pending.jobId,
       applicationId: applied.applicationId,
       organizationId: applied.organizationId,
-      primarySkills: applied.ats.primarySkills || pending.primarySkills,
-      atsScore: applied.ats.atsScore,
-      jdMatchScore: applied.ats.jdMatchScore,
+      primarySkills: applied.ats?.primarySkills || pending.primarySkills,
+      atsScore: applied.ats?.atsScore,
+      jdMatchScore: applied.ats?.jdMatchScore,
     })
     clearPendingJob()
     return true

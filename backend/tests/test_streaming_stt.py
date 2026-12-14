@@ -221,6 +221,11 @@ def test_ws_token_route_and_websocket_bridge(client, monkeypatch):
 
     monkeypatch.setattr(runtime, "require_auth_email", fake_auth)
     monkeypatch.setattr(runtime, "rate_limit", lambda *_a, **_kw: True)
+    monkeypatch.setattr(
+        runtime,
+        "load_db",
+        lambda: {"users": [{"id": "c1", "email": "cand@example.com", "status": "active", "role": "jobseeker"}]},
+    )
     monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://api.example.com")
 
     tok_res = client.get("/api/interview/stt/ws-token", headers={"authorization": "Bearer tok"})

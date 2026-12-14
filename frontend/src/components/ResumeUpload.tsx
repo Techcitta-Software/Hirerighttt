@@ -38,7 +38,7 @@ const ACCEPTED = [
   'text/markdown',
   'text/rtf',
 ]
-const MAX_BYTES = 5 * 1024 * 1024
+const MAX_BYTES = 2_000_000
 
 /** PDF, DOCX, and plain-text resumes are stored in cloud storage. */
 export function canCloudStoreResume(fileName: string): boolean {
@@ -122,7 +122,7 @@ export function ResumeUpload({
       return
     }
     if (next.size > MAX_BYTES) {
-      setError('File must be 5MB or smaller.')
+      setError('File must be 2 MB or smaller.')
       return
     }
 
@@ -179,6 +179,7 @@ export function ResumeUpload({
 
       if (storageWarning) {
         console.warn('[ResumeUpload] secure storage skipped:', storageWarning)
+        setError(storageWarning)
       }
       setStatus('')
     } catch (err) {
@@ -270,7 +271,7 @@ export function ResumeUpload({
                   event.target.value = ''
                 }}
               />
-              <div className={styles.dropzoneHint}>PDF, DOC or DOCX, up to 5 MB</div>
+              <div className={styles.dropzoneHint}>PDF, DOC or DOCX, up to 2 MB</div>
             </div>
           ) : (
             <div className={styles.fileUploadedPreview}>

@@ -248,6 +248,7 @@ export type OrgCandidateRecord = {
   candidateEmail: string
   candidateName: string
   candidatePhone?: string
+  candidateLocation?: string
   candidateRole?: string
   currentRole?: string
   whoAreYou?: string
@@ -603,8 +604,9 @@ export async function applyToPublicJob(
   })
   return parse<{
     applicationId: string
+    alreadyApplied?: boolean
     job: VendorJob
-    ats: {
+    ats?: {
       atsScore: number
       jdMatchScore: number
       primarySkills: string[]

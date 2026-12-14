@@ -63,7 +63,7 @@ function cleanCandidateLine(line: string): string {
     .trim()
 }
 
-function sanitizeInsightLines(lines: string[], fallback: string[], limit: number): string[] {
+function sanitizeInsightLines(lines: string[] = [], fallback: string[], limit: number): string[] {
   const clean: string[] = []
   const seen = new Set<string>()
   for (const raw of lines) {
@@ -170,7 +170,7 @@ export function CareerIntelligenceDashboard({
       })
     }
     if (sc?.starPatterns?.length) return sc.starPatterns.slice(0, 6)
-    return result.answers.slice(0, 6).map((a, i) => ({
+    return (result.answers ?? []).slice(0, 6).map((a, i) => ({
       name: `Topic ${i + 1}`,
       stars: '★★★☆☆',
       level: a.score >= 75 ? 'Strong' : 'Moderate',
@@ -185,7 +185,7 @@ export function CareerIntelligenceDashboard({
   const strengthsList = useMemo(
     () =>
       sanitizeInsightLines(
-        result.strengths,
+        result.strengths ?? [],
         ['Demonstrated solid foundational grasp of target role workflows.'],
         3,
       ),
@@ -195,7 +195,7 @@ export function CareerIntelligenceDashboard({
   const growthList = useMemo(
     () =>
       sanitizeInsightLines(
-        result.improvements,
+        result.improvements ?? [],
         ['Add concrete metrics and specific implementation trade-offs to complex answers.'],
         3,
       ),

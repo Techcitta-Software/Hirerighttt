@@ -108,12 +108,13 @@ describe('Drawer states', () => {
     expect(html).toMatch(/report-empty[\s\S]*Invite to interview/)
   })
 
-  it('Interview report summary uses the Profile score card, with the full-report action in its footer', () => {
-    const html = render('/employer/applicants?applicant=kav&tab=report', [
+  it('Interview details tab renders Questions asked and Interview video jump buttons', () => {
+    const html = render('/employer/applicants?applicant=kav&tab=details', [
       app({ aiScore: 71, interviewResult: { overall: 71, categories: [], answers: [], strengths: [], improvements: [] } as never }),
     ])
-    expect(html).toMatch(/id="applicant-tabpanel-report"[\s\S]*aria-label="Interview summary"/)
-    expect(html).toContain('Open the full report and recording')
+    expect(html).toContain('id="applicant-tabpanel-details"')
+    expect(html).toContain('Questions asked')
+    expect(html).toContain('Interview video')
   })
 
   it('names a resume-text download .txt, never a .pdf that will not open', () => {

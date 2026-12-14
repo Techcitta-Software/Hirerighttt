@@ -65,6 +65,8 @@ def empty_db() -> dict[str, Any]:
         "employerApplications": [],
         "candidateJobAlerts": {},
         "employerApplicationAlerts": {},
+        "contactRequests": [],
+        "organizationRequests": [],
     }
 
 
@@ -175,7 +177,7 @@ def _load_relational(conn: Connection) -> dict[str, Any]:
         )
 
     cur.execute(
-        """SELECT id, email, name, password_hash, role, company_name, primary_organization_id, status, phone, created_at
+        """SELECT id, email, name, password_hash, role, company_name, primary_organization_id, status, phone, must_change_password, created_at
            FROM users ORDER BY created_at ASC"""
     )
     for r in cur.fetchall():
@@ -190,6 +192,7 @@ def _load_relational(conn: Connection) -> dict[str, Any]:
                 "primaryOrganizationId": r.get("primary_organization_id"),
                 "status": r.get("status") or "active",
                 "phone": r.get("phone"),
+                "mustChangePassword": bool(r.get("must_change_password")),
                 "createdAt": _iso(r["created_at"]),
             }
         )
@@ -249,6 +252,15 @@ def _load_relational(conn: Connection) -> dict[str, Any]:
         item["id"] = r["id"]
         item["organizationId"] = r["organization_id"]
         db["confidentialVault"].append(item)
+
+    cur.execute(
+        "SELECT namespace, key, data FROM app_kv WHERE namespace IN ('contact', 'org_request') ORDER BY updated_at DESC LIMIT 2000"
+    )
+    for r in cur.fetchall():
+        item = dict(r["data"]) if isinstance(r.get("data"), dict) else {}
+        item.setdefault("id", r["key"])
+        target = "contactRequests" if r.get("namespace") == "contact" else "organizationRequests"
+        db[target].append(item)
 
     return db
 
@@ -348,6 +360,7 @@ def _save_relational(conn: Connection, db: dict[str, Any]) -> None:
                 "primary_organization_id": u.get("primaryOrganizationId"),
                 "status": u.get("status") or "active",
                 "phone": u.get("phone"),
+                "must_change_password": bool(u.get("mustChangePassword")),
                 "created_at": u.get("createdAt"),
             }
             for u in db.get("users") or []
@@ -358,15 +371,16 @@ def _save_relational(conn: Connection, db: dict[str, Any]) -> None:
     if changed:
         statements.append(
             (
-                """INSERT INTO users (id, email, name, password_hash, role, company_name, primary_organization_id, status, phone, created_at)
-                   SELECT id, email, name, password_hash, role, company_name, primary_organization_id, status, phone,
+                """INSERT INTO users (id, email, name, password_hash, role, company_name, primary_organization_id, status, phone, must_change_password, created_at)
+                   SELECT id, email, name, password_hash, role, company_name, primary_organization_id, status, phone, must_change_password,
                      COALESCE(created_at::timestamptz, NOW())
                    FROM jsonb_to_recordset(%s::jsonb) AS x(id text, email text, name text, password_hash text, role text,
-                     company_name text, primary_organization_id text, status text, phone text, created_at timestamptz)
+                     company_name text, primary_organization_id text, status text, phone text, must_change_password boolean, created_at timestamptz)
                    ON CONFLICT (email) DO UPDATE SET
                      name = EXCLUDED.name, password_hash = EXCLUDED.password_hash, role = EXCLUDED.role,
                      company_name = EXCLUDED.company_name, primary_organization_id = EXCLUDED.primary_organization_id,
-                     status = EXCLUDED.status, phone = COALESCE(EXCLUDED.phone, users.phone)
+                     status = EXCLUDED.status, phone = COALESCE(EXCLUDED.phone, users.phone),
+                     must_change_password = EXCLUDED.must_change_password
                    WHERE users.id = EXCLUDED.id""",
                 _recordset(changed),
             )
@@ -532,6 +546,38 @@ def _save_relational(conn: Connection, db: dict[str, Any]) -> None:
             )
         )
 
+    for field_name, namespace in (("contactRequests", "contact"), ("organizationRequests", "org_request")):
+        kv_rows = _dedupe_by(
+            [
+                {"key": str(item.get("id")), "data": item}
+                for item in db.get(field_name) or []
+                if isinstance(item, dict) and item.get("id")
+            ],
+            lambda r: r["key"],
+        )
+        _, changed, removed = _diff_rows(f"app_kv:{namespace}", kv_rows, lambda r: r["key"])
+        if removed:
+            keep_keys = [r["key"] for r in kv_rows]
+            if keep_keys:
+                statements.append(
+                    (
+                        "DELETE FROM app_kv WHERE namespace = %s AND NOT (key = ANY(%s))",
+                        [namespace, keep_keys],
+                    )
+                )
+            else:
+                statements.append(("DELETE FROM app_kv WHERE namespace = %s", [namespace]))
+        if changed:
+            statements.append(
+                (
+                    """INSERT INTO app_kv (namespace, key, data, updated_at)
+                       SELECT %s, x.key, x.data, NOW()
+                       FROM jsonb_to_recordset(%s::jsonb) AS x(key text, data jsonb)
+                       ON CONFLICT (namespace, key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()""",
+                    [namespace, *_recordset(changed)],
+                )
+            )
+
     if not statements:
         _persisted_rows = next_persisted
         return
@@ -546,37 +592,39 @@ def _save_relational(conn: Connection, db: dict[str, Any]) -> None:
 
 
 _queued_save: dict[str, Any] | None = None
+_save_in_progress = False
 
 
 @_invalidates_reads
 def save_db(db: dict[str, Any], database_url: str) -> None:
-    global _queued_save
+    global _queued_save, _save_in_progress
     url = (database_url or "").strip()
     if not url:
         url = _require_database_url(database_url)
     snapshot = copy.deepcopy(db)
-    if _queued_save:
-        _queued_save["snapshot"] = snapshot
-        _queued_save["database_url"] = url
-        return
     job: dict[str, Any] = {"snapshot": snapshot, "database_url": url}
 
-    def _run() -> None:
-        global _queued_save
-        try:
-            if job['database_url'].strip():
-                _ensure_schema(job["database_url"])
-                pool = _ensure_pool(job["database_url"])
-                with pool.connection() as conn:
-                    _save_relational(conn, job["snapshot"])
-        finally:
-            if _queued_save is job:
-                _queued_save = None
-
     with _save_lock:
-        if _queued_save is None:
+        if _save_in_progress:
             _queued_save = job
-            _run()
+            return
+        _save_in_progress = True
+
+    try:
+        current: dict[str, Any] | None = job
+        while current is not None:
+            if current["database_url"].strip():
+                _ensure_schema(current["database_url"])
+                pool = _ensure_pool(current["database_url"])
+                with pool.connection() as conn:
+                    _save_relational(conn, current["snapshot"])
+            with _save_lock:
+                current = _queued_save
+                _queued_save = None
+    finally:
+        with _save_lock:
+            _save_in_progress = False
+            _queued_save = None
 
 
 def ping_database(database_url: str) -> dict[str, Any]:

@@ -81,6 +81,7 @@ export function ContactPage() {
 
   function switchMode(newMode: ContactMode) {
     setMode(newMode)
+    setSent(false)
     setError('')
     setFieldErrors({})
     const nextParams = new URLSearchParams(params)

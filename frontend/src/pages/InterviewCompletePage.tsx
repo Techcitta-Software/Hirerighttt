@@ -158,7 +158,10 @@ export function InterviewCompletePage() {
     (profile as { fullName?: string; name?: string } | null)?.fullName ||
     user?.name ||
     'Candidate'
-  const location = (profile as { location?: string } | null)?.location || ''
+  const location =
+    (profile as { currentLocation?: string; location?: string } | null)?.currentLocation ||
+    (profile as { location?: string } | null)?.location ||
+    ''
   const first = fullName === 'Candidate' ? '' : fullName.trim().split(/\s+/)[0] || ''
   const completedOn = formatDate(result?.date || job?.meta.startedAt)
   const interviewRole = result?.role || job?.meta.role || ''

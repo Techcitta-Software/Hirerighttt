@@ -13,17 +13,38 @@ DEFAULT_ADMIN_EMAIL = "admin@hirerighttt.com"
 DEFAULT_ADMIN_PASSWORD = "HireRightAdmin#2026"
 
 
+def _is_prod_environment() -> bool:
+    from app.node_config import is_prod_like
+
+    if is_prod_like:
+        return True
+    env = (os.environ.get("ENVIRONMENT") or os.environ.get("NODE_ENV") or "").strip().lower()
+    if env in ("production", "staging"):
+        return True
+    return os.environ.get("RENDER", "").strip().lower() == "true"
+
+
 def configured_admin_email() -> str:
     return (os.environ.get("ADMIN_EMAIL") or DEFAULT_ADMIN_EMAIL).strip().lower()
 
 
 def configured_admin_password() -> str:
-    return (os.environ.get("ADMIN_PASSWORD") or DEFAULT_ADMIN_PASSWORD).strip()
+    raw = (os.environ.get("ADMIN_PASSWORD") or "").strip()
+    if raw:
+        return raw
+    if _is_prod_environment():
+        return ""
+    return DEFAULT_ADMIN_PASSWORD
 
 
 def is_admin_email(email: str | None) -> bool:
     clean = str(email or "").strip().lower()
-    return bool(clean) and clean == configured_admin_email()
+    if not clean:
+        return False
+    if clean == configured_admin_email():
+        return True
+    extra = {e.strip().lower() for e in (os.environ.get("ADMIN_EMAILS") or "").split(",") if e.strip()}
+    return clean in extra
 
 
 def ensure_single_admin_user(db: dict[str, Any]) -> tuple[dict[str, Any], bool]:
