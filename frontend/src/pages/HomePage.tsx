@@ -1,57 +1,56 @@
-import { useCallback, useRef, useState, type MouseEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { MarketingNavBar } from '../components/MarketingNavBar'
-import { MarketingFooter } from '../components/MarketingFooter'
+import './home/LandingStyles.css'
 import { JobLinkNotice } from '../components/JobLinkNotice'
-import { HeroSection } from './home/HeroSection'
-import { HowItWorksSection } from './home/HowItWorksSection'
-import { QuestionsSection } from './home/QuestionsSection'
-import { ClosingSection } from './home/ClosingSection'
-import { ConversationPreviewDialog } from './home/ConversationPreviewDialog'
-import styles from './HomePage.module.css'
+import {
+  CandidatesBand,
+  ExperienceBand,
+  FeaturesBand,
+  HeroBand,
+  JourneyBand,
+  LandingFooter,
+  LandingNav,
+  PortalBand,
+  PricingBand,
+  ProductBand,
+  RecruitersBand,
+  SecurityBand,
+  TrustBand,
+} from './home/LandingSections'
 
 /**
- * Clean, compact public Home Page:
- * Hero -> 3 Simple Steps -> Common Questions -> Compact Dark Closing CTA.
+ * Public 3D landing page ported from the HIRE RIGHT / FynTalent experience and wired end-to-end
+ * to all application flows (/signup, /login, /organizations, /organizations/signup, /pricing,
+ * /career-view, /solutions, /why, /contact, /privacy, /terms).
  */
 export function HomePage() {
-  const navigate = useNavigate()
-  const [previewOpen, setPreviewOpen] = useState(false)
-  const previewTriggerRef = useRef<HTMLButtonElement | null>(null)
-
-  function openPreview(e: MouseEvent<HTMLButtonElement>) {
-    previewTriggerRef.current = e.currentTarget
-    setPreviewOpen(true)
-  }
-
-  const closePreview = useCallback(() => {
-    setPreviewOpen(false)
-    previewTriggerRef.current?.focus({ preventScroll: true })
-  }, [])
-
-  function closePreviewAndShowSample() {
-    setPreviewOpen(false)
-    navigate('/career-view')
-  }
-
   return (
-    <div className={styles.page}>
-      <a className={styles.skipLink} href="#top">
+    <div className="hrLanding">
+      <a
+        href="#top"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:text-black"
+      >
         Skip to content
       </a>
-      <MarketingNavBar />
 
-      <main id="top" tabIndex={-1} className={styles.main}>
-        <JobLinkNotice />
-        <HeroSection onStart={openPreview} />
-        <HowItWorksSection />
-        <QuestionsSection />
-        <ClosingSection onStart={openPreview} />
+      <LandingNav />
+
+      <main id="top" tabIndex={-1}>
+        <div className="relative z-30 mx-auto max-w-[1280px] px-6 md:px-10">
+          <JobLinkNotice />
+        </div>
+        <HeroBand />
+        <TrustBand />
+        <JourneyBand />
+        <FeaturesBand />
+        <ExperienceBand />
+        <CandidatesBand />
+        <RecruitersBand />
+        <ProductBand />
+        <SecurityBand />
+        <PricingBand />
+        <PortalBand />
       </main>
 
-      <MarketingFooter />
-
-      {previewOpen && <ConversationPreviewDialog onClose={closePreview} onSeeSample={closePreviewAndShowSample} />}
+      <LandingFooter />
     </div>
   )
 }

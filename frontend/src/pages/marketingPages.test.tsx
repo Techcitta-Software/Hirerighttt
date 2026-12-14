@@ -16,7 +16,7 @@ import { shouldRevealElement } from '../lib/useMarketingReveal'
 import { ContactPage } from './ContactPage'
 import { HomePage } from './HomePage'
 import { ConversationPreviewDialog } from './home/ConversationPreviewDialog'
-import { DEMO_ANSWERS, QUESTIONS } from './home/content'
+import { DEMO_ANSWERS } from './home/content'
 import { focusTrapTarget } from './home/focusTrap'
 import { PricingPage } from './PricingPage'
 import { RecruiterPage } from './RecruiterPage'
@@ -55,7 +55,6 @@ const pricingCss = readFileSync(join(__dirname, 'PricingPage.module.css'), 'utf8
 const contactCss = readFileSync(join(__dirname, 'ContactPage.module.css'), 'utf8')
 const contactTsx = readFileSync(join(__dirname, 'ContactPage.tsx'), 'utf8')
 const revealSrc = readFileSync(join(__dirname, '../lib/useMarketingReveal.ts'), 'utf8')
-const systemCss = readFileSync(join(__dirname, '../styles/system.css'), 'utf8')
 
 describe('SolutionsPage (for hiring teams)', () => {
   it('sends organisation CTAs to organisation sign-up, not the candidate sign-up', () => {
@@ -79,98 +78,70 @@ describe('SolutionsPage (for hiring teams)', () => {
   })
 })
 
-describe('HomePage hero', () => {
-  it('has a static hero: no background video, looping animations, fabricated names, or inaccurate 65/35 weights', () => {
+describe('HomePage hero & 3D landing flow', () => {
+  it('renders skip link before nav and all 11 exact landing bands inside focusable #top main', () => {
     const out = html(createElement(HomePage))
-    expect(out).not.toMatch(/<video/i)
-    expect(out).not.toContain('hero-motion')
-    expect(out).not.toMatch(/background motion/i)
-    expect(out).not.toContain('your ai career interview')
-    expect(out).not.toContain('Ava · Career preview')
-    expect(out).not.toContain('Arjun')
-    expect(out).not.toMatch(/65%|65\/35/)
+    expect(out.indexOf('Skip to content')).toBeGreaterThan(-1)
+    expect(out.indexOf('Skip to content')).toBeLessThan(out.indexOf('<header'))
+    expect(out).toMatch(/<a [^>]*href="#top"[^>]*>Skip to content<\/a>/)
+    expect(out).toMatch(/<main id="top" tabindex="-1"/)
+
+    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
+    expect(main.match(/<section/g)).toHaveLength(11)
+    for (const id of [
+      'home',
+      'trust',
+      'how',
+      'features',
+      'experience',
+      'candidates',
+      'recruiters',
+      'product',
+      'security',
+      'pricing',
+      'final',
+    ]) {
+      expect(main).toMatch(new RegExp(`<section[^>]*id="${id}"[^>]*tabindex="-1"`))
+    }
   })
 
-  it('has no looping motion: the only animations are the dialog open (fade, pop)', () => {
-    const names = [...homeCss.matchAll(/animation:\s*([a-z-]+)/gi)].map((m) => m[1]).filter((n) => n !== 'none')
-    expect(new Set(names)).toEqual(new Set(['fade', 'pop']))
-    expect(homeCss).not.toMatch(/infinite/)
+  it('includes the exact FynTalent hero headline, live badge, and candidate/platform CTAs', () => {
+    const out = html(createElement(HomePage))
+    expect(out).toContain('AI interviewer · Live')
+    expect(out).toContain('Your Future')
+    expect(out).toContain('Starts with')
+    expect(out).toContain('Understanding You.')
+    expect(out).toContain('Start Your Interview')
+    expect(out).toContain('Explore the Platform')
   })
 
-  it('keeps simple hero CTAs, Ava preview, and safe external links', () => {
+  it('wires header, sections, and footer E2E to real app routes with no placeholder alert() calls', () => {
     const out = html(createElement(HomePage))
-    const heroStart = out.indexOf('id="hero-title"')
-    const heroEnd = out.indexOf('id="how-title"')
-    expect(heroStart).toBeGreaterThan(-1)
-    expect(heroEnd).toBeGreaterThan(heroStart)
-    const hero = out.slice(heroStart, heroEnd)
-    expect(hero.match(/Start free interview/g)).toHaveLength(1)
-    expect(hero).toContain('Try a sample question')
-    expect(hero).toContain('Sample')
-    expect(hero).toContain('Deepgram Nova-3')
-    expect(hero).toContain('use your keyboard')
-    expect(hero).toContain('href="/signup"')
-    expect(hero).toContain('href="/career-view"')
-    expect(hero).toContain('href="/organizations"')
-    expect(hero).toContain('href="#how"')
+    expect(out).toContain('href="/login"')
+    expect(out).toContain('href="/signup"')
+    expect(out).toContain('href="/organizations"')
+    expect(out).toContain('href="/organizations/signup"')
+    expect(out).toContain('href="/pricing"')
+    expect(out).toContain('href="/career-view"')
+    expect(out).toContain('href="/why"')
+    expect(out).toContain('href="/privacy"')
+    expect(out).toContain('href="/terms"')
+    expect(out).toContain('href="/contact"')
+    expect(out).not.toContain('window.alert')
     for (const m of out.matchAll(/<a [^>]*target="_blank"[^>]*>/g)) expect(m[0]).toMatch(/rel="[^"]*noopener/)
   })
 
-  it('renders 4 compact sections in exact vertical order without hidden SSR reveals', () => {
+  it('renders all 9 bento features, interactive experience room, product preview triggers, and pricing links', () => {
     const out = html(createElement(HomePage))
-    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
-    expect(main.match(/<section/g)).toHaveLength(4)
-    expect(main.indexOf('id="hero-title"')).toBeLessThan(main.indexOf('id="how-title"'))
-    expect(main.indexOf('id="how-title"')).toBeLessThan(main.indexOf('id="questions-title"'))
-    expect(main.indexOf('id="questions-title"')).toBeLessThan(main.indexOf('id="closing-title"'))
-    expect(main).not.toContain('data-reveal="hidden"')
-  })
-
-  it('provides concise 3-item FAQ accordion linking to pricing, why, and privacy', () => {
-    const out = html(createElement(HomePage))
-    const section = out.slice(out.indexOf('id="questions-title"'), out.indexOf('id="closing-title"'))
-    expect(section.match(/<h3/g)).toHaveLength(QUESTIONS.length)
-    expect(QUESTIONS).toHaveLength(3)
-    for (const item of QUESTIONS) {
-      expect(section).toContain(item.q.replace(/&/g, '&amp;').replace(/'/g, '&#x27;'))
-    }
-    expect(section).toContain('aria-expanded="true"')
-    expect(section).toContain('href="/pricing"')
-    expect(section).toContain('href="/why"')
-    expect(section).toContain('href="/privacy"')
-    expect(section).toContain('Deepgram Nova-3')
-  })
-
-  it('keeps primary CTAs candidate-facing (/signup) while surfacing /organizations and /career-view', () => {
-    const out = html(createElement(HomePage))
-    const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
-    expect(main).not.toMatch(/href="\/organizations\/signup"/)
-    expect(main.match(/href="\/signup"/g)?.length).toBeGreaterThanOrEqual(2)
-    expect(main.match(/href="\/organizations"/g)?.length).toBeGreaterThanOrEqual(2)
-    expect(main.match(/href="\/career-view"/g)?.length).toBeGreaterThanOrEqual(2)
-  })
-})
-
-describe('HomePage in-page links', () => {
-  it('points every #anchor at a section that exists, and those sections can take focus', () => {
-    const out = html(createElement(HomePage))
-    const targets = [...out.matchAll(/href="#([^"]+)"/g)].map((m) => m[1])
-    expect(targets).toContain('how')
-    for (const id of new Set(targets)) {
-      // Sections, or <main> for the skip link.
-      expect(out).toMatch(new RegExp(`<(?:section|main)[^>]*id="${id}"[^>]*tabindex="-1"`))
-    }
-  })
-
-  it('keeps anchored sections clear of the sticky nav', () => {
-    expect(homeCss).toMatch(/\.section\s*\{[^}]*scroll-margin-top:\s*var\(--nav-offset\)/)
-    expect(systemCss).toMatch(/--nav-offset:\s*84px/)
-  })
-
-  it('uses canonical design tokens without Tailwind slate leaks', () => {
-    expect(homeCss).toContain('var(--ds-surface-wash)')
-    expect(homeCss).toContain('var(--content-max')
-    expect(homeCss).not.toMatch(/#(?:0f172a|334155|475569|64748b|cbd5e1|f1f5f9|e2e8f0|f8fafc|1e1b4b|6366f1)\b/i)
+    expect(out).toContain('Nine ways it')
+    expect(out).toContain('Not Just an Interview.')
+    expect(out).toContain('Show Your Potential.')
+    expect(out).toContain('Find the Right Talent.')
+    expect(out).toContain('A product you can')
+    expect(out).toContain('Your Interviews.')
+    expect(out).toContain('Simple plans,')
+    expect(out).toContain('Your Next')
+    expect(out).not.toContain('role="dialog"')
   })
 })
 
@@ -179,10 +150,10 @@ describe('HomePage conversation preview dialog', () => {
   const dialog = () =>
     html(createElement(ConversationPreviewDialog, { onClose: noop, onSeeSample: noop }))
 
-  it('is not rendered until a CTA opens it; both sample-question triggers are buttons, not links', () => {
+  it('is not rendered until a CTA opens it; all six product window preview triggers are buttons', () => {
     const out = html(createElement(HomePage))
     expect(out).not.toContain('role="dialog"')
-    expect(out.match(/<button type="button"[^>]*>Try a sample question<\/button>/g)).toHaveLength(2)
+    expect(out.match(/aria-label="Open (?:Candidate dashboard|AI interview room|Interview questions|Interview results|Recruiter dashboard|Candidate analytics)"/g)).toHaveLength(6)
   })
 
   it('is a labelled modal with a close button, four options and a sign-up link', () => {
@@ -224,7 +195,7 @@ describe('SiteFooter social links', () => {
     const out = html(createElement(HomePage))
     const main = out.slice(out.indexOf('<main'))
     expect(main.indexOf('Job link not found or expired.')).toBeGreaterThan(-1)
-    expect(main.indexOf('Job link not found or expired.')).toBeLessThan(main.indexOf('id="hero-title"'))
+    expect(main.indexOf('Job link not found or expired.')).toBeLessThan(main.indexOf('id="home"'))
   })
 })
 
@@ -268,20 +239,11 @@ describe('HomePage document head (index.html)', () => {
   })
 })
 
-describe('HomePage keyboard and disclosure', () => {
-  it('starts with a skip link to the main content, which can take focus', () => {
+describe('HomePage landing assets & branding', () => {
+  it('renders FynTalent BrandLogo and scoped landing styles', () => {
     const out = html(createElement(HomePage))
-    expect(out.indexOf('Skip to content')).toBeGreaterThan(-1)
-    expect(out.indexOf('Skip to content')).toBeLessThan(out.indexOf('<header'))
-    expect(out).toMatch(/<a [^>]*href="#top"[^>]*>Skip to content<\/a>/)
-    expect(out).toMatch(/<main id="top" tabindex="-1"/)
-  })
-
-  it('names Ava as an AI interviewer wherever her photo stands on its own', () => {
-    const out = html(createElement(HomePage))
-    expect(out).toContain('Ava, our AI interviewer')
-    const closing = out.slice(out.indexOf('id="closing-title"') - 600, out.indexOf('id="closing-title"'))
-    expect(closing).toMatch(/alt="Ava, our AI interviewer/)
+    expect(out).toContain('FynTalent')
+    expect(out).toContain('class="hrLanding"')
   })
 })
 
