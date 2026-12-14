@@ -25,3 +25,17 @@
   outline-offset: 3px;
   border-radius: 4px;
 }
+
+.brandSvg {
+  display: block;
+  flex-shrink: 0;
+  max-width: 100%;
+  height: auto;
+}
+
+@media (max-width: 640px) {
+  .brandSvg {
+    max-height: 36px;
+    width: auto;
+  }
+}
