@@ -53,10 +53,24 @@ Parameters:
     Type: Number
     Default: 30
     Description: Monthly USD budget alert threshold.
+  ApiPort:
+    Type: Number
+    Default: 80
+    AllowedValues: [80, 8081]
+    Description: HTTP port exposed on the EC2 host for this environment (prod=80, test=8081 when sharing EC2).
+  SharedInstanceId:
+    Type: String
+    Default: ""
+    Description: Optional existing EC2 instance ID when sharing one instance across test and prod.
+  SharedApiPublicIp:
+    Type: String
+    Default: ""
+    Description: Optional existing EC2 Elastic IP when sharing one instance across test and prod.
 
 Conditions:
   WithDatabase: !Equals [!Ref CreateDatabase, "true"]
   CreateFilesBucket: !Equals [!Ref ResumeBucketName, ""]
+  OwnsEc2: !Equals [!Ref SharedInstanceId, ""]
   HasCustomDomain: !And
     - !Not [!Equals [!Ref CustomDomainName, ""]]
     - !Not [!Equals [!Ref AcmCertificateArn, ""]]
@@ -145,18 +159,34 @@ Resources:
   # ---------- API server ----------
   ApiSecurityGroup:
     Type: AWS::EC2::SecurityGroup
+    Condition: OwnsEc2
     Properties:
-      GroupDescription: !Sub "HireRighttt ${Env} API - HTTP only from CloudFront (no SSH; use SSM)"
+      GroupDescription: !Sub "HireRighttt ${Env} API - HTTP 80 only from CloudFront (no SSH; use SSM)"
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 80
           ToPort: 80
           SourcePrefixListId: !Ref CloudFrontPrefixListId
-          Description: CloudFront origin-facing
+          Description: CloudFront origin-facing (prod)
       Tags: [{Key: Name, Value: !Sub "hirerighttt-${Env}-api"}]
+
+  # Managed prefix lists count ~55 rules each (60-rule limit per SG), so port 8081 uses a second SG.
+  ApiTestSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: OwnsEc2
+    Properties:
+      GroupDescription: !Sub "HireRighttt ${Env} API - HTTP 8081 only from CloudFront (shared EC2)"
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8081
+          ToPort: 8081
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+          Description: CloudFront origin-facing (test)
+      Tags: [{Key: Name, Value: !Sub "hirerighttt-${Env}-api-8081"}]
 
   InstanceRole:
     Type: AWS::IAM::Role
+    Condition: OwnsEc2
     Properties:
       RoleName: !Sub "hirerighttt-${Env}-ec2"
       AssumeRolePolicyDocument:
@@ -175,11 +205,11 @@ Resources:
               - Sid: ReadAppSettings
                 Effect: Allow
                 Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
-                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/hirerighttt/${Env}/*"
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/hirerighttt/*"
               - Sid: ReadAppSettingsPath
                 Effect: Allow
                 Action: ssm:GetParametersByPath
-                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/hirerighttt/${Env}"
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/hirerighttt"
               - Sid: DecryptSecureStrings
                 Effect: Allow
                 Action: kms:Decrypt
@@ -190,35 +220,37 @@ Resources:
               - Sid: PullReleasesAndPushDbBackups
                 Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
-                Resource: !Sub "${ReleaseBucket.Arn}/*"
+                Resource: !Sub "arn:aws:s3:::hirerighttt-*-releases-${AWS::AccountId}/*"
               - Sid: ResumeFiles
                 Effect: Allow
                 Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
                 Resource: !If
                   - CreateFilesBucket
-                  - !Sub "arn:aws:s3:::hirerighttt-${Env}-files-${AWS::AccountId}/*"
+                  - !Sub "arn:aws:s3:::hirerighttt-*-files-${AWS::AccountId}/*"
                   - !Sub "arn:aws:s3:::${ResumeBucketName}/*"
               - Sid: ResumeBucket
                 Effect: Allow
                 Action: [s3:ListBucket, s3:GetBucketLocation]
                 Resource: !If
                   - CreateFilesBucket
-                  - !Sub "arn:aws:s3:::hirerighttt-${Env}-files-${AWS::AccountId}"
+                  - !Sub "arn:aws:s3:::hirerighttt-*-files-${AWS::AccountId}"
                   - !Sub "arn:aws:s3:::${ResumeBucketName}"
 
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
+    Condition: OwnsEc2
     Properties:
       InstanceProfileName: !Sub "hirerighttt-${Env}-ec2"
       Roles: [!Ref InstanceRole]
 
   ApiInstance:
     Type: AWS::EC2::Instance
+    Condition: OwnsEc2
     Properties:
       ImageId: !Ref LatestAmiId
       InstanceType: !Ref InstanceType
       IamInstanceProfile: !Ref InstanceProfile
-      SecurityGroupIds: [!GetAtt ApiSecurityGroup.GroupId]
+      SecurityGroupIds: [!GetAtt ApiSecurityGroup.GroupId, !GetAtt ApiTestSecurityGroup.GroupId]
       MetadataOptions:
         HttpTokens: required
         HttpEndpoint: enabled
@@ -267,6 +299,7 @@ Resources:
 
   ApiEip:
     Type: AWS::EC2::EIP
+    Condition: OwnsEc2
     Properties:
       InstanceId: !Ref ApiInstance
       Tags: [{Key: Name, Value: !Sub "hirerighttt-${Env}-api"}]
@@ -358,12 +391,12 @@ Resources:
               - IsUsEast1
               - !Sub
                 - "ec2-${Dashed}.compute-1.amazonaws.com"
-                - Dashed: !Join ["-", !Split [".", !Ref ApiEip]]
+                - Dashed: !Join ["-", !Split [".", !If [OwnsEc2, !Ref ApiEip, !Ref SharedApiPublicIp]]]
               - !Sub
                 - "ec2-${Dashed}.${AWS::Region}.compute.amazonaws.com"
-                - Dashed: !Join ["-", !Split [".", !Ref ApiEip]]
+                - Dashed: !Join ["-", !Split [".", !If [OwnsEc2, !Ref ApiEip, !Ref SharedApiPublicIp]]]
             CustomOriginConfig:
-              HTTPPort: 80
+              HTTPPort: !Ref ApiPort
               OriginProtocolPolicy: http-only
               OriginReadTimeout: 60
               OriginKeepaliveTimeout: 60
@@ -503,9 +536,11 @@ Outputs:
       - !Sub "hirerighttt-${Env}-files-${AWS::AccountId}"
       - !Ref ResumeBucketName
   InstanceId:
-    Value: !Ref ApiInstance
+    Value: !If [OwnsEc2, !Ref ApiInstance, !Ref SharedInstanceId]
   ApiPublicIp:
-    Value: !Ref ApiEip
+    Value: !If [OwnsEc2, !Ref ApiEip, !Ref SharedApiPublicIp]
+  ApiPort:
+    Value: !Ref ApiPort
   GitHubDeployRoleArn:
     Condition: HasGitHubRepo
     Value: !GetAtt GitHubDeployRole.Arn
