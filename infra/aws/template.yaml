@@ -1,40 +1,67 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  HireRighttt on the AWS free tier. One small EC2 instance runs the API in Docker; the website is static files in
-  S3; one CloudFront distribution serves both over HTTPS (site at /, API at /api/*). No load balancer, no NAT
-  gateway, no Secrets Manager, no SES. Optional: a free-tier RDS PostgreSQL (db.t4g.micro) instead of Neon.
+  HireRighttt on AWS (t3.small). One EC2 instance runs FastAPI + PostgreSQL 16 + Redis 7 in Docker; the static React
+  site lives in S3; CloudFront serves both over HTTPS (/ -> S3, /api/* -> EC2). Includes daily S3 DB backups,
+  optional custom domain + ACM TLS, and a scoped GitHub Actions OIDC deploy role.
 
 Parameters:
   Env:
     Type: String
-    Default: prod
-    AllowedPattern: "[a-z0-9-]+"
+    Default: test
+    AllowedValues: [test, prod]
   InstanceType:
     Type: String
-    Default: t3.micro
-    AllowedValues: [t3.micro, t2.micro]
-    Description: Free-tier eligible x86 instance (1 GB RAM).
+    Default: t3.small
+    AllowedValues: [t3.micro, t2.micro, t3.small, t3.medium]
+    Description: EC2 instance type for Docker API + Postgres + Redis.
   LatestAmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
   CloudFrontPrefixListId:
     Type: String
-    Description: Managed prefix list com.amazonaws.global.cloudfront.origin-facing (deploy.sh looks it up).
+    Description: Managed prefix list com.amazonaws.global.cloudfront.origin-facing.
   ResumeBucketName:
     Type: String
-    Default: hirerighttt-tesss
-    Description: Existing S3 bucket with resumes, videos and reports (the API reads/writes it with the instance role).
+    Default: ""
+    Description: Optional existing S3 bucket for resumes/recordings. Leave blank to auto-create one.
   CreateDatabase:
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
-    Description: true = create a free-tier RDS PostgreSQL. false = keep using DATABASE_URL (e.g. Neon).
+    Description: true = create AWS RDS PostgreSQL. false = use Neon DATABASE_URL or local Docker Postgres on EC2.
+  CustomDomainName:
+    Type: String
+    Default: ""
+    Description: Custom domain for CloudFront (e.g. test.fyntalent.com or fyntalent.com).
+  AcmCertificateArn:
+    Type: String
+    Default: ""
+    Description: ISSUED ACM certificate ARN in us-east-1 matching CustomDomainName.
+  GitHubRepo:
+    Type: String
+    Default: Techcitta-Software/Hirerighttt
+    Description: owner/repo allowed to assume the CI/CD OIDC deploy role.
+  GitHubBranch:
+    Type: String
+    Default: dev1
+    Description: Branch allowed to deploy this environment via GitHub OIDC.
   BudgetEmail:
     Type: String
-    Description: Email that receives the $1 budget alerts.
+    Default: ""
+    Description: Optional email for monthly AWS cost alerts.
+  BudgetAmountUsd:
+    Type: Number
+    Default: 30
+    Description: Monthly USD budget alert threshold.
 
 Conditions:
   WithDatabase: !Equals [!Ref CreateDatabase, "true"]
+  CreateFilesBucket: !Equals [!Ref ResumeBucketName, ""]
+  HasCustomDomain: !And
+    - !Not [!Equals [!Ref CustomDomainName, ""]]
+    - !Not [!Equals [!Ref AcmCertificateArn, ""]]
+  HasBudgetEmail: !Not [!Equals [!Ref BudgetEmail, ""]]
+  HasGitHubRepo: !Not [!Equals [!Ref GitHubRepo, ""]]
   IsUsEast1: !Equals [!Ref "AWS::Region", us-east-1]
 
 Resources:
@@ -67,7 +94,32 @@ Resources:
               StringEquals:
                 AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
 
-  # ---------- Release artifacts (backend code bundles the instance pulls on deploy) ----------
+  # ---------- Resumes, recordings & reports S3 bucket (auto-created when ResumeBucketName is blank) ----------
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    Condition: CreateFilesBucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "hirerighttt-${Env}-files-${AWS::AccountId}"
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [GET, PUT, HEAD]
+            AllowedOrigins: ["*"]
+            AllowedHeaders: ["*"]
+            ExposedHeaders: [ETag]
+            MaxAge: 3600
+
+  # ---------- Release artifacts + daily Postgres backups ----------
   ReleaseBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -82,14 +134,19 @@ Resources:
       LifecycleConfiguration:
         Rules:
           - Id: ExpireOldReleases
+            Prefix: backend-
             Status: Enabled
             ExpirationInDays: 14
+          - Id: ExpireOldDbBackups
+            Prefix: db-backups/
+            Status: Enabled
+            ExpirationInDays: 30
 
   # ---------- API server ----------
   ApiSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: HireRighttt API - HTTP only from CloudFront (no SSH; use SSM Session Manager)
+      GroupDescription: !Sub "HireRighttt ${Env} API - HTTP only from CloudFront (no SSH; use SSM)"
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 80
@@ -130,18 +187,24 @@ Resources:
                 Condition:
                   StringEquals:
                     kms:ViaService: !Sub "ssm.${AWS::Region}.amazonaws.com"
-              - Sid: PullReleases
+              - Sid: PullReleasesAndPushDbBackups
                 Effect: Allow
-                Action: s3:GetObject
+                Action: [s3:GetObject, s3:PutObject]
                 Resource: !Sub "${ReleaseBucket.Arn}/*"
               - Sid: ResumeFiles
                 Effect: Allow
                 Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
-                Resource: !Sub "arn:aws:s3:::${ResumeBucketName}/*"
+                Resource: !If
+                  - CreateFilesBucket
+                  - !Sub "arn:aws:s3:::hirerighttt-${Env}-files-${AWS::AccountId}/*"
+                  - !Sub "arn:aws:s3:::${ResumeBucketName}/*"
               - Sid: ResumeBucket
                 Effect: Allow
                 Action: [s3:ListBucket, s3:GetBucketLocation]
-                Resource: !Sub "arn:aws:s3:::${ResumeBucketName}"
+                Resource: !If
+                  - CreateFilesBucket
+                  - !Sub "arn:aws:s3:::hirerighttt-${Env}-files-${AWS::AccountId}"
+                  - !Sub "arn:aws:s3:::${ResumeBucketName}"
 
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -162,10 +225,10 @@ Resources:
       BlockDeviceMappings:
         - DeviceName: /dev/xvda
           Ebs:
-            VolumeSize: 20 # free tier covers 30 GB of EBS
+            VolumeSize: 30
             VolumeType: gp3
             Encrypted: true
-            DeleteOnTermination: true
+            DeleteOnTermination: false
       Tags: [{Key: Name, Value: !Sub "hirerighttt-${Env}-api"}]
       UserData:
         Fn::Base64: !Sub |
@@ -173,23 +236,31 @@ Resources:
           set -euxo pipefail
           dnf install -y docker cronie
           systemctl enable --now docker crond
-          # 1 GB RAM: add 2 GB swap so image builds and spikes don't run out of memory
           if [ ! -f /swapfile ]; then
             dd if=/dev/zero of=/swapfile bs=1M count=2048
             chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
             echo '/swapfile none swap sw 0 0' >> /etc/fstab
           fi
-          mkdir -p /opt/hirerighttt
-          # Scheduled jobs (replaces an external scheduler): reminders every 15 min, maintenance daily 03:00 UTC.
+          mkdir -p /opt/hirerighttt /var/lib/hirerighttt-pgdata
           cat > /opt/hirerighttt/cron.sh <<'CRON'
           #!/bin/bash
           SECRET=$(grep '^CRON_SECRET=' /opt/hirerighttt/app.env | cut -d= -f2-)
           [ -n "$SECRET" ] || exit 0
           curl -fsS -m 120 -X POST -H "X-Cron-Secret: $SECRET" "http://127.0.0.1/api/internal/$1" >/dev/null
           CRON
-          chmod +x /opt/hirerighttt/cron.sh
+          cat > /opt/hirerighttt/pg-backup.sh <<'PGBAK'
+          #!/bin/bash
+          set -euo pipefail
+          docker ps --format '{{.Names}}' | grep -qx postgres || exit 0
+          STAMP=$(date -u +%Y%m%d-%H%M%S)
+          docker exec postgres pg_dump -U hireright hireright | gzip -c > /tmp/hireright-$STAMP.sql.gz
+          aws s3 cp "/tmp/hireright-$STAMP.sql.gz" "s3://${ReleaseBucket}/db-backups/hireright-$STAMP.sql.gz" --region "${AWS::Region}" --only-show-errors
+          rm -f "/tmp/hireright-$STAMP.sql.gz"
+          PGBAK
+          chmod +x /opt/hirerighttt/cron.sh /opt/hirerighttt/pg-backup.sh
           cat > /etc/cron.d/hirerighttt <<'TAB'
           */15 * * * * root /opt/hirerighttt/cron.sh interview-reminders
+          30 2 * * * root /opt/hirerighttt/pg-backup.sh
           0 3 * * * root /opt/hirerighttt/cron.sh maintenance
           TAB
           echo "region=${AWS::Region} env=${Env}" > /opt/hirerighttt/stack.txt
@@ -200,12 +271,12 @@ Resources:
       InstanceId: !Ref ApiInstance
       Tags: [{Key: Name, Value: !Sub "hirerighttt-${Env}-api"}]
 
-  # ---------- Optional free-tier database ----------
+  # ---------- Optional RDS database (CreateDatabase=true) ----------
   DbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Condition: WithDatabase
     Properties:
-      GroupDescription: HireRighttt RDS - PostgreSQL only from the API instance
+      GroupDescription: !Sub "HireRighttt ${Env} RDS - PostgreSQL only from API instance"
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 5432
@@ -266,9 +337,16 @@ Resources:
       DistributionConfig:
         Enabled: true
         Comment: !Sub "HireRighttt ${Env}"
+        Aliases: !If [HasCustomDomain, [!Ref CustomDomainName], !Ref "AWS::NoValue"]
+        ViewerCertificate: !If
+          - HasCustomDomain
+          - AcmCertificateArn: !Ref AcmCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - !Ref "AWS::NoValue"
         DefaultRootObject: index.html
         HttpVersion: http2and3
-        PriceClass: PriceClass_200 # includes India
+        PriceClass: PriceClass_200
         Origins:
           - Id: site
             DomainName: !GetAtt SiteBucket.RegionalDomainName
@@ -293,7 +371,7 @@ Resources:
           TargetOriginId: site
           ViewerProtocolPolicy: redirect-to-https
           Compress: true
-          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
           FunctionAssociations:
             - EventType: viewer-request
               FunctionARN: !GetAtt SpaRewriteFunction.FunctionMetadata.FunctionARN
@@ -304,37 +382,133 @@ Resources:
             Compress: true
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachedMethods: [GET, HEAD]
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
-            OriginRequestPolicyId: 33f36d7e-f396-46d9-90e0-52428a34d9dc # Managed-AllViewerAndCloudFrontHeaders-2022-06
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: 33f36d7e-f396-46d9-90e0-52428a34d9dc
+
+  # ---------- GitHub Actions OIDC deploy role ----------
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Condition: HasGitHubRepo
+    Properties:
+      RoleName: !Sub "hirerighttt-${Env}-github-deploy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/${GitHubBranch}"
+      Policies:
+        - PolicyName: deploy-stack
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CloudFormationAndReadOnlyDiscovery
+                Effect: Allow
+                Action:
+                  - cloudformation:*
+                  - ec2:Describe*
+                  - ec2:CreateSecurityGroup
+                  - ec2:AuthorizeSecurityGroupIngress
+                  - ec2:RevokeSecurityGroupIngress
+                  - ec2:DeleteSecurityGroup
+                  - ec2:CreateTags
+                  - ec2:RunInstances
+                  - ec2:ModifyInstanceMetadataOptions
+                  - ec2:AllocateAddress
+                  - ec2:AssociateAddress
+                  - ec2:DisassociateAddress
+                  - ec2:ReleaseAddress
+                  - ec2:TerminateInstances
+                  - acm:ListCertificates
+                  - acm:DescribeCertificate
+                  - iam:GetOpenIDConnectProvider
+                  - iam:ListOpenIDConnectProviders
+                  - ssm:DescribeInstanceInformation
+                  - ssm:GetCommandInvocation
+                  - cloudfront:*
+                Resource: "*"
+              - Sid: ScopedDeployBuckets
+                Effect: Allow
+                Action: s3:*
+                Resource:
+                  - !Sub "arn:aws:s3:::hirerighttt-${Env}-*"
+                  - !Sub "arn:aws:s3:::hirerighttt-${Env}-*/*"
+              - Sid: ScopedIamRoles
+                Effect: Allow
+                Action: iam:*
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/hirerighttt-${Env}-*"
+              - Sid: ScopedInstanceProfile
+                Effect: Allow
+                Action: iam:*
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:instance-profile/hirerighttt-${Env}-*"
+              - Sid: ScopedSsmParameters
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - ssm:GetParametersByPath
+                  - ssm:PutParameter
+                Resource:
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/hirerighttt/${Env}"
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/hirerighttt/${Env}/*"
+              - Sid: SsmRunCommandOnEnvInstance
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub "arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript"
+                  - !Sub "arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"
+              - Sid: BudgetsManage
+                Effect: Allow
+                Action: budgets:*
+                Resource: !Sub "arn:aws:budgets::${AWS::AccountId}:budget/hirerighttt-${Env}-*"
 
   # ---------- Cost guard ----------
   MonthlyBudget:
     Type: AWS::Budgets::Budget
+    Condition: HasBudgetEmail
     Properties:
       Budget:
-        BudgetName: !Sub "hirerighttt-${Env}-1usd"
+        BudgetName: !Sub "hirerighttt-${Env}-monthly"
         BudgetType: COST
         TimeUnit: MONTHLY
-        BudgetLimit: {Amount: 1, Unit: USD}
+        BudgetLimit: {Amount: !Ref BudgetAmountUsd, Unit: USD}
       NotificationsWithSubscribers:
-        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50}
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80}
           Subscribers: [{SubscriptionType: EMAIL, Address: !Ref BudgetEmail}]
         - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100}
           Subscribers: [{SubscriptionType: EMAIL, Address: !Ref BudgetEmail}]
 
 Outputs:
   SiteUrl:
-    Value: !Sub "https://${Distribution.DomainName}"
+    Value: !If
+      - HasCustomDomain
+      - !Sub "https://${CustomDomainName}"
+      - !Sub "https://${Distribution.DomainName}"
+  DistributionDomainName:
+    Value: !GetAtt Distribution.DomainName
   DistributionId:
     Value: !Ref Distribution
   SiteBucket:
     Value: !Ref SiteBucket
   ReleaseBucket:
     Value: !Ref ReleaseBucket
+  FilesBucketName:
+    Value: !If
+      - CreateFilesBucket
+      - !Sub "hirerighttt-${Env}-files-${AWS::AccountId}"
+      - !Ref ResumeBucketName
   InstanceId:
     Value: !Ref ApiInstance
   ApiPublicIp:
     Value: !Ref ApiEip
+  GitHubDeployRoleArn:
+    Condition: HasGitHubRepo
+    Value: !GetAtt GitHubDeployRole.Arn
   DbHost:
     Condition: WithDatabase
     Value: !GetAtt Database.Endpoint.Address

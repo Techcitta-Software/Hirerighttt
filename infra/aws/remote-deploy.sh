@@ -1,14 +1,24 @@
 #!/bin/bash
-# Runs ON the EC2 instance (sent by deploy.sh through SSM Run Command). Arguments: <release-bucket> <release> <region> <env>
-# Pulls the backend bundle, writes app.env from SSM Parameter Store, builds the image, swaps the container and rolls
-# back to the previous image if the new one does not become healthy.
+# Runs ON the EC2 instance (sent by deploy.sh through SSM Run Command).
+# Arguments: <release-bucket> <release> <region> <env>
 set -euo pipefail
 BUCKET="$1"; RELEASE="$2"; REGION="$3"; ENV="$4"
 APP=/opt/hirerighttt
+mkdir -p "$APP" /var/lib/hirerighttt-pgdata
 cd "$APP"
+
+# Wait for EC2 UserData (docker + swap) on a brand-new instance before proceeding.
+for _ in $(seq 1 60); do
+  if command -v docker >/dev/null 2>&1 && systemctl is-active --quiet docker; then
+    break
+  fi
+  sleep 5
+done
+command -v docker >/dev/null 2>&1 || { echo "Docker did not become ready on EC2"; exit 1; }
 
 aws s3 cp "s3://$BUCKET/backend-$RELEASE.tgz" /tmp/backend.tgz --region "$REGION" --only-show-errors
 rm -rf "$APP/src" && mkdir -p "$APP/src" && tar -xzf /tmp/backend.tgz -C "$APP/src"
+rm -f /tmp/backend.tgz
 
 # Settings and secrets: every parameter under /hirerighttt/<env>/ becomes NAME=value.
 aws ssm get-parameters-by-path --path "/hirerighttt/$ENV/" --with-decryption --recursive --region "$REGION" \
@@ -17,20 +27,57 @@ aws ssm get-parameters-by-path --path "/hirerighttt/$ENV/" --with-decryption --r
 grep -q '^SESSION_SECRET=' "$APP/app.env.new" || { echo "SESSION_SECRET missing in SSM"; exit 1; }
 mv "$APP/app.env.new" "$APP/app.env" && chmod 600 "$APP/app.env"
 
+get_env() { grep -E "^$1=" "$APP/app.env" | head -n1 | cut -d= -f2- || true; }
+LOCAL_PG=$(get_env LOCAL_POSTGRES)
+DB_PASS=$(get_env DB_PASSWORD)
+
+docker network create hireright >/dev/null 2>&1 || true
+
+if [ "$LOCAL_PG" = "true" ]; then
+  [ -n "$DB_PASS" ] || { echo "DB_PASSWORD missing in SSM"; exit 1; }
+  if ! docker ps -a --format '{{.Names}}' | grep -qx postgres; then
+    docker run -d --name postgres --network hireright --restart unless-stopped \
+      --memory 512m --log-opt max-size=10m --log-opt max-file=3 \
+      -v /var/lib/hirerighttt-pgdata:/var/lib/postgresql/data \
+      -e POSTGRES_USER=hireright -e POSTGRES_DB=hireright -e POSTGRES_PASSWORD="$DB_PASS" \
+      postgres:16-alpine -c shared_buffers=128MB -c max_connections=60 >/dev/null
+  else
+    docker start postgres >/dev/null 2>&1 || true
+  fi
+  for _ in $(seq 1 30); do
+    docker exec postgres pg_isready -U hireright -d hireright >/dev/null 2>&1 && break
+    sleep 2
+  done
+  docker exec postgres pg_isready -U hireright -d hireright >/dev/null 2>&1 || {
+    echo "Postgres did not become ready"; docker logs --tail 30 postgres || true; exit 1;
+  }
+fi
+
+if ! docker ps -a --format '{{.Names}}' | grep -qx redis; then
+  docker run -d --name redis --network hireright --restart unless-stopped \
+    --memory 128m --log-opt max-size=5m --log-opt max-file=2 \
+    redis:7-alpine redis-server --maxmemory 96mb --maxmemory-policy allkeys-lru --save "" >/dev/null
+else
+  docker start redis >/dev/null 2>&1 || true
+fi
+
 docker build -q -t "hirerighttt-api:$RELEASE" "$APP/src/backend"
+docker run --rm --network hireright --env-file "$APP/app.env" "hirerighttt-api:$RELEASE" python db_init.py
 PREVIOUS=$(docker inspect --format '{{.Config.Image}}' api 2>/dev/null || true)
 
 run() {
   docker rm -f api >/dev/null 2>&1 || true
-  docker run -d --name api --restart unless-stopped \
+  docker run -d --name api --network hireright --restart unless-stopped \
     --env-file "$APP/app.env" \
-    -e WEB_CONCURRENCY=1 -e DB_POOL_MAX=5 -e TRUST_PROXY=true -e FORWARDED_ALLOW_IPS='*' \
-    -p 80:8787 --memory 700m --log-opt max-size=10m --log-opt max-file=3 "$1" >/dev/null
+    -e WEB_CONCURRENCY=2 -e DB_POOL_MAX=5 -e TRUST_PROXY=true -e FORWARDED_ALLOW_IPS='*' \
+    -p 80:8787 --memory 1200m --log-opt max-size=10m --log-opt max-file=3 "$1" >/dev/null
 }
 
 healthy() {
   for _ in $(seq 1 30); do
-    curl -fsS -m 5 http://127.0.0.1/api/health/live >/dev/null 2>&1 && return 0
+    curl -fsS -m 5 http://127.0.0.1/api/health/live >/dev/null 2>&1 &&
+      curl -fsS -m 5 "http://127.0.0.1/api/health?deep=1" >/dev/null 2>&1 &&
+      return 0
     sleep 3
   done
   return 1
