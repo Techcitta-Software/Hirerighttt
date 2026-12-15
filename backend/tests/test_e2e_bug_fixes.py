@@ -1,54 +1,31 @@
-"""Regression tests for the 3 backend E2E bug fixes in api_dispatch.py."""
+"""Regression tests for the 3 backend E2E bug fixes across native FastAPI routes."""
 
 from __future__ import annotations
 
-import asyncio
-import json
 from datetime import datetime, timedelta, timezone
 
-from app.dispatch import api_dispatch
-from app.dispatch.api_dispatch import handle_api_dispatch
-from app.dispatch.context import DispatchContext
-from app.node_config import config
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.routes import interview_routes, jobs_routes, vendor_routes
 from app.server import runtime
 from app.services.vendor.jobs import create_job_application, create_vendor_job
 
 
-class _FakeRequest:
-    def __init__(self, method: str, path: str, body: dict | None = None, headers: dict | None = None):
-        self.method = method
-        self.url = type("U", (), {"path": path, "query": ""})()
-        self.headers = headers or {}
-        self.query_params = {}
-        self._raw = json.dumps(body or {}).encode("utf-8")
-
-
-def _make_ctx(db: dict) -> DispatchContext:
+def _setup_runtime(monkeypatch, db: dict, *, auth_email: str | None = None, tenant: dict | None = None) -> None:
     async def save_db(next_db):
         if next_db is not db:
             db.clear()
             db.update(next_db)
-
-    return DispatchContext(
-        load_db=lambda: db,
-        save_db=save_db,
-        rate_limit=lambda *_args, **_kwargs: True,
-        config=config,
-        is_prod_like=False,
-        client_ip=lambda _r: "127.0.0.1",
-    )
-
-
-def _setup_runtime(monkeypatch, *, auth_email: str | None = None, tenant: dict | None = None) -> None:
-    async def fake_read_json(req):
-        return json.loads(req._raw.decode("utf-8"))
 
     async def fake_require_auth(_req):
         if not auth_email:
             raise PermissionError("Unauthorized")
         return auth_email
 
-    monkeypatch.setattr(runtime, "read_json_body", fake_read_json)
+    monkeypatch.setattr(runtime, "load_db", lambda: db)
+    monkeypatch.setattr(runtime, "save_db", save_db)
+    monkeypatch.setattr(runtime, "rate_limit", lambda *_a, **_kw: True)
     monkeypatch.setattr(runtime, "require_auth_email", fake_require_auth)
     monkeypatch.setattr(runtime, "client_ip", lambda _r: "127.0.0.1")
     if tenant is not None:
@@ -76,9 +53,9 @@ def test_used_interview_invite_returns_completed_and_cannot_start(monkeypatch) -
         },
     }
 
-    _setup_runtime(monkeypatch, auth_email="cand@example.com")
-    monkeypatch.setattr(api_dispatch, "persistence_ready", lambda _url: True)
-    monkeypatch.setattr(api_dispatch.db_store, "db_pool", lambda _url: object())
+    _setup_runtime(monkeypatch, db, auth_email="cand@example.com")
+    monkeypatch.setattr(interview_routes, "persistence_ready", lambda _url: True)
+    monkeypatch.setattr(interview_routes.db_store, "db_pool", lambda _url: object())
 
     async def fake_get_invite(_pool, tok):
         assert tok == token
@@ -95,12 +72,12 @@ def test_used_interview_invite_returns_completed_and_cannot_start(monkeypatch) -
             "opened_at": now.isoformat(),
         }
 
-    monkeypatch.setattr(api_dispatch, "get_interview_invite_by_token", fake_get_invite)
+    monkeypatch.setattr(interview_routes, "get_interview_invite_by_token", fake_get_invite)
 
-    res = asyncio.run(handle_api_dispatch(_FakeRequest("GET", f"/api/interview-invites/{token}"), _make_ctx(db)))
+    with TestClient(app) as client:
+        res = client.get(f"/api/interview-invites/{token}")
     assert res.status_code == 200
-    payload = json.loads(res.body.decode("utf-8"))
-    invite = payload["invite"]
+    invite = res.json()["invite"]
     assert invite["status"] == "completed"
     assert invite["canStart"] is False
     assert invite["reason"] == "already_completed"
@@ -133,11 +110,11 @@ def test_owner_can_mark_other_recruiters_job_deleted_but_other_recruiter_gets_40
         },
     )
 
-    monkeypatch.setattr(api_dispatch, "persistence_ready", lambda _url: False)
+    monkeypatch.setattr(vendor_routes, "persistence_ready", lambda _url: False)
 
-    # Another recruiter in the same org must get 404
     _setup_runtime(
         monkeypatch,
+        db,
         auth_email="rec2@org.com",
         tenant={
             "user": {"id": "u-rec2", "email": "rec2@org.com"},
@@ -147,17 +124,13 @@ def test_owner_can_mark_other_recruiters_job_deleted_but_other_recruiter_gets_40
             },
         },
     )
-    rec2_res = asyncio.run(
-        handle_api_dispatch(
-            _FakeRequest("POST", f"/api/vendor/jobs/{job['id']}/mark-deleted-for-candidates"),
-            _make_ctx(db),
-        )
-    )
+    with TestClient(app) as client:
+        rec2_res = client.post(f"/api/vendor/jobs/{job['id']}/mark-deleted-for-candidates")
     assert rec2_res.status_code == 404
 
-    # Org owner can mark any org job deleted for candidates
     _setup_runtime(
         monkeypatch,
+        db,
         auth_email="owner@org.com",
         tenant={
             "user": {"id": "u-owner", "email": "owner@org.com"},
@@ -167,14 +140,10 @@ def test_owner_can_mark_other_recruiters_job_deleted_but_other_recruiter_gets_40
             },
         },
     )
-    owner_res = asyncio.run(
-        handle_api_dispatch(
-            _FakeRequest("POST", f"/api/vendor/jobs/{job['id']}/mark-deleted-for-candidates"),
-            _make_ctx(db),
-        )
-    )
+    with TestClient(app) as client:
+        owner_res = client.post(f"/api/vendor/jobs/{job['id']}/mark-deleted-for-candidates")
     assert owner_res.status_code == 200
-    owner_body = json.loads(owner_res.body.decode("utf-8"))
+    owner_body = owner_res.json()
     assert owner_body["ok"] is True
     assert owner_body["jobId"] == job["id"]
 
@@ -211,21 +180,13 @@ def test_reapply_already_applied_includes_ats_dict(monkeypatch) -> None:
         {"candidateEmail": "cand@example.com", "candidateName": "Cand", "resumeText": resume},
     )["application"]
 
-    _setup_runtime(monkeypatch, auth_email="cand@example.com")
-    monkeypatch.setattr(api_dispatch, "persistence_ready", lambda _url: False)
+    _setup_runtime(monkeypatch, db, auth_email="cand@example.com")
+    monkeypatch.setattr(jobs_routes, "persistence_ready", lambda _url: False)
 
-    res = asyncio.run(
-        handle_api_dispatch(
-            _FakeRequest(
-                "POST",
-                f"/api/jobs/public/{job['shareableCode']}/apply",
-                {"resumeText": resume},
-            ),
-            _make_ctx(db),
-        )
-    )
+    with TestClient(app) as client:
+        res = client.post(f"/api/jobs/public/{job['shareableCode']}/apply", json={"resumeText": resume})
     assert res.status_code == 200
-    body = json.loads(res.body.decode("utf-8"))
+    body = res.json()
     assert body["alreadyApplied"] is True
     assert body["applicationId"] == existing["id"]
     assert isinstance(body.get("ats"), dict)

@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.dispatch import api_dispatch
+from app.routes import interview_routes
 from app.services import interview_session_lifecycle as ivlife
 from tests.test_security_fixes import CONSENT, _auth, env  # noqa: F401  (pytest fixture)
 
@@ -35,7 +35,7 @@ def batch_calls(monkeypatch):
         qs = [{"text": f"Batch {n} question {i} about your resume work in detail?", "category": "Technical"} for i in range(1, 7)]
         return {"questions": qs, "totalTurns": 6}
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question_batch", fake_batch)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question_batch", fake_batch)
     return calls
 
 
@@ -154,7 +154,7 @@ def test_booked_slot_locks_the_career_interview_in_every_tab(env, batch_calls, m
         return {"token": "t1", "jobId": None, "status": "too_early", "scheduledStart": _iso(opens),
                 "scheduledEnd": _iso(opens + timedelta(minutes=15)), "jobTitle": "AI Interview"}
 
-    monkeypatch.setattr(api_dispatch, "_candidate_booking", booking)
+    monkeypatch.setattr(interview_routes, "_candidate_booking", booking)
     res = _start(client)
     assert res.status_code == 409
     assert res.json()["code"] == "INTERVIEW_BOOKED" and res.json()["booking"]["scheduledStart"] == _iso(opens)
@@ -184,7 +184,7 @@ def test_llm_flag_false_when_all_fallback(env, monkeypatch):
     async def fake_batch(_payload):
         return {"questions": [{"text": f"Fallback {i}?", "fallback": True} for i in range(1, 4)], "totalTurns": 3}
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question_batch", fake_batch)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question_batch", fake_batch)
     res = _start(env[0])
     assert res.status_code == 200, res.text
     body = res.json()
@@ -202,7 +202,7 @@ def test_llm_flag_true_when_one_question_is_not_a_fallback(env, monkeypatch):
             "totalTurns": 2,
         }
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question_batch", fake_batch)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question_batch", fake_batch)
     res = _start(env[0])
     assert res.status_code == 200, res.text
     body = res.json()

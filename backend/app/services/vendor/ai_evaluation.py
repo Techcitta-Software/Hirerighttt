@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.services.vendor.ats_score import compute_ats_score
@@ -48,7 +48,7 @@ def vendor_report_needs_refresh(app_data: dict | None, force: bool = False) -> b
         r_time = datetime.fromisoformat(str(vr.get("generatedAt") or "1970").replace("Z", "+00:00")).timestamp()
         if i_time > r_time:
             return True
-    except Exception:
+    except (ValueError, TypeError):
         pass
     if vr.get("interviewOverall") is not None and ir.get("overall") is not None and vr.get("interviewOverall") != ir.get("overall"):
         return True
@@ -97,7 +97,7 @@ def _grounded_report(candidate_name, job_title, company, ats_evaluation, intervi
         "interviewAnswerCount": len(answers),
         "interviewOverall": overall,
         "resumeFitScore": interview_result.get("resumeFitScore") if interview_result else None,
-        "generatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "generatedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
 
 

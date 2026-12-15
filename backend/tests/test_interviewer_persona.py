@@ -6,8 +6,7 @@ import asyncio
 
 import pytest
 
-from app.dispatch import api_dispatch
-from app.routes import tts_node
+from app.routes import interview_routes, tts_node
 from app.services import interviewer_persona as persona_mod
 from app.services import tts
 from tests.test_security_fixes import CONSENT, _auth, env  # noqa: F401  (pytest fixture)
@@ -94,7 +93,7 @@ def named_batch(monkeypatch):
         ]
         return {"questions": qs, "totalTurns": 6}
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question_batch", fake_batch)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question_batch", fake_batch)
     persona_mod.clear_session_cache()
     return calls
 

@@ -98,7 +98,7 @@ def employer_client(monkeypatch):
             "filename": name,
         }
 
-    monkeypatch.setattr("app.dispatch.api_dispatch.resolve_resume_download_from_profile", fake_sign)
+    monkeypatch.setattr("app.routes.vendor_routes.resolve_resume_download_from_profile", fake_sign)
     monkeypatch.setattr("httpx.AsyncClient", _Http)
     client = TestClient(app)
     yield client, db
@@ -179,7 +179,7 @@ def test_raw_download_content_type_follows_pdf_name_not_stored_text(employer_cli
             "filename": "resume.pdf",
         }
 
-    monkeypatch.setattr("app.dispatch.api_dispatch.resolve_resume_download_from_profile", text_plain_sign)
+    monkeypatch.setattr("app.routes.vendor_routes.resolve_resume_download_from_profile", text_plain_sign)
     res = client.get("/api/vendor/candidate-documents/resume?userId=u-anita&raw=1", headers=_auth("tok-emp"))
     assert res.status_code == 200, res.text
     assert res.content == PDF

@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, StreamingResponse
-
 import asyncio
 import base64
 import binascii
 import json
+import logging
 import os
 import re
+
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.node_config import config, is_prod_like
 from app.server import runtime
@@ -16,6 +17,7 @@ from app.server.session_cookie import COOKIE_NAME
 from app.services import interviewer_persona as persona_mod
 from app.services import streaming_stt, stt, tts
 
+logger = logging.getLogger("hireright.tts")
 router = APIRouter()
 
 
@@ -84,7 +86,7 @@ async def speak(request: Request):
     try:
         body = await request.json()
     except Exception:
-        raise HTTPException(status_code=400, detail="Send JSON with a text field.")
+        raise HTTPException(status_code=400, detail="Send JSON with a text field.") from None
     if not isinstance(body, dict):  # a JSON list / string here was an AttributeError -> 500
         raise HTTPException(status_code=400, detail="Send JSON with a text field.")
     text = tts.clean_text(body.get("text"))
@@ -271,13 +273,15 @@ async def stream_speech(websocket: WebSocket) -> None:
         session = streaming_stt.create_streaming_session(role=role, skills=skills)
         await session.start()
     except stt.SttUnavailable as exc:
-        await websocket.send_json({"type": "unavailable", "detail": str(exc)})
+        logger.warning("Streaming STT unavailable on start: %s", exc)
+        await websocket.send_json({"type": "unavailable", "detail": "Live transcription is temporarily unavailable."})
         if session is not None:
             await session.close()
         await websocket.close(code=1000)
         return
-    except Exception as exc:
-        await websocket.send_json({"type": "error", "detail": str(exc)})
+    except Exception:
+        logger.exception("Streaming STT session failed to start")
+        await websocket.send_json({"type": "error", "detail": "Live transcription encountered an error."})
         if session is not None:
             await session.close()
         await websocket.close(code=1011)
@@ -295,7 +299,7 @@ async def stream_speech(websocket: WebSocket) -> None:
                     turn_complete_event.set()
                 await websocket.send_json(ev.to_payload())
         except Exception:
-            pass
+            logger.debug("WebSocket send stopped during STT event forward", exc_info=True)
 
     async def read_client() -> None:
         nonlocal close_requested
@@ -308,7 +312,8 @@ async def stream_speech(websocket: WebSocket) -> None:
                 try:
                     await session.send_pcm16(chunk)
                 except stt.SttUnavailable as exc:
-                    await websocket.send_json({"type": "unavailable", "detail": str(exc)})
+                    logger.warning("Streaming STT unavailable during audio send: %s", exc)
+                    await websocket.send_json({"type": "unavailable", "detail": "Live transcription is temporarily unavailable."})
                     break
                 continue
             raw_text = msg.get("text")
@@ -345,7 +350,7 @@ async def stream_speech(websocket: WebSocket) -> None:
         if close_requested and not turn_complete_event.is_set():
             try:
                 await asyncio.wait_for(turn_complete_event.wait(), timeout=0.65)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
     except WebSocketDisconnect:
         pass
@@ -379,7 +384,7 @@ async def transcribe_speech(request: Request):
         try:
             form = await request.form()
         except Exception:
-            raise HTTPException(status_code=400, detail="Invalid multipart form data.")
+            raise HTTPException(status_code=400, detail="Invalid multipart form data.") from None
         upload = form.get("audio") or form.get("file")
         if upload is None or not hasattr(upload, "read"):
             raise HTTPException(status_code=400, detail="Send an audio file in the 'audio' field.")
@@ -392,7 +397,7 @@ async def transcribe_speech(request: Request):
         try:
             body = await request.json()
         except Exception:
-            raise HTTPException(status_code=400, detail="Send multipart audio or JSON with audioBase64.")
+            raise HTTPException(status_code=400, detail="Send multipart audio or JSON with audioBase64.") from None
         if not isinstance(body, dict):
             raise HTTPException(status_code=400, detail="Send a JSON object with audioBase64.")
         raw_b64 = str(body.get("audioBase64") or body.get("audio") or "").strip()
@@ -405,7 +410,7 @@ async def transcribe_speech(request: Request):
         try:
             audio_bytes = base64.b64decode(raw_b64, validate=True)
         except (binascii.Error, ValueError):
-            raise HTTPException(status_code=400, detail="Invalid base64 audio payload.")
+            raise HTTPException(status_code=400, detail="Invalid base64 audio payload.") from None
         mime_type = str(body.get("mimeType") or mime_type or "audio/wav")
         role = str(body.get("role") or "")
         question = str(body.get("question") or "")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from app.dispatch import api_dispatch
+from app.routes import interview_routes
 from app.server import ratelimit, runtime
 from app.services import interview_session_atomic as atomic
 from app.services import interview_session_lifecycle as ivlife
@@ -51,7 +51,7 @@ def test_completed_session_rejects_next_and_preserves_slot_metadata(env, batch_c
         assert payload["role"] == db["interviewSessions"][sid]["role"]
         return {"text": "Walk me through the Postgres indexing trade-offs you mentioned?", "focus": "follow-up"}
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question", fake_next)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question", fake_next)
     res = client.post(
         "/api/interview/next",
         headers=_auth("tok-cand"),

@@ -55,7 +55,7 @@ def test_booking_helper_marks_onboarding_complete_with_schedule_note():
 
 
 def test_next_uses_interactive_adaptive_turn_with_planned_fallback_when_answered(env, batch_calls, monkeypatch):
-    from app.dispatch import api_dispatch
+    from app.routes import interview_routes
 
     client, _db, _pool = env
     start = _start(client).json()
@@ -69,7 +69,7 @@ def test_next_uses_interactive_adaptive_turn_with_planned_fallback_when_answered
         adaptive_calls.append(payload)
         return {"text": "Why did you choose PostgreSQL pooling in that project?", "focus": "follow-up"}
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question", fake_adaptive)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question", fake_adaptive)
     res = client.post(
         "/api/interview/next",
         headers=_auth("tok-cand"),
@@ -92,7 +92,7 @@ def test_next_uses_interactive_adaptive_turn_with_planned_fallback_when_answered
     async def broken_adaptive(_payload):
         raise RuntimeError("transient LLM timeout")
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question", broken_adaptive)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question", broken_adaptive)
     res2 = client.post(
         "/api/interview/next",
         headers=_auth("tok-cand"),

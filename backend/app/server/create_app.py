@@ -5,55 +5,30 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
-from datetime import date, datetime
-from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.dispatch.api_dispatch import build_dispatch_context, handle_api_dispatch
 from app.node_config import assert_production_config, config, is_prod_like
+from app.routes.admin_routes import router as admin_routes_router
+from app.routes.assessment_routes import router as assessment_routes_router
 from app.routes.auth_node import router as auth_node_router
+from app.routes.candidate_routes import router as candidate_routes_router
+from app.routes.confidential_routes import router as confidential_routes_router
 from app.routes.health_node import router as health_node_router
+from app.routes.interview_routes import router as interview_routes_router
+from app.routes.jobs_routes import router as jobs_routes_router
 from app.routes.meta_node import router as meta_node_router
+from app.routes.payment_routes import router as payment_routes_router
+from app.routes.schedule_routes import router as schedule_routes_router
 from app.routes.tts_node import router as tts_node_router
+from app.routes.vendor_routes import router as vendor_routes_router
 from app.server import observability, runtime
-from app.assessment.contracts import AssessmentError
-from app.assessment.personalized import handle_personalized, wants_personalized
-from app.assessment.service import handle as handle_assessment
-from app.server.json_safe import json_safe
 
 logger = logging.getLogger("hireright.api")
-
-
-NATIVE_API_EXACT = frozenset(
-    {
-        "/api/health",
-        "/api/health/live",
-        "/api/signup",
-        "/api/login",
-        "/api/logout",
-        "/api/password/forgot",
-        "/api/password/reset",
-        "/api/password/change",
-        "/api/me",
-        "/api/profile",
-        "/api/llm-status",
-        "/api/mail/status",
-        "/api/organization",
-        "/api/plans",
-        "/api/interview/tts",
-        "/api/interview/tts/status",
-        "/api/interview/stt",
-        "/api/interview/stt/status",
-        "/api/interview/stt/ws-token",
-    }
-)
-
-
-def _use_native_handler(path: str) -> bool:
-    return path in NATIVE_API_EXACT
 
 
 def _storage_startup_checks() -> None:
@@ -86,6 +61,13 @@ async def lifespan(_: FastAPI):
     if config.database_url.strip():
         await asyncio.to_thread(runtime.load_db_sync)
     yield
+    # Drain in-flight fire-and-forget tasks (audit logs, emails, notifications) before closing pools.
+    try:
+        from app.server import background
+
+        await background.drain(timeout=10.0)
+    except Exception:
+        logger.warning("Background tasks did not drain cleanly on shutdown", exc_info=True)
     # Close the Postgres pool while the interpreter is still running. Left to garbage collection it logged a
     # "PythonFinalizationError: cannot join thread at interpreter shutdown" traceback on every stop / reload.
     try:
@@ -114,6 +96,30 @@ def create_app() -> FastAPI:
     app.include_router(auth_node_router, prefix="/api")
     app.include_router(meta_node_router, prefix="/api")
     app.include_router(tts_node_router, prefix="/api")
+    app.include_router(jobs_routes_router, prefix="/api")
+    app.include_router(vendor_routes_router, prefix="/api")
+    # Schedule routes register /interview-invites/{token}/reschedule before /interview-invites/{token}.
+    app.include_router(schedule_routes_router, prefix="/api")
+    app.include_router(interview_routes_router, prefix="/api")
+    app.include_router(admin_routes_router, prefix="/api")
+    app.include_router(candidate_routes_router, prefix="/api")
+    app.include_router(confidential_routes_router, prefix="/api")
+    app.include_router(payment_routes_router, prefix="/api")
+    app.include_router(assessment_routes_router, prefix="/api")
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(_: Request, __: RequestValidationError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"error": "Invalid JSON body."})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        if exc.status_code == 404 and request.url.path.startswith("/api"):
+            return JSONResponse(status_code=404, content={"error": "Not found"})
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=getattr(exc, "headers", None),
+        )
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
@@ -125,58 +131,6 @@ def create_app() -> FastAPI:
     @app.get("/api/health/live", include_in_schema=False)
     async def live() -> dict[str, bool]:
         return {"ok": True}
-
-    dispatch_ctx = build_dispatch_context()
-
-    @app.middleware("http")
-    async def python_api_dispatch(request: Request, call_next):
-        path = request.url.path
-        if request.method == "OPTIONS":
-            # Preflights are answered by CORSMiddleware, which wraps this middleware (see below).
-            return await call_next(request)
-        if path.startswith("/api") and not _use_native_handler(path):
-            try:
-                # The emailed invite landing page is opened BEFORE the candidate signs in, so it is not auth-gated here.
-                is_public_invite_lookup = request.method == "GET" and path.startswith("/api/interview-invites/")
-                if not is_public_invite_lookup and (
-                    path.startswith("/api/assessments") or path.startswith("/api/interview")
-                ):
-                    try:
-                        email = await runtime.require_auth_email(request)
-                        content_type = (request.headers.get("content-type") or "").lower()
-                        body = {}
-                        if request.method != "GET" and "application/json" in content_type:
-                            body = await runtime.read_json_body(request)
-                        if path.startswith("/api/assessments"):
-                            status, payload = await handle_assessment(
-                                request.method.upper(),
-                                path,
-                                email,
-                                body,
-                                dict(request.query_params),
-                            )
-                            return JSONResponse(status_code=status, content=json_safe(payload))
-                        if wants_personalized(path, request.method.upper(), body):
-                            payload = await handle_personalized(path, request.method.upper(), email, body)
-                            return JSONResponse(status_code=200, content=json_safe(payload))
-                    except HTTPException as err:
-                        detail = err.detail if isinstance(err.detail, str) else "Unauthorized"
-                        return JSONResponse(status_code=err.status_code, content={"error": detail})
-                    except AssessmentError as err:
-                        return JSONResponse(status_code=err.status, content={"error": str(err)})
-                handled = await handle_api_dispatch(request, dispatch_ctx)
-                if handled is not None:
-                    return handled
-                return JSONResponse(status_code=404, content={"error": "Not found"})
-            except HTTPException as err:
-                # Auth / permission errors raised inside route handlers must stay 401/403, not become a 500.
-                detail = err.detail if isinstance(err.detail, str) else "Request failed."
-                return JSONResponse(status_code=err.status_code, content={"error": detail})
-            except Exception as exc:
-                logger.exception("API dispatch failed for %s", path)
-                observability.capture_exception(exc)
-                return JSONResponse(status_code=500, content={"error": "Server error"})
-        return await call_next(request)
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):

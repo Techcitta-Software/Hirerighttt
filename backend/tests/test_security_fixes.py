@@ -20,7 +20,7 @@ os.environ["ENVIRONMENT"] = "development"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import store as db_store  # noqa: E402
-from app.dispatch import api_dispatch  # noqa: E402
+from app.routes import candidate_routes, interview_routes  # noqa: E402
 from app.main import app  # noqa: E402
 from app.node_config import config  # noqa: E402
 from app.server import ratelimit, runtime  # noqa: E402
@@ -99,7 +99,7 @@ def env(monkeypatch):
         qs = [{"text": f"Question {i} about your resume work in detail?", "category": "Technical", "keywords": []} for i in range(1, 7)]
         return {"questions": qs, "totalTurns": 6}
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question_batch", fake_batch)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question_batch", fake_batch)
     # The talent index imports db_pool directly: keep it away from the fake database URL.
     from app.db import talent_index
     from app.routes import auth_node
@@ -111,8 +111,8 @@ def env(monkeypatch):
         return {"total": 0, "candidates": []}
 
     monkeypatch.setattr(auth_node, "upsert_candidate_talent", no_talent)
-    monkeypatch.setattr(api_dispatch, "upsert_candidate_talent", no_talent)
-    monkeypatch.setattr(api_dispatch, "search_candidate_talent", no_search)
+    monkeypatch.setattr(interview_routes, "upsert_candidate_talent", no_talent)
+    monkeypatch.setattr(candidate_routes, "search_candidate_talent", no_search)
     monkeypatch.setattr(talent_index, "db_pool", lambda _url: pool)
     base = runtime.load_db()
     db = {
@@ -482,7 +482,7 @@ def test_raw_storage_errors_are_not_returned_to_clients():
 # --------------------------------------------------------------------------------------------- V-10
 def test_open_invites_are_capped_per_organization_per_day(env, monkeypatch):
     client, db, pool = env
-    from app.dispatch import route_extensions
+    from app.routes import vendor_routes
     from app.services import interview_invites
 
     monkeypatch.setenv("INVITE_DAILY_RECIPIENT_LIMIT", "3")
@@ -491,8 +491,8 @@ def test_open_invites_are_capped_per_organization_per_day(env, monkeypatch):
     async def fake_insert(_pool, row):
         inserted.append(row["candidateEmail"])
 
-    monkeypatch.setattr(route_extensions, "insert_interview_invite", fake_insert)
-    monkeypatch.setattr(route_extensions, "smtp_configured", lambda: False)
+    monkeypatch.setattr(vendor_routes, "insert_interview_invite", fake_insert)
+    monkeypatch.setattr(vendor_routes, "smtp_configured", lambda: False)
     monkeypatch.setattr(interview_invites, "smtp_configured", lambda: False)
     people = [{"email": f"p{i}@example.com"} for i in range(5)]
     res = client.post("/api/vendor/interview-invites/send", headers=_auth("tok-emp"), json={"candidates": people})
@@ -541,7 +541,7 @@ def test_score_uses_the_sessions_role_and_level_not_the_clients(env, monkeypatch
         seen.update(payload)
         return {"overall": 50, "integrity": {}}
 
-    monkeypatch.setattr(api_dispatch.ia, "score_interview_session", fake_score)
+    monkeypatch.setattr(interview_routes.ia, "score_interview_session", fake_score)
     db["interviewSessions"]["s9"] = {
         "email": "cand@example.com", "status": "active", "role": "Staff Engineer", "level": "8+ years",
         "questions": [{"text": "Explain the design of your last distributed system in detail?"}],
@@ -564,7 +564,7 @@ def test_score_refuses_a_session_where_every_answer_was_skipped(env, monkeypatch
         called.append(payload)
         return {"overall": 0, "integrity": {}}
 
-    monkeypatch.setattr(api_dispatch.ia, "score_interview_session", fake_score)
+    monkeypatch.setattr(interview_routes.ia, "score_interview_session", fake_score)
     db["interviewSessions"]["s10"] = {
         "email": "cand@example.com", "status": "active", "role": "Technical Recruiter", "level": "3–6 years",
         "questions": [{"text": "Tell me about a hard hire you closed?"}, {"text": "How do you source niche talent?"}],

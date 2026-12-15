@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
-from types import SimpleNamespace
+from fastapi.testclient import TestClient
 
-from fastapi.responses import JSONResponse
-
-from app.dispatch.route_extensions import try_extended_routes
+from app.main import app
 from app.server import runtime
 from app.services.report_dimensions import REPORT_PILLARS
 
@@ -19,29 +15,23 @@ def test_report_download_format_json_returns_the_report_payload(monkeypatch):
         "role": "Backend Developer",
         "categories": [{"label": "Communication", "score": 70}],
     }
+    db = {
+        "interviewSessions": {"sess-9": {"email": "ada@example.com", "result": report}},
+    }
 
     async def email(_request):
         return "ada@example.com"
 
     monkeypatch.setattr(runtime, "require_auth_email", email)
-    request = SimpleNamespace(
-        method="GET",
-        url=SimpleNamespace(path="/api/interview/artifacts/sess-9/report/download"),
-        query_params={"format": "json"},
-        headers={"authorization": "Bearer t", "accept": ""},
-    )
-    ctx = SimpleNamespace(
-        load_db=lambda: {
-            "interviewSessions": {"sess-9": {"email": "ada@example.com", "result": report}},
-        }
-    )
+    monkeypatch.setattr(runtime, "load_db", lambda: db)
 
-    def json_fn(status, body, **_kwargs):
-        return JSONResponse(body, status_code=status)
-
-    res = asyncio.run(try_extended_routes(request, ctx, None, json_fn, lambda *_a, **_k: None))
-    assert res is not None and res.status_code == 200
-    payload = json.loads(res.body)
+    with TestClient(app) as client:
+        res = client.get(
+            "/api/interview/artifacts/sess-9/report/download?format=json",
+            headers={"authorization": "Bearer t"},
+        )
+    assert res.status_code == 200
+    payload = res.json()
     assert payload["overall"] == report["overall"]
     assert payload["role"] == report["role"]
     assert [category["label"] for category in payload["categories"]] == [

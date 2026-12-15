@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from app.dispatch.schedule_routes import MAX_RESCHEDULES, reminder_kind, reschedule_refusal
+from app.routes.schedule_routes import MAX_RESCHEDULES, reminder_kind, reschedule_refusal
 from app.services.interview_invites import INVITE_JOIN_WINDOW_MINUTES
 
 NOW = datetime(2026, 11, 8, 10, 0, tzinfo=timezone.utc)

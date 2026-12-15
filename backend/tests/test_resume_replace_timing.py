@@ -6,7 +6,7 @@ import asyncio
 import base64
 from types import SimpleNamespace
 
-from app.dispatch import api_dispatch
+from app.routes import candidate_routes
 from app.services import resume_replace
 from tests.test_security_fixes import _auth, env  # noqa: F401
 
@@ -104,7 +104,7 @@ def test_replace_route_sends_server_timing(env, monkeypatch):
             "_serverTiming": resume_replace.server_timing_header(upload_ms=3.0, save_ms=4.0),
         }
 
-    monkeypatch.setattr(api_dispatch, "replace_candidate_resume", fake_replace)
+    monkeypatch.setattr(candidate_routes, "replace_candidate_resume", fake_replace)
     res = client.post(
         "/api/resume/replace",
         headers=_auth("tok-cand"),

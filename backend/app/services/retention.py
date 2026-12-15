@@ -42,7 +42,7 @@ def purge_expired(pool: Any, *, delete_object=None) -> dict[str, int]:
             with conn.transaction():
                 conn.execute("DELETE FROM login_failures WHERE updated_at < NOW() - INTERVAL '1 day'")
         except Exception:
-            pass
+            logger.warning("Failed to purge expired login_failures", exc_info=True)
         counts["reset_tokens"] = (
             conn.execute(
                 "DELETE FROM password_reset_tokens WHERE used_at IS NOT NULL OR expires_at < NOW() - INTERVAL '1 day'"

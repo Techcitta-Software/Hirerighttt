@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from typing import Any
@@ -22,6 +23,8 @@ from app.db.store import db_pool, read_cache_epoch
 from app.db.talent_index import search_candidate_talent
 from app.services.candidate_name import candidate_display_name
 from app.services.vendor.jobs import list_job_applications, list_org_jobs
+
+logger = logging.getLogger("hireright.vendor.org_candidates")
 
 
 def _status_from_app(app: dict) -> str:
@@ -527,7 +530,7 @@ async def _merge_talent_search(database_url: str, organization_id: str, filters:
             user = by_email.get(email) or (by_id.get(str(hit.get("userId"))) if hit.get("userId") else None)
             add(_with_stored_interview(db, _record_from_talent_hit(db, hit, user)))
     except Exception:
-        pass
+        logger.warning("Failed to merge talent search hits into organization candidates", exc_info=True)
 
 
 LIST_RESUME_TEXT_CHARS = 4000  # list rows in the "org" view carry a preview; full text via the resume endpoints

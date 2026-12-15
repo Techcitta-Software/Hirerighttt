@@ -8,7 +8,7 @@ No real database or LLM is used.
 
 from __future__ import annotations
 
-from app.dispatch import api_dispatch
+from app.routes import interview_routes
 from app.services import interview_session_lifecycle as ivlife
 from tests.test_interview_session_lifecycle import _start, batch_calls  # noqa: F401  (pytest fixture)
 from tests.test_security_fixes import _auth, env  # noqa: F401  (pytest fixture)
@@ -65,7 +65,7 @@ def test_next_records_the_answer_with_its_reason_and_the_same_guard(env, batch_c
     async def fake_next(_payload):
         return {"text": "A live follow-up question about the migration you described?", "focus": "follow-up"}
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question", fake_next)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question", fake_next)
     # /answer was written first...
     client.post(
         "/api/interview/answer",

@@ -24,7 +24,7 @@ os.environ["PUBLIC_APP_URL"] = "https://app.example.test"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import store as db_store  # noqa: E402
-from app.dispatch import api_dispatch, route_extensions  # noqa: E402
+from app.routes import interview_routes, vendor_routes  # noqa: E402
 from app.main import app  # noqa: E402
 from app.node_config import config  # noqa: E402
 from app.server import runtime  # noqa: E402
@@ -107,7 +107,7 @@ def env(monkeypatch):
         sent.append({"to": to, "subject": subject, "html": html, "text": text})
 
     monkeypatch.setattr(interview_invites, "send_mail", fake_send_mail)
-    monkeypatch.setattr(route_extensions, "smtp_configured", lambda: True)
+    monkeypatch.setattr(vendor_routes, "smtp_configured", lambda: True)
     monkeypatch.setattr(interview_invites, "smtp_configured", lambda: True)
 
     async def fake_batch(payload):
@@ -116,7 +116,7 @@ def env(monkeypatch):
         qs += [{"text": "", "focus": "pending-fallback"}, {"text": "", "focus": "pending-closing"}]
         return {"questions": qs, "fallbackTurn": 7, "closingTurn": 8, "totalTurns": 8}
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question_batch", fake_batch)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question_batch", fake_batch)
 
     base = runtime.load_db()
     runtime.set_db_cache(
@@ -250,7 +250,7 @@ def test_unknown_token_is_404(env):
 
 def test_email_without_smtp_still_returns_a_shareable_link(env, monkeypatch):
     client, pool, sent, _ = env
-    monkeypatch.setattr(route_extensions, "smtp_configured", lambda: False)
+    monkeypatch.setattr(vendor_routes, "smtp_configured", lambda: False)
     res = _send_invite(client)
     assert res.status_code == 201
     inv = res.json()["invites"][0]

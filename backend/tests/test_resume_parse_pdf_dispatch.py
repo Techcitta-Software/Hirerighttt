@@ -11,22 +11,22 @@ def _b64(data: bytes) -> str:
 
 
 def _block_paddle(monkeypatch):
-    from app.dispatch import api_dispatch
+    from app.routes import candidate_routes
 
     monkeypatch.delenv("PADDLE_OCR_ENABLED", raising=False)
-    api_dispatch.paddle_ocr_available.cache_clear()
+    candidate_routes.paddle_ocr_available.cache_clear()
     calls = []
 
     def spy(*args, **kwargs):
         calls.append(args)
         raise AssertionError("subprocess.run")
 
-    monkeypatch.setattr(api_dispatch.subprocess, "run", spy)
-    return api_dispatch, calls
+    monkeypatch.setattr(candidate_routes.subprocess, "run", spy)
+    return candidate_routes, calls
 
 
 def test_unreadable_scan_is_422_and_does_not_spawn_paddle(client, monkeypatch):
-    api_dispatch, calls = _block_paddle(monkeypatch)
+    candidate_routes, calls = _block_paddle(monkeypatch)
     try:
         raw = _pdf([], compress=True)
         from app.services.resume_parse.extract_pdf import pdf_layout_text
@@ -44,11 +44,11 @@ def test_unreadable_scan_is_422_and_does_not_spawn_paddle(client, monkeypatch):
         assert res.json() == {"ok": False, "error": "scanned_pdf_unreadable"}
         assert calls == []
     finally:
-        api_dispatch.paddle_ocr_available.cache_clear()
+        candidate_routes.paddle_ocr_available.cache_clear()
 
 
 def test_pdf_bytes_override_a_long_client_string(client, monkeypatch):
-    api_dispatch, calls = _block_paddle(monkeypatch)
+    candidate_routes, calls = _block_paddle(monkeypatch)
     try:
         raw = _pdf(
             [
@@ -74,7 +74,7 @@ def test_pdf_bytes_override_a_long_client_string(client, monkeypatch):
         assert "CLIENTSIDEONLY" not in body["extract"]["resumeText"]
         assert calls == []
     finally:
-        api_dispatch.paddle_ocr_available.cache_clear()
+        candidate_routes.paddle_ocr_available.cache_clear()
 
 
 def test_scanned_pdf_with_some_text_warns(client, monkeypatch):
@@ -104,7 +104,7 @@ def test_scanned_pdf_with_some_text_warns(client, monkeypatch):
 
 
 def test_multipart_pdf_uses_layout_text(client, monkeypatch):
-    api_dispatch, calls = _block_paddle(monkeypatch)
+    candidate_routes, calls = _block_paddle(monkeypatch)
     try:
         raw = _pdf(["Priya Raman ships FastAPI services with PostgreSQL and Redis."], compress=True)
         res = client.post(
@@ -119,7 +119,7 @@ def test_multipart_pdf_uses_layout_text(client, monkeypatch):
         assert "CLIENTSIDEONLY" not in body["extract"]["resumeText"]
         assert calls == []
     finally:
-        api_dispatch.paddle_ocr_available.cache_clear()
+        candidate_routes.paddle_ocr_available.cache_clear()
 
 
 def test_text_only_parse_still_uses_the_client_string(client):

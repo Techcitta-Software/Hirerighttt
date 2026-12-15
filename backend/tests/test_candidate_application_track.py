@@ -5,14 +5,10 @@ These tests stay in memory. They do not need Postgres.
 
 from __future__ import annotations
 
-import asyncio
-import json
-from types import SimpleNamespace
+from fastapi.testclient import TestClient
 
-from fastapi.responses import JSONResponse
-
-from app.dispatch import api_dispatch, route_extensions
-from app.dispatch.api_dispatch import handle_api_dispatch
+from app.main import app
+from app.routes import candidate_routes, vendor_routes
 from app.server import runtime
 from app.services.vendor.candidate_applications import (
     application_timeline,
@@ -92,7 +88,7 @@ def _world(email: str | None = "ada@example.com") -> dict:
     if email is not None:
         app["candidateEmail"] = email
     return {
-        "jobs": [dict(JOB)],
+        "jobs": [{**JOB, "createdByUserId": "u-vend"}],
         "employerApplications": [app],
         "applications": {},
     }
@@ -105,44 +101,28 @@ def _patch(db: dict, status: str, monkeypatch, *, persistence: bool = False, ups
             "tenant": {"organization": {"id": "org-1"}, "membership": {"role": "admin"}},
         }
 
-    async def fake_body(_request):
-        return {"status": status}
-
     async def save_db(_db):
         return None
 
+    monkeypatch.setattr(runtime, "load_db", lambda: db)
+    monkeypatch.setattr(runtime, "save_db", save_db)
     monkeypatch.setattr(runtime, "require_employer_tenant", fake_employer)
-    monkeypatch.setattr(runtime, "read_json_body", fake_body)
-    monkeypatch.setattr(route_extensions, "persistence_ready", lambda _url: persistence)
+    monkeypatch.setattr(vendor_routes, "persistence_ready", lambda _url: persistence)
     if upserts is not None:
         def fake_upsert(_url, email, record):
             upserts.append((email, record))
 
-        monkeypatch.setattr(route_extensions.db_store, "upsert_job_application_record", fake_upsert)
+        monkeypatch.setattr(vendor_routes.db_store, "upsert_job_application_record", fake_upsert)
 
-    request = SimpleNamespace(
-        method="PATCH",
-        url=SimpleNamespace(path="/api/vendor/applicants/app-1"),
-        query_params={},
-        headers={},
-    )
-    ctx = SimpleNamespace(load_db=lambda: db, save_db=save_db, rate_limit=lambda *_a, **_k: True)
-
-    def json_fn(code, body, **_kwargs):
-        return JSONResponse(body, status_code=code)
-
-    return asyncio.run(try_extended(request, ctx, json_fn))
-
-
-def try_extended(request, ctx, json_fn):
-    return route_extensions.try_extended_routes(request, ctx, None, json_fn, lambda _access: {})
+    with TestClient(app) as client:
+        return client.patch("/api/vendor/applicants/app-1", json={"status": status})
 
 
 def test_vendor_patch_updates_the_candidate_list(monkeypatch) -> None:
     db = _world()
     res = _patch(db, "shortlisted", monkeypatch)
     assert res is not None and res.status_code == 200
-    assert json.loads(res.body)["application"]["status"] == "shortlisted"
+    assert res.json()["application"]["status"] == "shortlisted"
     rows = db["applications"]["ada@example.com"]
     assert len(rows) == 1
     assert rows[0]["status"] == "Selected"
@@ -188,25 +168,11 @@ def _get(db: dict, path: str, email: str, monkeypatch):
     async def fake_auth(_request):
         return email
 
+    monkeypatch.setattr(runtime, "load_db", lambda: db)
     monkeypatch.setattr(runtime, "require_auth_email", fake_auth)
-    monkeypatch.setattr(api_dispatch, "persistence_ready", lambda _url: False)
-    request = SimpleNamespace(
-        method="GET",
-        url=SimpleNamespace(path=path),
-        query_params={},
-        headers={},
-    )
-    ctx = SimpleNamespace(
-        load_db=lambda: db,
-        save_db=_async_noop,
-        rate_limit=lambda *_a, **_k: True,
-        client_ip=lambda _request: "127.0.0.1",
-    )
-    return asyncio.run(handle_api_dispatch(request, ctx))
-
-
-async def _async_noop(_db=None):
-    return None
+    monkeypatch.setattr(candidate_routes, "persistence_ready", lambda _url: False)
+    with TestClient(app) as client:
+        return client.get(path)
 
 
 def test_candidate_can_read_their_application_with_timeline(monkeypatch) -> None:
@@ -222,7 +188,7 @@ def test_candidate_can_read_their_application_with_timeline(monkeypatch) -> None
     }
     res = _get(db, "/api/applications/app-1", "ada@example.com", monkeypatch)
     assert res is not None and res.status_code == 200
-    body = json.loads(res.body)
+    body = res.json()
     assert body["application"]["status"] == "Selected"
     assert body["application"]["employerStatus"] == "shortlisted"
     assert [step["key"] for step in body["application"]["timeline"] if step["current"]] == ["selected"]

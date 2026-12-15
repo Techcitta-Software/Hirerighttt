@@ -156,7 +156,7 @@ def test_bulk_interview_invites_happy_path(client, world):
 
 
 def test_vendor_candidate_documents(client, world, monkeypatch):
-    from app.dispatch import api_dispatch, route_extensions
+    from app.routes import vendor_routes
 
     _apply(client, world)
     email = world["cand"]["email"]
@@ -187,9 +187,9 @@ def test_vendor_candidate_documents(client, world, monkeypatch):
     async def fake_report(**_k):
         return {"url": "https://s3.example/rep.pdf?sig", "expiresInSeconds": 300, "contentType": "application/pdf"}
 
-    monkeypatch.setattr(api_dispatch, "resolve_resume_download_from_profile", fake_resume)
-    monkeypatch.setattr(route_extensions.rec_store, "resolve_employer_candidate_recording_playback", fake_recording)
-    monkeypatch.setattr(route_extensions.art_store, "resolve_candidate_interview_report_download", fake_report)
+    monkeypatch.setattr(vendor_routes, "resolve_resume_download_from_profile", fake_resume)
+    monkeypatch.setattr(vendor_routes.rec_store, "resolve_employer_candidate_recording_playback", fake_recording)
+    monkeypatch.setattr(vendor_routes.art_store, "resolve_candidate_interview_report_download", fake_report)
     assert client.get(f"/api/vendor/candidate-documents/resume?email={email}", headers=a["h"]).json()["viewUrl"].startswith("https://")
     assert client.get(f"/api/vendor/candidate-documents/recording?email={email}", headers=a["h"]).json()["playbackUrl"].startswith("https://")
     assert client.get(f"/api/vendor/candidate-documents/report?email={email}", headers=a["h"]).json()["viewUrl"].startswith("https://")
@@ -270,7 +270,7 @@ def test_review_events_and_vendor_timeline_on_postgres(client, world, fake_llm):
 
 
 def test_recording_and_artifact_routes(client, world, fake_llm, monkeypatch):
-    from app.dispatch import api_dispatch, route_extensions
+    from app.routes import interview_routes
 
     cand = world["cand"]
     _app, s = _interview(client, world)
@@ -293,7 +293,7 @@ def test_recording_and_artifact_routes(client, world, fake_llm, monkeypatch):
     assert r.status_code in (404, 503), r.text
 
     # Happy paths with storage mocked.
-    monkeypatch.setattr(api_dispatch, "s3_storage_configured", lambda: True)
+    monkeypatch.setattr(interview_routes, "s3_storage_configured", lambda: True)
     seen = {}
 
     async def fake_store(**kw):
@@ -306,9 +306,9 @@ def test_recording_and_artifact_routes(client, world, fake_llm, monkeypatch):
     async def fake_complete(**kw):
         return {"recordingId": kw["recordingId"], "status": "uploaded"}
 
-    monkeypatch.setattr(api_dispatch.rec_store, "store_interview_recording_bytes", fake_store)
-    monkeypatch.setattr(api_dispatch.rec_store, "authorize_interview_recording_upload", fake_authorize)
-    monkeypatch.setattr(api_dispatch.rec_store, "complete_interview_recording_upload", fake_complete)
+    monkeypatch.setattr(interview_routes.rec_store, "store_interview_recording_bytes", fake_store)
+    monkeypatch.setattr(interview_routes.rec_store, "authorize_interview_recording_upload", fake_authorize)
+    monkeypatch.setattr(interview_routes.rec_store, "complete_interview_recording_upload", fake_complete)
     up = client.post("/api/interview/recordings/upload", data={"sessionId": sid, "durationSeconds": "nan-ish"},
                      files={"file": ("a.webm", b"abc", "video/webm")}, headers=h)
     assert up.status_code == 200, up.text
@@ -326,8 +326,8 @@ def test_recording_and_artifact_routes(client, world, fake_llm, monkeypatch):
         assert kw["requesterEmail"] == cand["email"]
         return {"url": "https://s3.example/art", "expiresInSeconds": 60}
 
-    monkeypatch.setattr(route_extensions.rec_store, "resolve_interview_recording_download", fake_download)
-    monkeypatch.setattr(route_extensions.art_store, "resolve_interview_artifact_download", fake_artifact)
+    monkeypatch.setattr(interview_routes.rec_store, "resolve_interview_recording_download", fake_download)
+    monkeypatch.setattr(interview_routes.art_store, "resolve_interview_artifact_download", fake_artifact)
     d = client.get("/api/interview/recordings/rec-1/download?format=json", headers=world["a"]["h"])
     assert d.status_code == 200 and d.json()["downloadUrl"].startswith("https://")
     a = client.get(f"/api/interview/artifacts/{sid}/transcript/download?format=json", headers=h)
@@ -360,7 +360,7 @@ def test_candidate_application_records(client, world):
 
 
 def test_resume_routes(client, world, monkeypatch):
-    from app.dispatch import api_dispatch
+    from app.routes import candidate_routes
 
     h = world["cand"]["h"]
     # Storage off: upload is a clean 503 and download a 4xx/503.
@@ -373,13 +373,13 @@ def test_resume_routes(client, world, monkeypatch):
     assert client.post("/api/resume/parse", json={"fileData": "%%%not-base64", "fileName": "a.pdf"}, headers=h).status_code == 400
     assert client.post("/api/resume/parse", json={"fileData": "A" * 3_000_000}, headers=h).status_code == 413
     # Upload happy path with storage mocked.
-    monkeypatch.setattr(api_dispatch, "object_storage_configured", lambda: True)
+    monkeypatch.setattr(candidate_routes, "object_storage_configured", lambda: True)
 
     async def fake_upload(**kw):
         assert kw["candidateEmail"] == world["cand"]["email"]
         return {"storagePath": "users/x/resume/a.pdf", "resumeUrl": "", "storageProvider": "s3", "fileId": "f1"}
 
-    monkeypatch.setattr(api_dispatch, "upload_resume_to_object_storage", fake_upload)
+    monkeypatch.setattr(candidate_routes, "upload_resume_to_object_storage", fake_upload)
     pdf = base64.b64encode(b"%PDF-1.4 hello").decode()
     up = client.post("/api/resume/upload", json={"fileName": "a.pdf", "fileBase64": pdf, "fileData": pdf,
                                                   "filename": "a.pdf", "contentType": "application/pdf"}, headers=h)
@@ -418,7 +418,7 @@ def test_talent_search_and_candidate_detail(client, world, fake_llm):
 def test_reminder_cron_sends_due_reminders_once(client, world, monkeypatch):
     from datetime import datetime, timedelta, timezone
 
-    from app.dispatch import schedule_routes
+    from app.routes import schedule_routes
 
     app_id = _apply(client, world)["applicationId"]
     soon = (datetime.now(timezone.utc) + timedelta(hours=1, minutes=30)).isoformat()

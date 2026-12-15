@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from app.db import store as db_store
-from app.dispatch import api_dispatch
+from app.routes import interview_routes
 from app.server import runtime
 from tests.test_interview_invites import CONSENT, _auth, env  # noqa: F401  (pytest fixture)
 
@@ -21,7 +21,7 @@ def _no_real_rows(monkeypatch):
     async def _no_grant(*_a, **_k):
         return None
 
-    monkeypatch.setattr(api_dispatch, "grant_organization_talent_access", _no_grant)
+    monkeypatch.setattr(interview_routes, "grant_organization_talent_access", _no_grant)
 
 
 JOB = {

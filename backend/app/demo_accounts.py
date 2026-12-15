@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from app.admin_account import ensure_single_admin_user
@@ -9,6 +10,8 @@ from app.db.finders import find_user, memberships_for_user
 from app.db.saas_helpers import provision_employer_tenant
 from app.db.talent_index import upsert_candidate_talent
 from app.node_config import config, is_prod_like
+
+logger = logging.getLogger("hireright.demo")
 
 DEMO_SEED_USERS = (
     {
@@ -45,7 +48,7 @@ def seed_demo_users_if_needed(db: dict[str, Any]) -> tuple[dict[str, Any], bool]
         return db, admin_changed
     db.setdefault("users", [])
     changed = admin_changed
-    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
     for demo in DEMO_SEED_USERS:
         account = find_user(db, email=demo["email"])
@@ -124,7 +127,7 @@ def index_demo_jobseekers_sync(db: dict[str, Any]) -> None:
                     (db.get("interviews") or {}).get(demo["email"]),
                 )
             except Exception:
-                pass
+                logger.warning("Failed to index demo candidate in talent search", exc_info=True)
 
     try:
         asyncio.get_running_loop()

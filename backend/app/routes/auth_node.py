@@ -1,31 +1,39 @@
 from __future__ import annotations
 
-from app.db.finders import find_user, find_user_by_phone as find_user_by_phone_in_db
 import asyncio
 import logging
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from app.admin_account import is_admin_email
 import app.auth_passwords as auth_passwords
+from app.admin_account import is_admin_email
 from app.auth_passwords import hash_password, verify_password
+from app.auth_phone import is_valid_phone_input, normalize_phone
 from app.auth_register import UniqueAccountError, register_account
 from app.auth_roles import login_role_mismatch_message, validate_employer_signup
-from app.auth_phone import is_valid_phone_input, normalize_phone
 from app.db import db_pool
+from app.db.atomic import mutate_profile
+from app.db.finders import find_user
+from app.db.finders import find_user_by_phone as find_user_by_phone_in_db
 from app.db.talent_index import upsert_candidate_talent
 from app.node_config import config, is_prod_like
 from app.proctoring.strip_proctoring import strip_interview_result_for_candidate
 from app.server import background, runtime
-from app.server.session_cookie import assert_cookie_origin, clear_session_cookie, read_session_token, session_json
-from app.services import audit, login_guard, password_reset as pw_reset
+from app.server.session_cookie import (
+    assert_cookie_origin,
+    clear_session_cookie,
+    read_session_token,
+    session_json,
+)
+from app.services import audit, login_guard
+from app.services import password_reset as pw_reset
 from app.services.candidate_name import apply_resume_name, is_candidate_account
-from app.services.interview_question_model import apply_question_model
 from app.services.interview_invites import public_app_origin, trusted_request_origin
+from app.services.interview_question_model import apply_question_model
 from app.services.mail_service import send_mail, smtp_configured
 
 router = APIRouter()
@@ -96,7 +104,7 @@ async def signup(request: Request, body: dict) -> JSONResponse:
     employer_err = validate_employer_signup(role, company_name)
     if employer_err:
         raise HTTPException(status_code=400, detail=employer_err)
-    created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    created_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     # scrypt is deliberately slow (tens of ms of CPU): never run it on the event loop thread.
     password_hash = await _hash_password(password)
     try:
@@ -490,33 +498,33 @@ async def put_profile(request: Request, body: dict) -> dict:
     patch = sanitize_profile_patch(body)
     db = runtime.load_db()
 
-    def _merge() -> dict:
-        raw_prev = (db.get("profiles") or {}).get(email)
-        prev = dict(raw_prev) if isinstance(raw_prev, dict) else {}
+    def _mutate(current: dict, account: dict | None) -> tuple[bool, dict, dict | None]:
+        prev = dict(current)
         prev.update(patch)  # server-owned fields (resume storage key, ...) keep their stored values
-        account = find_user(db, email=email)
         if is_candidate_account(account):
             # The candidate's name always comes from the resume (a contradicting name in the patch is dropped).
             prev = apply_resume_name(prev, (account or {}).get("name") or "")
         prev = apply_question_model(prev)
-        prev["updatedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        db.setdefault("profiles", {})[email] = prev
-        return prev
+        prev["updatedAt"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        return True, prev, account
 
-    await asyncio.to_thread(_merge)
-    await runtime.save_db(db)
-    account = await asyncio.to_thread(find_user, db, email=email)
+    res = await mutate_profile(db, email, _mutate)
+    updated_profile = res.record or {}
+    account = res.value
+    if not runtime._uses_unit_of_work():
+        await runtime.save_db(db)
     if account and config.database_url:
         try:
+            interview = await asyncio.to_thread(lambda: (db.get("interviews") or {}).get(email))
             await upsert_candidate_talent(
                 config.database_url,
                 account,
-                db["profiles"][email],
-                (db.get("interviews") or {}).get(email),
+                updated_profile,
+                interview,
             )
         except Exception:
-            pass
-    return {"profile": db["profiles"][email]}
+            logger.warning("Failed to sync candidate talent index on profile update", exc_info=True)
+    return {"profile": updated_profile}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -551,7 +559,7 @@ async def send_email_verification(request: Request) -> dict:
         link = f"{public_app_origin(trusted_request_origin(request))}/verify-email?token={token}"
     except RuntimeError:
         logger.error("Email verification requested but PUBLIC_APP_URL is not set; email not sent.")
-        raise HTTPException(status_code=503, detail="Email verification is unavailable right now.")
+        raise HTTPException(status_code=503, detail="Email verification is unavailable right now.") from None
     db = runtime.load_db()
     user = await asyncio.to_thread(find_user, db, email=email)
     subject, html, text = ev.verification_email(str((user or {}).get("name") or ""), link)

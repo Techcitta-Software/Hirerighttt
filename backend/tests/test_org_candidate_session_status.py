@@ -1,6 +1,6 @@
 """Organisation candidate rows carry the latest interview session status without reordering."""
 
-from app.dispatch.api_dispatch import _attach_interview_session_status
+from app.routes.vendor_routes import _attach_interview_session_status
 
 
 def test_latest_session_status_is_active_and_order_is_kept():

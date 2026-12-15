@@ -62,20 +62,20 @@ def test_artifact_head_runs_off_the_event_loop(monkeypatch):
 
 
 def test_paddle_is_skipped_when_not_installed(monkeypatch):
-    from app.dispatch import api_dispatch
+    from app.routes import candidate_routes
 
-    api_dispatch.paddle_ocr_available.cache_clear()
-    monkeypatch.setattr(api_dispatch.importlib.util, "find_spec", lambda name: None)
+    candidate_routes.paddle_ocr_available.cache_clear()
+    monkeypatch.setattr(candidate_routes.importlib.util, "find_spec", lambda name: None)
 
     def boom(*a, **k):
         raise AssertionError("subprocess must not run")
 
-    monkeypatch.setattr(api_dispatch.subprocess, "run", boom)
+    monkeypatch.setattr(candidate_routes.subprocess, "run", boom)
     try:
-        assert api_dispatch.paddle_ocr_available() is False
-        assert asyncio.run(api_dispatch._run_paddle(b"%PDF-1.4", "a.pdf")) is None
+        assert candidate_routes.paddle_ocr_available() is False
+        assert asyncio.run(candidate_routes._run_paddle(b"%PDF-1.4", "a.pdf")) is None
     finally:
-        api_dispatch.paddle_ocr_available.cache_clear()
+        candidate_routes.paddle_ocr_available.cache_clear()
 
 
 def test_resume_ai_parse_uses_minimal_thinking_and_is_cached(monkeypatch):

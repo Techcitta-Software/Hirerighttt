@@ -210,7 +210,7 @@ from tests.test_security_fixes import CONSENT, _auth, env  # noqa: E402,F401  (e
 
 
 def _capture_batch(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    from app.dispatch import api_dispatch
+    from app.routes import interview_routes
 
     seen: list[dict] = []
 
@@ -222,7 +222,7 @@ def _capture_batch(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
             out.update({"jdFirst": True, "durationMinutes": 20})
         return out
 
-    monkeypatch.setattr(api_dispatch.ia, "generate_adaptive_question_batch", fake_batch)
+    monkeypatch.setattr(interview_routes.ia, "generate_adaptive_question_batch", fake_batch)
     return seen
 
 

@@ -32,8 +32,8 @@ import json
 import logging
 import threading
 import traceback
-from collections.abc import MutableMapping, MutableSequence
-from typing import Any, Callable, Iterable
+from collections.abc import Callable, Iterable, MutableMapping, MutableSequence
+from typing import Any
 
 _log = logging.getLogger("hireright.uow")
 
@@ -296,7 +296,43 @@ def _write_jobs(conn, objs: list[dict]) -> None:
         conn.execute(sql, job_upsert_params(job))
 
 
-def _write_employer_apps(conn, objs: list[dict]) -> None:
+def _write_employer_apps(conn, items: list[Any]) -> None:
+    full: list[dict] = []
+    for item in items:
+        a, prev = item if isinstance(item, tuple) else (item, None)
+        if not a.get("id") or not a.get("organizationId") or not a.get("jobId"):
+            continue
+        if isinstance(prev, dict):
+            data = a.get("data") or {}
+            prev_data = prev.get("data") or {}
+            changed = {k: v for k, v in data.items() if prev_data.get(k) != v}
+            removed = [k for k in prev_data if k not in data]
+            new_status = a.get("status") or "new"
+            status_changed = new_status != (prev.get("status") or "new")
+            new_uid = a.get("candidateUserId")
+            uid_changed = new_uid != prev.get("candidateUserId")
+            if not changed and not removed and not status_changed and not uid_changed:
+                continue
+            cur = conn.execute(
+                """UPDATE employer_applications
+                   SET data = (data || %s::jsonb) - %s::text[],
+                       status = CASE WHEN %s THEN %s ELSE status END,
+                       candidate_user_id = COALESCE(%s, candidate_user_id)
+                   WHERE id = %s""",
+                (
+                    json.dumps(changed, default=str),
+                    removed,
+                    status_changed,
+                    new_status,
+                    new_uid if uid_changed else None,
+                    a["id"],
+                ),
+            )
+            if cur.rowcount:
+                continue
+        full.append(a)
+    if not full:
+        return
     rows = [
         {
             "id": a["id"],
@@ -308,11 +344,8 @@ def _write_employer_apps(conn, objs: list[dict]) -> None:
             "data": a.get("data") or {},
             "applied_at": a.get("appliedAt") or None,
         }
-        for a in objs
-        if a.get("id") and a.get("organizationId") and a.get("jobId")
+        for a in full
     ]
-    if not rows:
-        return
     conn.execute(
         """INSERT INTO employer_applications (id, organization_id, job_id, candidate_user_id, candidate_email, status, data, applied_at)
            SELECT x.id, x.organization_id, x.job_id, x.candidate_user_id, x.candidate_email, x.status, x.data,
@@ -326,11 +359,35 @@ def _write_employer_apps(conn, objs: list[dict]) -> None:
     )
 
 
-def _write_vault(conn, objs: list[dict]) -> None:
-    rows = []
-    for c in objs:
+def _write_vault(conn, items: list[Any]) -> None:
+    full: list[dict] = []
+    for item in items:
+        c, prev = item if isinstance(item, tuple) else (item, None)
         if not c.get("id") or not c.get("organizationId"):
             continue
+        if isinstance(prev, dict):
+            data = {k: v for k, v in c.items() if k not in ("id", "organizationId")}
+            prev_data = {k: v for k, v in prev.items() if k not in ("id", "organizationId")}
+            changed = {k: v for k, v in data.items() if prev_data.get(k) != v}
+            removed = [k for k in prev_data if k not in data]
+            new_sort = int(c.get("sortOrder") or 0)
+            sort_changed = new_sort != int(prev.get("sortOrder") or 0)
+            if not changed and not removed and not sort_changed:
+                continue
+            cur = conn.execute(
+                """UPDATE confidential_candidates
+                   SET data = (data || %s::jsonb) - %s::text[],
+                       sort_order = CASE WHEN %s THEN %s ELSE sort_order END
+                   WHERE id = %s""",
+                (json.dumps(changed, default=str), removed, sort_changed, new_sort, c["id"]),
+            )
+            if cur.rowcount:
+                continue
+        full.append(c)
+    if not full:
+        return
+    rows = []
+    for c in full:
         data = {k: v for k, v in c.items() if k not in ("id", "organizationId")}
         rows.append({"id": c["id"], "organization_id": c["organizationId"], "data": data, "sort_order": int(c.get("sortOrder") or 0)})
     if not rows:
@@ -384,6 +441,7 @@ class ListSpec:
         deleter: Callable | None,
         delete_key: Callable[[dict], Any] | None = None,
         select_params: tuple = (),
+        with_previous: bool = False,
     ) -> None:
         self.name = name
         self.key = key
@@ -393,6 +451,7 @@ class ListSpec:
         self.deleter = deleter
         self.delete_key = delete_key or key
         self.select_params = select_params
+        self.with_previous = with_previous
 
 
 LIST_SPECS: dict[str, ListSpec] = {
@@ -427,12 +486,12 @@ LIST_SPECS: dict[str, ListSpec] = {
     "employerApplications": ListSpec(
         "employerApplications", lambda a: a.get("id"), _employer_app_obj,
         "SELECT * FROM employer_applications ORDER BY applied_at DESC", _write_employer_apps,
-        _deleter("DELETE FROM employer_applications WHERE id = ANY(%s)"),
+        _deleter("DELETE FROM employer_applications WHERE id = ANY(%s)"), with_previous=True,
     ),
     "confidentialVault": ListSpec(
         "confidentialVault", lambda c: c.get("id"), _vault_obj,
         "SELECT * FROM confidential_candidates ORDER BY sort_order ASC, created_at DESC", _write_vault,
-        _deleter("DELETE FROM confidential_candidates WHERE id = ANY(%s)"),
+        _deleter("DELETE FROM confidential_candidates WHERE id = ANY(%s)"), with_previous=True,
     ),
     "contactRequests": ListSpec(
         "contactRequests", lambda c: c.get("id"), _kv_obj,
@@ -567,6 +626,11 @@ def _upsert_applications(conn, items: list[tuple[str, Any]]) -> None:
         email, lst = item[0], item[1]
         previous = item[2] if len(item) > 2 else None
         apps = [a for a in (lst or []) if isinstance(a, dict)]
+        prev_by_id = {
+            _app_id(p): p
+            for p in (previous or [])
+            if isinstance(p, dict) and _app_id(p)
+        }
         rows = []
         seen = set()
         for a in apps:
@@ -576,10 +640,22 @@ def _upsert_applications(conn, items: list[tuple[str, Any]]) -> None:
             if app_id in seen:
                 continue
             seen.add(app_id)
+            prev_item = prev_by_id.get(app_id)
+            if isinstance(prev_item, dict):
+                changed = {k: v for k, v in a.items() if prev_item.get(k) != v}
+                removed = [k for k in prev_item if k not in a]
+                if not changed and not removed:
+                    continue
+                cur = conn.execute(
+                    "UPDATE job_applications SET data = (data || %s::jsonb) - %s::text[] WHERE email = %s AND id = %s",
+                    (json.dumps(changed, default=str), removed, email, app_id),
+                )
+                if cur.rowcount:
+                    continue
             rows.append({"id": app_id, "email": email, "data": a, "created_at": (a.get("appliedAt") or a.get("createdAt")) or None})
         # Row by row: delete only applications this request had loaded and then removed (a withdraw), and upsert the
         # rest. Replacing the whole set lost an application written by a parallel request (two tabs / a retry).
-        prev_ids = {_app_id(a) for a in (previous or []) if isinstance(a, dict) and _app_id(a)}
+        prev_ids = set(prev_by_id)
         removed = sorted(prev_ids - seen)
         if removed:
             conn.execute("DELETE FROM job_applications WHERE email = %s AND id = ANY(%s)", (email, removed))
@@ -686,7 +762,7 @@ def _warn_full_scan(name: str) -> None:
 class KeyedTable(MutableMapping):
     """dict-like view over one table, keyed (email / session id / org id). Loads each key on first access."""
 
-    def __init__(self, uow: "UnitOfWork", spec: KeyedSpec) -> None:
+    def __init__(self, uow: UnitOfWork, spec: KeyedSpec) -> None:
         self._uow = uow
         self._spec = spec
         self._values: dict[str, Any] = {}
@@ -813,7 +889,7 @@ class KeyedTable(MutableMapping):
 class EntityList(MutableSequence):
     """list-like view over one table. Rows found by finders are tracked; iterating loads the whole table."""
 
-    def __init__(self, uow: "UnitOfWork", spec: ListSpec) -> None:
+    def __init__(self, uow: UnitOfWork, spec: ListSpec) -> None:
         self._uow = uow
         self._spec = spec
         self._items: list[dict] = []
@@ -939,8 +1015,27 @@ class EntityList(MutableSequence):
         return f"<EntityList {self._spec.name} loaded={len(self._items)} full={self._full}>"
 
     # Unit of work ------------------------------------------------------------------------------------------------
-    def changes(self) -> tuple[list[dict], list[dict]]:
+    def sync_clean(self, obj: dict) -> dict:
+        """Record an externally committed list item as clean so uow.flush() will not overwrite it."""
+        key = self._spec.key(obj)
+        existing = self._by_key.get(key)
+        if existing is not None:
+            self._items = [obj if o is existing else o for o in self._items]
+        else:
+            self._items.append(obj)
+        self._by_key[key] = obj
+        self._snaps[id(obj)] = _snap(obj)
+        self._deleted.pop(key, None)
+        return obj
+
+    def changes(self) -> tuple[list[Any], list[dict]]:
         changed = [o for o in self._items if _snap(o) != self._snaps.get(id(o))]
+        if self._spec.with_previous:
+            pairs = [
+                (o, json.loads(self._snaps[id(o)]) if id(o) in self._snaps else None)
+                for o in changed
+            ]
+            return pairs, list(self._deleted.values())
         return changed, list(self._deleted.values())
 
     def mark_clean(self) -> None:
