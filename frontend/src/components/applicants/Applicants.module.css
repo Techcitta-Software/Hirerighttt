@@ -835,21 +835,6 @@
   color: #0369a1;
 }
 
-:global(html.dark) .tupleCard .skillChip:nth-child(3n + 1):not(.skillChipHit) {
-  background: rgba(139, 92, 246, 0.22);
-  color: #ddd6fe;
-}
-
-:global(html.dark) .tupleCard .skillChip:nth-child(3n + 2):not(.skillChipHit) {
-  background: rgba(16, 185, 129, 0.2);
-  color: #6ee7b7;
-}
-
-:global(html.dark) .tupleCard .skillChip:nth-child(3n):not(.skillChipHit) {
-  background: rgba(56, 189, 248, 0.2);
-  color: #7dd3fc;
-}
-
 .tupleCard .signals {
   flex-direction: row;
   flex-wrap: wrap;

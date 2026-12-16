@@ -545,14 +545,14 @@
   padding: var(--space-12, 48px) var(--space-8, 32px);
   box-sizing: border-box;
   overflow-y: auto;
-  background: var(--ds-surface, #ffffff);
+  background: #ffffff;
 }
 
 .splitFormWrap {
   width: 100%;
   max-width: 416px;
   margin: auto;
-  background: var(--ds-surface, #ffffff);
+  background: #ffffff;
   border: 1px solid rgba(226, 232, 240, 0.9);
   border-radius: 18px;
   padding: 36px 32px;

@@ -23,12 +23,6 @@
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-:global(html.dark) .navbar {
-  background: rgba(5, 14, 44, 0.88);
-  border-bottom-color: rgba(142, 197, 255, 0.16);
-  box-shadow: 0 12px 34px -18px rgba(0, 0, 0, 0.65);
-}
-
 .navInner {
   width: 100%;
   max-width: var(--content-max, 1280px);
@@ -118,38 +112,6 @@
   display: flex;
   align-items: center;
   gap: 0.9rem;
-}
-
-.themeToggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 9999px;
-  border: 1px solid var(--ds-border-strong, #c6d9fb);
-  background: var(--ds-surface-wash, #eaf2ff);
-  color: var(--ds-text, #071c63);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
-}
-
-.themeToggle:hover {
-  border-color: var(--ds-brand, #2f6bff);
-  color: var(--ds-brand, #2f6bff);
-  transform: translateY(-1px);
-}
-
-:global(html.dark) .themeToggle {
-  background: rgba(15, 39, 108, 0.72);
-  border-color: rgba(142, 197, 255, 0.28);
-  color: #c9d8f5;
-}
-
-:global(html.dark) .themeToggle:hover {
-  border-color: #5ef2ff;
-  color: #5ef2ff;
 }
 
 .navSignIn {

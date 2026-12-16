@@ -4,7 +4,6 @@ import { prefetchOnIntent, prefetchRouteChunk } from '../routeImports'
 import { requireApiForAuth } from '../lib/authConfig'
 import { apiSessionStatus, clearStoredAuth } from '../lib/authSession'
 import { getUser, type User } from '../lib/store'
-import { useTheme } from '../lib/theme'
 import { BrandLogo } from './BrandLogo'
 import styles from './MarketingNavBar.module.css'
 
@@ -50,33 +49,8 @@ function navLinkClass(pathname: string, match: readonly string[]) {
 /**
  * Public marketing header for pre-login pages only (not used on candidate dashboard / app shell).
  */
-function ThemeToggleButton({ isDark, onToggle }: { isDark: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      className={styles.themeToggle}
-      onClick={onToggle}
-      aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-      aria-pressed={isDark}
-      title={isDark ? 'Light mode' : 'Dark mode'}
-    >
-      {isDark ? (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-        </svg>
-      ) : (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-        </svg>
-      )}
-    </button>
-  )
-}
-
 export function MarketingNavBar() {
   const { pathname } = useLocation()
-  const { isDark, toggleTheme } = useTheme()
   // Stay on Log in / Sign up until a candidate or vendor session is confirmed. A leftover
   // local account, with no valid sign-in, must not show Dashboard.
   const [user, setUser] = useState<User | null>(null)
@@ -141,7 +115,7 @@ export function MarketingNavBar() {
   return (
     <header className={styles.navbar} ref={headerRef}>
       <div className={styles.navInner}>
-        <BrandLogo to="/" size="md" dark={isDark} className={styles.brandWrap} onClick={close} />
+        <BrandLogo to="/" size="md" className={styles.brandWrap} onClick={close} />
 
         <nav aria-label="Main Navigation" className={styles.navCenter}>
           <ul className={styles.navLinks}>
@@ -156,7 +130,6 @@ export function MarketingNavBar() {
         </nav>
 
         <div className={styles.navActions}>
-          <ThemeToggleButton isDark={isDark} onToggle={toggleTheme} />
           {user ? (
             <Link to={dashboardTo} className={styles.navCtaBtn} {...prefetchOnIntent(dashboardTo)}>
               Dashboard
@@ -174,7 +147,6 @@ export function MarketingNavBar() {
         </div>
 
         <div className={styles.mobileControls}>
-          <ThemeToggleButton isDark={isDark} onToggle={toggleTheme} />
           <button
             type="button"
             className={styles.mobileMenuBtn}

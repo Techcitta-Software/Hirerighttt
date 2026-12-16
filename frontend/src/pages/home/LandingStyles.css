@@ -39,39 +39,3 @@
 @keyframes spin2 {
   to { transform: rotate(360deg); }
 }
-
-/* ── Dark theme support across LandingPage light bands ── */
-html.dark .hrLanding {
-  background: #050e2c;
-  color: #f0f6ff;
-}
-html.dark .hrLanding #trust,
-html.dark .hrLanding #features,
-html.dark .hrLanding #candidates,
-html.dark .hrLanding #security,
-html.dark .hrLanding #pricing {
-  background: #050e2c !important;
-  color: #f0f6ff !important;
-}
-html.dark .hrLanding .on-light h1,
-html.dark .hrLanding .on-light h2,
-html.dark .hrLanding .on-light h3,
-html.dark .hrLanding .on-light h4,
-html.dark .hrLanding #candidates h2,
-html.dark .hrLanding #candidates h3,
-html.dark .hrLanding #features h2,
-html.dark .hrLanding #features h3 {
-  color: #f0f6ff !important;
-}
-html.dark .hrLanding .on-light p,
-html.dark .hrLanding #candidates p,
-html.dark .hrLanding #features p {
-  color: #b4c8ec !important;
-}
-html.dark .hrLanding .on-light .bg-white,
-html.dark .hrLanding .on-light [class*='bg-white'],
-html.dark .hrLanding #features [class*='bg-white'] {
-  background-color: #0a1b4f !important;
-  border-color: rgba(142, 197, 255, 0.18) !important;
-  color: #f0f6ff !important;
-}

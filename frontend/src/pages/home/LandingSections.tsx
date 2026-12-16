@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BrandLogo } from '../../components/BrandLogo'
 import { MarketingFooter } from '../../components/MarketingFooter'
-import { useTheme } from '../../lib/theme'
 import {
   AudioLinesIcon,
   BrainCircuitIcon,
@@ -73,7 +72,6 @@ export function LandingNav() {
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState('home')
-  const { isDark, toggleTheme } = useTheme()
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 40)
@@ -117,17 +115,6 @@ export function LandingNav() {
       <header className="fixed top-0 inset-x-0 z-50 flex justify-center px-4 pt-4">
         <nav
           aria-label="Primary"
-          style={
-            isDark
-              ? {
-                  background: 'rgba(7, 22, 69, 0.9)',
-                  borderColor: 'rgba(142, 197, 255, 0.24)',
-                  backdropFilter: 'blur(18px)',
-                  WebkitBackdropFilter: 'blur(18px)',
-                  color: '#f0f6ff',
-                }
-              : undefined
-          }
           className={`flex w-full max-w-[1280px] items-center justify-between rounded-full px-5 py-2.5 md:px-7 transition-all duration-700 bg-white border border-[#cfe0fb] ${
             scrolled
               ? 'shadow-[0_20px_60px_-20px_rgba(10,42,134,.55)]'
@@ -137,7 +124,6 @@ export function LandingNav() {
           <BrandLogo
             to="/"
             size="md"
-            dark={isDark}
             showTagline
             className="inline-flex items-center px-1"
             onClick={() => smoothScrollToId('home')}
@@ -145,14 +131,14 @@ export function LandingNav() {
 
           <ul
             className="hidden lg:flex items-center gap-8 text-[13.5px]"
-            style={{ color: isDark ? '#c9d8f5' : '#34508a' }}
+            style={{ color: '#34508a' }}
           >
             {NAV_ITEMS.map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
                   className="nav-link py-1 transition-colors cursor-pointer"
-                  style={{ color: active === item.id ? (isDark ? '#5ef2ff' : '#071c63') : isDark ? '#c9d8f5' : '#34508a' }}
+                  style={{ color: active === item.id ? '#071c63' : '#34508a' }}
                   data-active={active === item.id}
                   onClick={() => jumpTo(item.id)}
                 >
@@ -163,34 +149,10 @@ export function LandingNav() {
           </ul>
 
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              aria-pressed={isDark}
-              title={isDark ? 'Light mode' : 'Dark mode'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors cursor-pointer"
-              style={
-                isDark
-                  ? { background: '#0d2266', borderColor: 'rgba(142, 197, 255, 0.3)', color: '#5ef2ff' }
-                  : { background: '#eaf2ff', borderColor: '#cfe0fb', color: '#071c63' }
-              }
-            >
-              {isDark ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-                </svg>
-              ) : (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                </svg>
-              )}
-            </button>
             <Link
               to="/login"
               className="hidden sm:block nav-link text-[13.5px] px-2 cursor-pointer"
-              style={{ color: isDark ? '#c9d8f5' : '#34508a' }}
+              style={{ color: '#34508a' }}
             >
               Login
             </Link>

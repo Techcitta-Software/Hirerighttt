@@ -6,10 +6,19 @@ import './styles/hr-marketing-ui.css'
 import './styles/system.css'
 import App from './App.tsx'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
-import { initTheme } from './lib/theme'
 import { loadRouteForFirstPaint } from './routeImports'
 
-initTheme()
+// Enforce light theme and clear any previously stored dark-mode preference.
+if (typeof document !== 'undefined') {
+  document.documentElement.classList.remove('dark')
+  document.documentElement.classList.remove('light')
+  document.documentElement.removeAttribute('data-theme')
+}
+try {
+  window.localStorage?.removeItem('hireright.theme')
+} catch {
+  /* ignore storage failures */
+}
 
 // Wake the API the moment any page opens (fire and forget): on the free hosting plan it sleeps when idle and takes
 // ~30 s to wake, so it starts waking while the visitor is still reading the page or typing their password.
