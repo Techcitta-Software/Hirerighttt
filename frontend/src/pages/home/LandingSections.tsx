@@ -117,11 +117,18 @@ export function LandingNav() {
       <header className="fixed top-0 inset-x-0 z-50 flex justify-center px-4 pt-4">
         <nav
           aria-label="Primary"
-          className={`flex w-full max-w-[1280px] items-center justify-between rounded-full px-5 py-2.5 md:px-7 transition-all duration-700 border ${
+          style={
             isDark
-              ? 'bg-[#071645]/90 border-white/15 backdrop-blur-xl text-[#f0f6ff]'
-              : 'bg-white border-[#cfe0fb]'
-          } ${
+              ? {
+                  background: 'rgba(7, 22, 69, 0.9)',
+                  borderColor: 'rgba(142, 197, 255, 0.24)',
+                  backdropFilter: 'blur(18px)',
+                  WebkitBackdropFilter: 'blur(18px)',
+                  color: '#f0f6ff',
+                }
+              : undefined
+          }
+          className={`flex w-full max-w-[1280px] items-center justify-between rounded-full px-5 py-2.5 md:px-7 transition-all duration-700 bg-white border border-[#cfe0fb] ${
             scrolled
               ? 'shadow-[0_20px_60px_-20px_rgba(10,42,134,.55)]'
               : 'shadow-[0_10px_40px_-18px_rgba(10,42,134,.45)]'
@@ -136,12 +143,16 @@ export function LandingNav() {
             onClick={() => smoothScrollToId('home')}
           />
 
-          <ul className={`hidden lg:flex items-center gap-8 text-[13.5px] ${isDark ? 'text-[#c9d8f5]' : 'text-[#34508a]'}`}>
+          <ul
+            className="hidden lg:flex items-center gap-8 text-[13.5px]"
+            style={{ color: isDark ? '#c9d8f5' : '#34508a' }}
+          >
             {NAV_ITEMS.map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
-                  className={`nav-link py-1 transition-colors cursor-pointer ${isDark ? 'hover:text-white' : 'hover:text-[#0a1a4a]'}`}
+                  className="nav-link py-1 transition-colors cursor-pointer"
+                  style={{ color: active === item.id ? (isDark ? '#5ef2ff' : '#071c63') : isDark ? '#c9d8f5' : '#34508a' }}
                   data-active={active === item.id}
                   onClick={() => jumpTo(item.id)}
                 >
@@ -158,11 +169,12 @@ export function LandingNav() {
               aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
               aria-pressed={isDark}
               title={isDark ? 'Light mode' : 'Dark mode'}
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors cursor-pointer ${
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors cursor-pointer"
+              style={
                 isDark
-                  ? 'border-white/20 bg-[#0d2266] text-[#5ef2ff] hover:border-[#5ef2ff]'
-                  : 'border-[#cfe0fb] bg-[#eaf2ff] text-[#071c63] hover:border-[#2f6bff] hover:text-[#2f6bff]'
-              }`}
+                  ? { background: '#0d2266', borderColor: 'rgba(142, 197, 255, 0.3)', color: '#5ef2ff' }
+                  : { background: '#eaf2ff', borderColor: '#cfe0fb', color: '#071c63' }
+              }
             >
               {isDark ? (
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -177,9 +189,8 @@ export function LandingNav() {
             </button>
             <Link
               to="/login"
-              className={`hidden sm:block nav-link text-[13.5px] px-2 cursor-pointer ${
-                isDark ? 'text-[#c9d8f5] hover:text-white' : 'text-[#34508a] hover:text-[#0a1a4a]'
-              }`}
+              className="hidden sm:block nav-link text-[13.5px] px-2 cursor-pointer"
+              style={{ color: isDark ? '#c9d8f5' : '#34508a' }}
             >
               Login
             </Link>
