@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '../components/BrandLogo'
+import { ShaderMetal } from '../components/ui/shader-metal'
 import { HrIcon } from '../components/HrIcon'
 import { PageLoader } from '../components/SignalLoader'
 import { PasswordInput } from '../components/PasswordInput'
@@ -21,7 +22,7 @@ import {
   type LoginField,
   type SignupField,
 } from '../lib/authFormValidation'
-import { getPendingJob } from '../lib/pendingJobApply'
+import { clearPendingJob, getPendingJob } from '../lib/pendingJobApply'
 import { MIN_PASSWORD_LENGTH, PASSWORD_RULE_TEXT, passwordRuleError } from '../lib/passwordRules'
 import {
   accountDisplayName,
@@ -341,14 +342,26 @@ export function LoginPage({
   const submittingRef = useRef(false)
   // Remembers an email that just completed signup in this view if auto-login failed and fell back to the login form.
   const pendingFreshSignupEmailRef = useRef('')
+  const authNavState = location.state as { reason?: string; from?: string } | null
+  const fromJobApply =
+    authNavState?.reason === 'job_apply' ||
+    Boolean(authNavState?.from?.startsWith('/apply/')) ||
+    Boolean(authNavState?.from?.startsWith('/jobs/'))
+
   // Where the visitor came from (a recruiter's job link or an emailed interview invite): shown above the form so
-  // signing in clearly continues that journey. Read once; the stores themselves are untouched here.
+  // signing in clearly continues that journey. Job-apply context is only shown when arriving from a job flow.
   const [arrivalContext] = useState(() => {
-    const job = getPendingJob()
-    if (job && fixedRole !== 'employer') return { kind: 'job' as const, title: job.title, company: job.company }
+    if (fromJobApply && fixedRole !== 'employer') {
+      const job = getPendingJob()
+      if (job) return { kind: 'job' as const, title: job.title, company: job.company }
+    }
     if (peekInviteReturn()) return { kind: 'invite' as const }
     return null
   })
+
+  useEffect(() => {
+    if (!fromJobApply) clearPendingJob()
+  }, [fromJobApply])
 
   const explicitLogin = Boolean(
     (location.state as { explicitLogin?: boolean } | null)?.explicitLogin,
@@ -847,8 +860,20 @@ export function LoginPage({
 
   return (
     <div className={styles.splitPage}>
-      {/* LEFT COLUMN: PDF Page 1 Branding */}
+      {/* LEFT COLUMN: PDF Page 1 Branding + ShaderMetal Ribbons */}
       <aside className={styles.splitLeft}>
+        <div className={styles.splitLeftCanvas}>
+          <ShaderMetal
+            metal="chrome"
+            color="#5b9eff"
+            ribbons={3}
+            speed={0.3}
+            iridescence={0.25}
+            interactive
+            theme="dark"
+          />
+        </div>
+        <div className={styles.splitLeftScrim} aria-hidden="true" />
         <div className={styles.splitLeftInner}>
           <BrandLogo to="/" size="lg" dark className={styles.brandLink} />
 
@@ -906,19 +931,12 @@ export function LoginPage({
                   <br />
                   left off.
                 </p>
-                <p className={styles.leftSubtitle}>
-                  Sign in to see your 360° Career View, your next steps and your progress.
-                </p>
               </>
             )}
           </div>
 
-          {authMode !== 'signup' || signupRole === 'employer' ? (
-            <p className={styles.leftFooter}>
-              {authMode === 'signup'
-                ? 'Built for hiring teams, agencies and vendors'
-                : 'Your personal AI career companion'}
-            </p>
+          {authMode === 'signup' && signupRole === 'employer' ? (
+            <p className={styles.leftFooter}>Built for hiring teams, agencies and vendors</p>
           ) : null}
         </div>
       </aside>
@@ -930,30 +948,9 @@ export function LoginPage({
             /* LOGIN VIEW */
             <div className={styles.authContainer}>
               <header className={styles.formHeader}>
-                <h1 className={styles.welcomeTitle}>Sign in to HireRighttt</h1>
+                <h1 className={styles.welcomeTitle}>Sign in to FynTalent</h1>
                 <p className={styles.welcomeSub}>One sign-in for candidates and hiring teams.</p>
               </header>
-
-              {arrivalContext ? (
-                <div className={styles.contextBanner} role="note">
-                  <HrIcon name={arrivalContext.kind === 'job' ? 'briefcase' : 'calendar'} size={18} />
-                  <p>
-                    {arrivalContext.kind === 'job' ? (
-                      <>
-                        You’re applying for <strong>{arrivalContext.title}</strong>
-                        {arrivalContext.company ? (
-                          <>
-                            {' '}at <strong>{arrivalContext.company}</strong>
-                          </>
-                        ) : null}
-                        . Sign in to continue your application.
-                      </>
-                    ) : (
-                      <>Sign in to open your interview invitation. You’ll go straight back to it.</>
-                    )}
-                  </p>
-                </div>
-              ) : null}
 
               <form
                 ref={formRef}
@@ -1153,7 +1150,7 @@ export function LoginPage({
 
               <div className={styles.authLinksBelow}>
                 <p className={styles.subLinkLine}>
-                  New to HireRighttt?{' '}
+                  New to FynTalent?{' '}
                   <button
                     type="button"
                     className={styles.switchModeLink}
@@ -1161,12 +1158,6 @@ export function LoginPage({
                   >
                     Create a free account
                   </button>
-                </p>
-                <p className={styles.subLinkLine}>
-                  Just exploring?{' '}
-                  <Link to="/career-view" className={styles.discoveryLink}>
-                    See the 360° Career View
-                  </Link>
                 </p>
               </div>
 
@@ -1193,27 +1184,6 @@ export function LoginPage({
                     : 'It takes under a minute. You can begin your career discovery right after.'}
                 </p>
               </header>
-
-              {arrivalContext && signupRole !== 'employer' ? (
-                <div className={styles.contextBanner} role="note">
-                  <HrIcon name={arrivalContext.kind === 'job' ? 'briefcase' : 'calendar'} size={18} />
-                  <p>
-                    {arrivalContext.kind === 'job' ? (
-                      <>
-                        You’re applying for <strong>{arrivalContext.title}</strong>
-                        {arrivalContext.company ? (
-                          <>
-                            {' '}at <strong>{arrivalContext.company}</strong>
-                          </>
-                        ) : null}
-                        . Create your account to continue your application.
-                      </>
-                    ) : (
-                      <>Create your account to open your interview invitation.</>
-                    )}
-                  </p>
-                </div>
-              ) : null}
 
               <form
                 ref={formRef}
@@ -1532,6 +1502,29 @@ export function LoginPage({
           )}
         </div>
       </main>
+
+      {arrivalContext && (authMode === 'login' || signupRole !== 'employer') ? (
+        <aside className={styles.contextBanner} role="note" aria-label="Application context">
+          <HrIcon name={arrivalContext.kind === 'job' ? 'briefcase' : 'calendar'} size={18} />
+          <p>
+            {arrivalContext.kind === 'job' ? (
+              <>
+                You’re applying for <strong>{arrivalContext.title}</strong>
+                {arrivalContext.company ? (
+                  <>
+                    {' '}at <strong>{arrivalContext.company}</strong>
+                  </>
+                ) : null}
+                . {authMode === 'login' ? 'Sign in' : 'Create your account'} to continue your application.
+              </>
+            ) : authMode === 'login' ? (
+              <>Sign in to open your interview invitation. You’ll go straight back to it.</>
+            ) : (
+              <>Create your account to open your interview invitation.</>
+            )}
+          </p>
+        </aside>
+      ) : null}
     </div>
   )
 }

@@ -87,7 +87,7 @@ async def lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     observability.configure_logging(json_logs=is_prod_like)
     observability.init_sentry(config.environment)
-    app = FastAPI(title="HireRight API", lifespan=lifespan)
+    app = FastAPI(title="FynTalent API", lifespan=lifespan)
 
     allow_origins = config.cors_origins if is_prod_like else list(
         dict.fromkeys([*config.cors_origins, "http://localhost:5173", "http://127.0.0.1:5173"])

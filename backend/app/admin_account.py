@@ -74,7 +74,7 @@ def ensure_single_admin_user(db: dict[str, Any]) -> tuple[dict[str, Any], bool]:
             "phone": admin_phone,
             "passwordHash": hash_password(admin_password),
             "role": "employer",
-            "companyName": "HireRighttt Admin",
+            "companyName": "FynTalent Admin",
             "status": "active",
             "isAdmin": True,
             "mustChangePassword": False,

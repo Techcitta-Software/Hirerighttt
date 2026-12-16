@@ -109,7 +109,7 @@ export function Sidebar({ step = 1, completedThrough = 0, onStepClick }: Sidebar
 
       <div className={styles.why}>
         <p className={styles.whyTitle}>
-          {step === 3 ? 'Your journey is in safe hands' : 'Why HireRighttt'}
+          {step === 3 ? 'Your journey is in safe hands' : 'Why FynTalent'}
         </p>
         <ul>
           {whyItems.map((item) => (

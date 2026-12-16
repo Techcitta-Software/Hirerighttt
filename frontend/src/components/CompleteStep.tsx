@@ -56,17 +56,17 @@ export function CompleteStep({ data, onEditStep }: CompleteStepProps) {
   const scheduled = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null
   const dateText = scheduled ? scheduled.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : 'Choose your interview date'
   const timeText = scheduled ? `${scheduled.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).toUpperCase()} (IST)` : 'Choose your interview time'
-  const message = `Hi ${name},\n\nYour ${minutes}-minute AI interview ${scheduled ? 'is scheduled' : 'is ready to schedule'}.\n${scheduled ? `${dateText}\n${timeText}\n` : ''}\nWe look forward to meeting you!\n\n– Team HireRight`
+  const message = `Hi ${name},\n\nYour ${minutes}-minute AI interview ${scheduled ? 'is scheduled' : 'is ready to schedule'}.\n${scheduled ? `${dateText}\n${timeText}\n` : ''}\nWe look forward to meeting you!\n\n– Team FynTalent`
   function downloadCalendar() {
     if (!scheduled) { onEditStep(2); return }
     // The calendar event opens the candidate's own invite link (their slot, their job), not a generic interview.
     const inviteLink = localStorage.getItem('hireright.lastInviteUrl') || `${window.location.origin}/interview`
     const stamp = (date: Date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
-    const content = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HireRighttt//AI Interview//EN', 'BEGIN:VEVENT', `UID:${scheduled.getTime()}-interview@hireright.local`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(scheduled)}`, `DTEND:${stamp(new Date(scheduled.getTime() + minutes * 60000))}`, `SUMMARY:HireRighttt ${minutes}-Minute AI Interview`, `URL:${inviteLink}`, `DESCRIPTION:Join your AI interview: ${inviteLink} — prepare your camera and microphone.`, 'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', 'DESCRIPTION:Your AI interview starts in 15 minutes.', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+    const content = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//FynTalent//AI Interview//EN', 'BEGIN:VEVENT', `UID:${scheduled.getTime()}-interview@fyntalent.local`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(scheduled)}`, `DTEND:${stamp(new Date(scheduled.getTime() + minutes * 60000))}`, `SUMMARY:FynTalent ${minutes}-Minute AI Interview`, `URL:${inviteLink}`, `DESCRIPTION:Join your AI interview: ${inviteLink} — prepare your camera and microphone.`, 'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', 'DESCRIPTION:Your AI interview starts in 15 minutes.', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
     const url = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'hirerighttt-interview.ics'
+    link.download = 'fyntalent-interview.ics'
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -169,7 +169,7 @@ export function CompleteStep({ data, onEditStep }: CompleteStepProps) {
               <p>{scheduled ? `Great news! Your ${minutes}-minute AI interview is confirmed.` : `Your ${minutes}-minute AI interview is ready to schedule.`}</p>
               <p>Date: {dateText}<br />Time: {timeText}</p>
               <p>We look forward to meeting you!</p>
-              <p>– Team HireRighttt</p>
+              <p>– Team FynTalent</p>
             </div>
             <a
               className={styles.outlineButton}
@@ -190,7 +190,7 @@ export function CompleteStep({ data, onEditStep }: CompleteStepProps) {
               <p>Your {minutes}-minute AI interview {scheduled ? 'is confirmed.' : 'is ready to schedule.'}</p>
               <p><strong>{dateText}</strong><br />{timeText}</p>
               <p>We’re excited to connect with you and help you find the right opportunities.</p>
-              <p>– Team HireRighttt</p>
+              <p>– Team FynTalent</p>
             </div>
             <a className={styles.outlineButton} href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">
               Open WhatsApp

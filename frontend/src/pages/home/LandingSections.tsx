@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BrandLogo } from '../../components/BrandLogo'
+import { MarketingFooter } from '../../components/MarketingFooter'
+import { useTheme } from '../../lib/theme'
 import {
   AudioLinesIcon,
   BrainCircuitIcon,
@@ -71,6 +73,7 @@ export function LandingNav() {
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState('home')
+  const { isDark, toggleTheme } = useTheme()
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 40)
@@ -114,7 +117,11 @@ export function LandingNav() {
       <header className="fixed top-0 inset-x-0 z-50 flex justify-center px-4 pt-4">
         <nav
           aria-label="Primary"
-          className={`flex w-full max-w-[1280px] items-center justify-between rounded-full px-5 py-2.5 md:px-7 transition-all duration-700 bg-white border border-[#cfe0fb] ${
+          className={`flex w-full max-w-[1280px] items-center justify-between rounded-full px-5 py-2.5 md:px-7 transition-all duration-700 border ${
+            isDark
+              ? 'bg-[#071645]/90 border-white/15 backdrop-blur-xl text-[#f0f6ff]'
+              : 'bg-white border-[#cfe0fb]'
+          } ${
             scrolled
               ? 'shadow-[0_20px_60px_-20px_rgba(10,42,134,.55)]'
               : 'shadow-[0_10px_40px_-18px_rgba(10,42,134,.45)]'
@@ -123,17 +130,18 @@ export function LandingNav() {
           <BrandLogo
             to="/"
             size="md"
+            dark={isDark}
             showTagline
             className="inline-flex items-center px-1"
             onClick={() => smoothScrollToId('home')}
           />
 
-          <ul className="hidden lg:flex items-center gap-8 text-[13.5px] text-[#34508a]">
+          <ul className={`hidden lg:flex items-center gap-8 text-[13.5px] ${isDark ? 'text-[#c9d8f5]' : 'text-[#34508a]'}`}>
             {NAV_ITEMS.map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
-                  className="nav-link py-1 hover:text-[#0a1a4a] transition-colors cursor-pointer"
+                  className={`nav-link py-1 transition-colors cursor-pointer ${isDark ? 'hover:text-white' : 'hover:text-[#0a1a4a]'}`}
                   data-active={active === item.id}
                   onClick={() => jumpTo(item.id)}
                 >
@@ -144,9 +152,34 @@ export function LandingNav() {
           </ul>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              aria-pressed={isDark}
+              title={isDark ? 'Light mode' : 'Dark mode'}
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors cursor-pointer ${
+                isDark
+                  ? 'border-white/20 bg-[#0d2266] text-[#5ef2ff] hover:border-[#5ef2ff]'
+                  : 'border-[#cfe0fb] bg-[#eaf2ff] text-[#071c63] hover:border-[#2f6bff] hover:text-[#2f6bff]'
+              }`}
+            >
+              {isDark ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                </svg>
+              )}
+            </button>
             <Link
               to="/login"
-              className="hidden sm:block nav-link text-[13.5px] text-[#34508a] hover:text-[#0a1a4a] px-2 cursor-pointer"
+              className={`hidden sm:block nav-link text-[13.5px] px-2 cursor-pointer ${
+                isDark ? 'text-[#c9d8f5] hover:text-white' : 'text-[#34508a] hover:text-[#0a1a4a]'
+              }`}
             >
               Login
             </Link>
@@ -2214,106 +2247,6 @@ export function PortalBand() {
   )
 }
 
-/* ───────────────────────────── COSMIC FOOTER ───────────────────────────── */
-const FOOTER_COLUMNS = [
-  {
-    title: 'Product',
-    links: [
-      { label: 'How it works', anchor: 'how' },
-      { label: 'Features', anchor: 'features' },
-      { label: 'Product tour', anchor: 'product' },
-      { label: 'Pricing', to: '/pricing' },
-    ],
-  },
-  {
-    title: 'Candidate resources',
-    links: [
-      { label: 'For candidates', anchor: 'candidates' },
-      { label: 'Start free interview', to: '/signup' },
-      { label: '360° Career view', to: '/career-view' },
-    ],
-  },
-  {
-    title: 'Recruiter resources',
-    links: [
-      { label: 'For recruiters', to: '/organizations' },
-      { label: 'Recruiter platform', to: '/solutions' },
-      { label: 'Create org workspace', to: '/organizations/signup' },
-    ],
-  },
-  {
-    title: 'Company',
-    links: [
-      { label: 'Why FynTalent', to: '/why' },
-      { label: 'Security & trust', anchor: 'security' },
-      { label: 'Privacy Policy', to: '/privacy' },
-    ],
-  },
-  {
-    title: 'Contact',
-    links: [
-      { label: 'support@hirerighttt.com', to: '/contact' },
-      { label: 'Support', to: '/contact' },
-      { label: 'Book a demo', to: '/contact?demo=1' },
-    ],
-  },
-] as const
-
 export function LandingFooter() {
-  return (
-    <footer className="relative overflow-hidden border-t border-white/10 bg-[#051a58] pt-20 pb-10">
-      <StarfieldCanvas count={45} />
-      <div className="relative mx-auto max-w-[1280px] px-6 md:px-10">
-        <div className="grid gap-12 lg:grid-cols-[1.3fr_3fr]">
-          <div>
-            <div className="inline-block rounded-xl bg-white p-1.5">
-              <BrandLogo to="/" size="md" showTagline onClick={() => smoothScrollToId('home')} />
-            </div>
-            <p className="mt-5 max-w-xs text-[14px] leading-relaxed text-mist/55">
-              An AI interviewer that understands people first — so the right talent finds the right opportunity.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-5">
-            {FOOTER_COLUMNS.map((col) => (
-              <div key={col.title}>
-                <div className="font-mono text-[10px] tracking-[.2em] text-cyan">{col.title.toUpperCase()}</div>
-                <ul className="mt-5 space-y-3 text-[14px] text-mist/65">
-                  {col.links.map((item) => (
-                    <li key={item.label}>
-                      {'to' in item ? (
-                        <Link to={item.to} className="nav-link text-left transition-colors hover:text-white">
-                          {item.label}
-                        </Link>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => smoothScrollToId(item.anchor)}
-                          className="nav-link text-left transition-colors hover:text-white cursor-pointer"
-                        >
-                          {item.label}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-16 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-6 text-[12.5px] text-mist/45 sm:flex-row sm:items-center">
-          <span>© {new Date().getFullYear()} FynTalent. Talent to Tomorrow.</span>
-          <div className="flex gap-6">
-            <Link to="/privacy" className="hover:text-white">
-              Privacy Policy
-            </Link>
-            <Link to="/terms" className="hover:text-white">
-              Terms and Conditions
-            </Link>
-          </div>
-        </div>
-      </div>
-    </footer>
-  )
+  return <MarketingFooter onHomeClick={() => smoothScrollToId('home')} />
 }

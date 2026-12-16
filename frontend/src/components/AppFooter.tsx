@@ -62,7 +62,7 @@ export function AppFooter() {
           </nav>
         </div>
         <div className={styles.bottomRow}>
-          <p className={styles.copyright}>&copy; {year} HireRighttt. All rights reserved.</p>
+          <p className={styles.copyright}>&copy; {year} FynTalent. All rights reserved.</p>
         </div>
       </div>
     </footer>

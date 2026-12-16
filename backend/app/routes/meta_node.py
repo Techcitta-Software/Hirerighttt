@@ -39,7 +39,7 @@ async def _llm_status_core() -> dict:
     return {
         "active": True,
         "configured": True,
-        "provider": "HireRight AI",
+        "provider": "FynTalent AI",
         "model": "hireright-ai",
         "message": "AI interview is ready.",
         "models": {

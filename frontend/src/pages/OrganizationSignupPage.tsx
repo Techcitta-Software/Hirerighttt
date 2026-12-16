@@ -86,13 +86,14 @@ function OrganizationRequestForm() {
     <div className={styles.page}>
       <header className={styles.top}>
         <div className={styles.topInner}>
-          <BrandLogo to="/" size="md" />
+          <BrandLogo to="/" size="md" dark showTagline />
           <Link to="/login" state={{ explicitLogin: true }} className={styles.topLink}>
             Sign in
           </Link>
         </div>
       </header>
 
+      <div className={styles.stage}>
       <main className={styles.main}>
         <section className={styles.intro} aria-labelledby="org-intro-title">
           <h1 id="org-intro-title" className={styles.title}>
@@ -216,6 +217,7 @@ function OrganizationRequestForm() {
             ))}
           </ol>
       </main>
+      </div>
     </div>
   )
 }

@@ -53,7 +53,7 @@ export function syncEmployerApplicationNotifications(alerts: EmployerApplication
     changed = true
 
     const extras: string[] = []
-    if (alert.hasInterviewReport) extras.push('HireRighttt report ready')
+    if (alert.hasInterviewReport) extras.push('FynTalent report ready')
     if (alert.hasResume) extras.push('Resume attached')
 
     addNotification(

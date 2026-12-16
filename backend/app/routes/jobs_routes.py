@@ -176,7 +176,7 @@ async def _apply_to_public_job(
                 "candidatePhone": body.get("candidatePhone") or profile.get("contactPhone") or (u or {}).get("phone"),
                 "candidateRole": body.get("candidateRole") or profile.get("currentRole") or "",
                 "experienceYears": body.get("experienceYears") or profile.get("totalExperience") or "",
-                "resumeName": body.get("resumeName") or profile.get("resumeName") or "HireRighttt profile",
+                "resumeName": body.get("resumeName") or profile.get("resumeName") or "FynTalent profile",
                 "resumeText": resume_text,
                 "candidateEmail": session_email,
                 "candidateUserId": (u or {}).get("id"),

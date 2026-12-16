@@ -47,7 +47,7 @@ describe('dashboard next step', () => {
 
 describe('brand text', () => {
   it('shows legacy "HireRight AI Interview" invite titles with the real brand', () => {
-    expect(brandedInviteTitle('HireRight AI Interview')).toBe('HireRighttt AI Interview')
+    expect(brandedInviteTitle('HireRight AI Interview')).toBe('FynTalent AI Interview')
     expect(brandedInviteTitle('Senior Frontend Developer')).toBe('Senior Frontend Developer')
     expect(brandedInviteTitle(undefined)).toBeUndefined()
   })

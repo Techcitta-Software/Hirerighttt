@@ -104,7 +104,7 @@ export function InterviewCompletePage() {
   }
 
   useEffect(() => {
-    document.title = 'Interview complete — HireRighttt'
+    document.title = 'Interview complete — FynTalent'
   }, [])
 
   // Best-effort retry for any interview recording whose upload was interrupted before reaching this page.

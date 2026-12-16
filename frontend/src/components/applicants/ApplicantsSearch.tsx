@@ -648,13 +648,19 @@ export function ApplicantsSearch({
     }
   }
 
-  const visibleSkills = result.facets.skills.filter((s) =>
-    skillQuery.trim() ? s.label.toLowerCase().includes(skillQuery.trim().toLowerCase()) : true,
-  )
+  const skillNeedles = skillQuery.split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean)
+  const visibleSkills = result.facets.skills.filter((s) => {
+    if (!skillNeedles.length) return true
+    const lower = s.label.toLowerCase()
+    return skillNeedles.some((needle) => lower.includes(needle))
+  })
   const skillsShown = showAllSkills || skillQuery.trim() ? visibleSkills : visibleSkills.slice(0, 10)
-  const visibleRoles = result.facets.roles.filter((r) =>
-    roleQuery.trim() ? r.label.toLowerCase().includes(roleQuery.trim().toLowerCase()) : true,
-  )
+  const roleNeedles = roleQuery.split(/[\s,;]+/).map((r) => r.trim().toLowerCase()).filter(Boolean)
+  const visibleRoles = result.facets.roles.filter((r) => {
+    if (!roleNeedles.length) return true
+    const lower = r.label.toLowerCase()
+    return roleNeedles.some((needle) => lower.includes(needle))
+  })
   const rolesShown =
     showAllRoles || roleQuery.trim()
       ? visibleRoles
@@ -671,7 +677,12 @@ export function ApplicantsSearch({
       ref={rootRef}
       className={`${styles.root} ${selected.size ? styles.rootWithBulk : ''}`}
     >
-      <form className={styles.searchCard} onSubmit={submitSearch} role="search" aria-label={`Search ${people}`}>
+      <form
+        className={`${styles.searchCard} ${mode === 'candidates' ? styles.searchCardPill : ''}`}
+        onSubmit={submitSearch}
+        role="search"
+        aria-label={`Search ${people}`}
+      >
         <div className={styles.searchGrid}>
           <label className={`${styles.field} ${styles.fieldKeywords}`}>
             <span className={styles.fieldLabel}>Keywords</span>
@@ -682,7 +693,7 @@ export function ApplicantsSearch({
                 type="search"
                 value={draft.keywords}
                 onChange={(e) => setDraft((d) => ({ ...d, keywords: e.target.value }))}
-                placeholder="Search skills, titles, companies or keywords"
+                placeholder="Search skills, names, roles or keywords (e.g. React, Python OR Go, NOT Java)"
                 autoComplete="off"
               />
             </span>
@@ -1084,7 +1095,11 @@ export function ApplicantsSearch({
               </div>
             </div>
           ) : showSkeleton ? (
-            <ul className={styles.tupleList} aria-hidden="true" data-testid="applicants-skeleton">
+            <ul
+              className={`${styles.tupleList} ${mode === 'candidates' ? styles.tupleGrid : ''}`}
+              aria-hidden="true"
+              data-testid="applicants-skeleton"
+            >
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <li key={i}>
                   <TupleSkeleton />
@@ -1154,7 +1169,7 @@ export function ApplicantsSearch({
               </div>
             </div>
           ) : (
-            <ul className={`${styles.tupleList} ${refreshing ? styles.stale : ''}`}>
+            <ul className={`${styles.tupleList} ${mode === 'candidates' ? styles.tupleGrid : ''} ${refreshing ? styles.stale : ''}`}>
               {pageRows.map((row) => (
                 <li key={row.applicant.id}>
                   <ApplicantTuple

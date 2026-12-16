@@ -368,7 +368,7 @@ export function CareerIntelligenceDashboard({
         {/* Column 1: Career Score Gauge (/ 100) */}
         <div className={`${styles.card} ${styles.speedometerCard}`}>
           <div id="report-summary-heading" className={styles.cardTitle}>
-            HIRERIGHTTT CAREER SCORE™
+            FYNTALENT CAREER SCORE™
           </div>
           <svg className={styles.speedometerSvg} viewBox="0 0 200 108" aria-hidden="true">
             <path
@@ -770,7 +770,7 @@ export function CareerIntelligenceDashboard({
             </span>
             <p className={styles.coachQuote}>{coachNotes}</p>
           </div>
-          <div className={styles.coachAttribution}>— HireRighttt AI Career Coach</div>
+          <div className={styles.coachAttribution}>— FynTalent AI Career Coach</div>
         </div>
       </section>
 

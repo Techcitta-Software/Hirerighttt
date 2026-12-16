@@ -54,7 +54,7 @@ describe('single-page structured interview report', () => {
     const html = renderReport(result)
     expect(html).toContain('data-testid="single-page-report"')
     expect(html).toContain('AI-Powered Career Intelligence Dashboard')
-    expect(html).toContain('HIRERIGHTTT CAREER SCORE™')
+    expect(html).toContain('FYNTALENT CAREER SCORE™')
     expect(html).toContain('72')
     expect(html).toContain('/ 100')
     expect(html).toContain('SCORE BAND EXPLANATION')

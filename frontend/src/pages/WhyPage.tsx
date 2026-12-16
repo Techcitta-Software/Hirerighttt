@@ -210,7 +210,7 @@ export function WhyPage() {
           <div className={styles.mkContainer}>
             <div className={styles.sectionHead}>
               <div className={styles.sectionHeadMain}>
-                <p className={styles.eyebrow}>HireRighttt vs. the usual way</p>
+                <p className={styles.eyebrow}>FynTalent vs. the usual way</p>
                 <h2 id="compare-title" className={styles.sectionTitle}>
                   A CV is useful. <em className={styles.serif}>It isn&apos;t the whole person.</em>
                 </h2>
@@ -260,7 +260,7 @@ export function WhyPage() {
               <div className={`${styles.compareRow} ${styles.tableHead}`}>
                 <div className={styles.dimensionHead}>Stage</div>
                 <div className={styles.usualHead}>The usual journey</div>
-                <div className={styles.oursHead}>With HireRighttt</div>
+                <div className={styles.oursHead}>With FynTalent</div>
               </div>
 
               {DIMENSIONS.map((dimension, i) => (
@@ -273,7 +273,7 @@ export function WhyPage() {
                     <p className={styles.colText}>{rows.usual[i]}</p>
                   </div>
                   <div className={styles.oursCol}>
-                    <span className={styles.mobileColLabel}>With HireRighttt</span>
+                    <span className={styles.mobileColLabel}>With FynTalent</span>
                     <p className={styles.colText}>{rows.ours[i]}</p>
                   </div>
                 </div>
@@ -281,7 +281,7 @@ export function WhyPage() {
             </div>
 
             <p className={styles.smallprint}>
-              A comparison of common journeys, not every hiring tool. HireRighttt signals assist human reviewers and
+              A comparison of common journeys, not every hiring tool. FynTalent signals assist human reviewers and
               candidates — AI never auto-rejects or guarantees a job.
             </p>
 
@@ -328,7 +328,7 @@ export function WhyPage() {
                 keyboard. Then a clearer view of your strengths, gaps, and what you could try next.
               </p>
 
-              <div className={styles.stepNav} role="tablist" aria-label="See how HireRighttt works">
+              <div className={styles.stepNav} role="tablist" aria-label="See how FynTalent works">
                 {DEMOS.map((d, i) => (
                   <button
                     key={d.tab}

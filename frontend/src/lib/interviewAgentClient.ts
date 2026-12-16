@@ -246,7 +246,7 @@ export async function checkLlmStatus(): Promise<{
     return {
       active: false,
       model: 'server-api',
-      provider: 'HireRight API',
+      provider: 'FynTalent API',
       message: 'Use the Node API for LLM in production (or set VITE_GEMINI_API_KEY).',
     }
   }
@@ -624,7 +624,7 @@ async function scoreWithGeminiDirect(options: {
     resumeAnchor: q.resumeAnchor || 'General experience',
   }))
 
-  const system = `You are HireRight's chief AI assessment evaluator powered by Google Gemini.
+  const system = `You are FynTalent's chief AI assessment evaluator powered by Google Gemini.
 Evaluate the candidate for role ${options.role} (${options.level}) using three internal rubrics (0–100 each):
 - Correctness vs question + resume (penalize invented facts)
 - Depth: tools, trade-offs, metrics, ownership

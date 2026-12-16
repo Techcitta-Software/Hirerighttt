@@ -119,7 +119,7 @@ export function AssessmentRecruiterPage() {
           <h1>Structured assessments (7-question)</h1>
           <p>
             Create competency-based roles, approve AI-generated interview plans, and review scored
-            reports — aligned with HireRight&apos;s structured assessment API.
+            reports — aligned with FynTalent&apos;s structured assessment API.
           </p>
           {org && (
             <p style={{ marginTop: 8, fontSize: '0.85rem', color: '#6036eb', fontWeight: 700 }}>

@@ -33,8 +33,10 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const render = (el: Parameters<typeof createElement>[0], path = '/login') =>
-  renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] }, createElement(el)))
+const render = (
+  el: Parameters<typeof createElement>[0],
+  entry: string | { pathname: string; state?: Record<string, unknown> } = '/login',
+) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [entry] }, createElement(el)))
 
 describe('auth field validation', () => {
   it('flags empty and malformed emails, accepts a real one', () => {
@@ -109,14 +111,23 @@ describe('Login page presentation', () => {
     expect(html).toContain('href="/organizations/signup"')
   })
 
-  it('keeps the job-link context: "You’re applying for X at Y"', () => {
+  it('keeps the job-link context when arriving from a job-apply flow: "You’re applying for X at Y"', () => {
     sessionStorage.setItem(
       'hireright.pendingJob',
       JSON.stringify({ shareableCode: 'abc', companySlug: 'acme', jobId: 'j1', title: 'Data Analyst', company: 'Acme' }),
     )
-    const html = render(LoginPage)
+    const html = render(LoginPage, { pathname: '/login', state: { reason: 'job_apply', from: '/apply/acme/abc' } })
     expect(html).toContain('You’re applying for <strong>Data Analyst</strong>')
     expect(html).toContain('<strong>Acme</strong>')
+  })
+
+  it('does not show stale job-apply context on normal /login visits', () => {
+    sessionStorage.setItem(
+      'hireright.pendingJob',
+      JSON.stringify({ shareableCode: 'abc', companySlug: 'acme', jobId: 'j1', title: 'Data Analyst', company: 'Acme' }),
+    )
+    const html = render(LoginPage, '/login')
+    expect(html).not.toContain('You’re applying for')
   })
 
   it('tells invite-link visitors they will return to their invitation', () => {

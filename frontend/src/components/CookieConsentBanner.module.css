@@ -12,9 +12,10 @@
   gap: 8px 16px;
   padding: 8px 8px 8px 16px;
   border-radius: var(--radius-lg, 14px);
-  background: var(--ds-text, #141638);
-  color: var(--ds-border, #e5e5ef);
-  box-shadow: var(--shadow-lg);
+  background: var(--ds-ink-panel, #071c63);
+  border: 1px solid var(--ds-ink-border, rgba(142, 197, 255, 0.22));
+  color: var(--ds-on-dark-secondary, #e2ecff);
+  box-shadow: 0 14px 36px -10px rgba(3, 9, 31, 0.55);
   font-size: 0.8125rem;
   line-height: 1.4;
 }
@@ -47,24 +48,24 @@
 }
 
 .learnMore {
-  color: var(--ds-accent-soft, #ede9fe);
+  color: #8ec5ff;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .learnMore:hover {
-  color: #fff;
+  color: #ffffff;
 }
 
 .okBtn {
   border: none;
-  background: var(--ds-brand, #5046e5);
+  background: var(--hr-brand-gradient, linear-gradient(135deg, #2563eb, #38bdf8));
   color: #fff;
-  transition: background-color var(--ds-duration-fast, 140ms) ease;
+  transition: filter var(--ds-duration-fast, 140ms) ease;
 }
 
 .okBtn:hover {
-  background: var(--ds-brand-hover, #4338ca);
+  filter: brightness(1.08);
 }
 
 .learnMore:focus-visible,

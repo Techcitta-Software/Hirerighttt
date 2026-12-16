@@ -102,7 +102,7 @@ async def submit_contact(
             try:
                 await send_mail(
                     to=inbox,
-                    subject=f"[HireRighttt] {kind.title()} from {name}",
+                    subject=f"[FynTalent] {kind.title()} from {name}",
                     html=f"<p><b>{escape(name)}</b> &lt;{escape(from_email)}&gt; ({escape(kind)})</p><p>{escape(message)}</p>",
                     text=f"{name} <{from_email}> ({kind})\n\n{message}",
                 )
@@ -150,7 +150,7 @@ async def request_organization_access(
             try:
                 await send_mail(
                     to=inbox,
-                    subject=f"[HireRighttt] New Organization Request: {company_name}",
+                    subject=f"[FynTalent] New Organization Request: {company_name}",
                     html=(
                         f"<p><b>Organization:</b> {escape(company_name)}</p>"
                         f"<p><b>Contact:</b> {escape(name)} &lt;{escape(work_email)}&gt; ({escape(phone)})</p>"
@@ -283,7 +283,7 @@ async def admin_provision_organization(
         try:
             await send_mail(
                 to=target_email,
-                subject=f"Your HireRighttt Organization Credentials — {company_name}",
+                subject=f"Your FynTalent Organization Credentials — {company_name}",
                 html=(
                     f"<p>Hello {escape(target_name or company_name)},</p>"
                     f"<p>Your organization workspace for <strong>{escape(company_name)}</strong> has been approved.</p>"

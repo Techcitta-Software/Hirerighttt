@@ -241,7 +241,7 @@ async def _link_invite_application(db: dict, invite: dict, email: str) -> dict |
                     "candidatePhone": profile.get("contactPhone") or (account or {}).get("phone"),
                     "candidateRole": profile.get("currentRole") or "",
                     "experienceYears": profile.get("totalExperience") or "",
-                    "resumeName": profile.get("resumeName") or "HireRighttt profile",
+                    "resumeName": profile.get("resumeName") or "FynTalent profile",
                     "resumeText": str(profile.get("resumeText") or ""),
                     "candidateEmail": email,
                     "candidateUserId": (account or {}).get("id"),

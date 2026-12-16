@@ -9,7 +9,7 @@ const CONTENT_HEIGHT = A4_HEIGHT - PAGE_MARGIN * 2
 
 function safeFileName(name: string): string {
   const base = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  return `${base || 'hireright'}-career-report.pdf`
+  return `${base || 'fyntalent'}-career-report.pdf`
 }
 
 async function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
@@ -363,7 +363,7 @@ async function buildPdfFromBlockCanvases(
   const { PDFDocument } = await import('pdf-lib')
   const pdf = await PDFDocument.create()
   pdf.setTitle(title)
-  pdf.setAuthor('HireRight')
+  pdf.setAuthor('FynTalent')
 
   const refWidth = canvases[0]!.width
   const pxToPt = CONTENT_WIDTH / refWidth
@@ -479,7 +479,7 @@ async function buildSinglePagePdf(canvas: HTMLCanvasElement, title: string): Pro
   const { PDFDocument } = await import('pdf-lib')
   const pdf = await PDFDocument.create()
   pdf.setTitle(title)
-  pdf.setAuthor('HireRight')
+  pdf.setAuthor('FynTalent')
   const box = fitSingleA4Box(canvas.width, canvas.height)
   const page = pdf.addPage([box.pageWidth, box.pageHeight])
   const pngBytes = new Uint8Array(await (await canvasToBlob(canvas)).arrayBuffer())
@@ -508,7 +508,7 @@ function resolveReportRoot(elementId: string): HTMLElement | null {
 export async function downloadElementAsPdf(
   elementId: string,
   downloadName: string,
-  title = 'HireRight report',
+  title = 'FynTalent report',
 ): Promise<void> {
   const root = resolveReportRoot(elementId)
   if (!root) throw new Error('Report is not on the page.')
@@ -524,7 +524,7 @@ export async function downloadScorecardPdf(candidateName = 'candidate'): Promise
   const root = resolveReportRoot(REPORT_ID)
   if (!root) throw new Error('Report is not on the page.')
 
-  await downloadElementAsPdf(REPORT_ID, safeFileName(candidateName), 'HireRight interview report')
+  await downloadElementAsPdf(REPORT_ID, safeFileName(candidateName), 'FynTalent interview report')
 }
 
 /** PDF bytes for S3 upload (s3.md §4 F). */
@@ -533,7 +533,7 @@ export async function buildScorecardPdfBase64(): Promise<string> {
   if (!root) throw new Error('Report is not on the page.')
   const pdfBytes = await buildSinglePagePdf(
     await captureElementCanvas(root),
-    'HireRight interview report',
+    'FynTalent interview report',
   )
   let binary = ''
   for (let i = 0; i < pdfBytes.length; i++) binary += String.fromCharCode(pdfBytes[i]!)

@@ -93,7 +93,7 @@ export function InterviewRetakePricingPage() {
         <header className={styles.header}>
           <h1>Improve your score with a fresh AI session</h1>
           <p className={styles.subtitle}>
-            Your first HireRighttt interview is included. Each additional full retake refreshes your report and
+            Your first FynTalent interview is included. Each additional full retake refreshes your report and
             match ranking. Interviews for an employer&apos;s job are always free.
           </p>
         </header>

@@ -478,7 +478,7 @@ export function JobsPage() {
             },
             youHave: reqSkills.slice(0, 3),
             closeGap: reqSkills.slice(3, 5),
-            about: aboutText || 'Role posted by an employer on HireRighttt.',
+            about: aboutText || 'Role posted by an employer on FynTalent.',
             bullets:
               jdBullets.length > 0 || aboutText
                 ? jdBullets
@@ -616,7 +616,7 @@ export function JobsPage() {
           candidateRole: profile?.currentRole || interview?.role || '',
           experienceYears: profile?.totalExperience || interview?.level || '',
           resumeText,
-          resumeName: profile?.resumeName || 'HireRighttt profile',
+          resumeName: profile?.resumeName || 'FynTalent profile',
           attachInterviewReport: true,
           match: job.match,
           source: 'job_board',
@@ -689,7 +689,7 @@ export function JobsPage() {
           <motion.header className={styles.head} variants={fadeUp}>
             <div>
               <h1>Jobs</h1>
-              <p>Open roles from employers on HireRighttt. Select a job to see details and apply.</p>
+              <p>Open roles from employers on FynTalent. Select a job to see details and apply.</p>
             </div>
           </motion.header>
 
@@ -861,7 +861,7 @@ export function JobsPage() {
                   </span>
                   <p className="ds-empty__title">No open roles yet</p>
                   <p className="ds-empty__body">
-                    When employers post jobs on HireRighttt, they appear here. Complete your profile and
+                    When employers post jobs on FynTalent, they appear here. Complete your profile and
                     interview to apply with your AI report.
                   </p>
                   {jobScope === 'matched' && (jobsListMeta.totalOpen ?? 0) > 0 ? (
@@ -1001,7 +1001,7 @@ export function JobsPage() {
                         )}
                       </div>
                       <p className={styles.jobApplyNote}>
-                        Applying shares your HireRighttt interview report and resume with this employer.
+                        Applying shares your FynTalent interview report and resume with this employer.
                       </p>
                     </div>
                   ) : null}

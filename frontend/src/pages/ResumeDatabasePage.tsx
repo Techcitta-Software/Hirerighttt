@@ -72,15 +72,28 @@ export function ResumeDatabasePage() {
   return (
     <div className={ui.pageBleed}>
       <div className={ui.page}>
-        <div className={ui.shell}>
-          <header className={ui.pageHeader}>
-            <div>
-              <h1 className={ui.pageTitle}>Candidates</h1>
-              <p className={ui.pageSub}>
-                Everyone on HireRighttt who is visible to employers. Search by keywords, location and experience.
-              </p>
-            </div>
-          </header>
+        <div
+          style={{
+            background:
+              'radial-gradient(70% 110% at 75% 15%, #1c4cc8 0%, #071c63 55%, #040d28 100%)',
+            paddingBlock: '2.25rem 3.25rem',
+            borderBottom: '1px solid rgba(142, 197, 255, 0.16)',
+          }}
+        >
+          <div className={ui.shell} style={{ paddingBlock: 0 }}>
+            <header className={ui.pageHeader} style={{ marginBottom: 0 }}>
+              <div>
+                <h1 className={ui.pageTitle} style={{ color: '#ffffff' }}>
+                  Candidates
+                </h1>
+                <p className={ui.pageSub} style={{ color: '#c9d8f5' }}>
+                  Everyone on FynTalent who is visible to employers. Search by skills, name, keywords, location and experience.
+                </p>
+              </div>
+            </header>
+          </div>
+        </div>
+        <div className={ui.shell} style={{ paddingTop: 0 }}>
           <ApplicantsSearch
             mode="candidates"
             applicants={applicants}

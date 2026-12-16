@@ -67,7 +67,7 @@ export const ADMIN_JOBS: AdminJob[] = [
     minExperienceYears: 4,
     requiredSkills: ['React', 'TypeScript', 'Next.js', 'CSS'],
     preferredSkills: ['Framer Motion', 'System Design'],
-    description: 'Lead UI for HireRight candidate and interview experiences.',
+    description: 'Lead UI for FynTalent candidate and interview experiences.',
     status: 'Active',
     createdAt: '2026-07-15',
     applicantsCount: 24,

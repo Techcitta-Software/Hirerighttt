@@ -1,20 +1,25 @@
 .page {
   min-height: 100vh;
-  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  background: var(--ds-bg, #f4f8ff);
+  color: var(--ds-text, #071c63);
 }
 
 .shell {
+  width: 100%;
   max-width: 880px;
   margin: 0 auto;
   padding: 3rem clamp(1rem, 4vw, 1.5rem) 75px;
+  box-sizing: border-box;
 }
 
 .card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  background: var(--ds-surface, #ffffff);
+  border: 1px solid var(--ds-border, #dbe7fb);
+  border-radius: 18px;
   padding: clamp(1.5rem, 4vw, 2.75rem);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-card);
 }
 
 .kicker {
@@ -22,7 +27,7 @@
   font-size: 0.8125rem;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: #5046e5;
+  color: var(--ds-brand, #2f6bff);
   margin-bottom: 0.5rem;
 }
 
@@ -30,24 +35,24 @@
   margin: 0 0 0.35rem;
   font-size: clamp(1.75rem, 3.5vw, 2.5rem);
   line-height: 1.2;
-  color: #141638;
+  color: var(--ds-text, #071c63);
 }
 
 .updated {
   margin: 0 0 1.5rem;
   font-size: 0.9375rem;
-  color: #64748b;
+  color: var(--ds-text-muted, #526492);
 }
 
 .prose {
   font-size: 1.0625rem;
   line-height: 1.7;
-  color: #334155;
+  color: var(--ds-text-secondary, #22356b);
 }
 
 .prose h2 {
   font-size: 1.3125rem;
-  color: #141638;
+  color: var(--ds-text, #071c63);
   margin: 2rem 0 0.6rem;
 }
 
@@ -65,7 +70,7 @@
 }
 
 .prose a {
-  color: #5046e5;
+  color: var(--ds-brand, #2f6bff);
 }
 
 .cookieActions {
@@ -77,24 +82,25 @@
 
 .primaryBtn {
   border: none;
-  border-radius: 10px;
-  padding: 10px 18px;
+  border-radius: 9999px;
+  padding: 10px 20px;
   font-weight: 700;
   font-size: 0.88rem;
   cursor: pointer;
-  background: #2563eb;
+  background: var(--hr-brand-gradient, linear-gradient(90deg, #2563eb, #38bdf8));
   color: #fff;
+  box-shadow: 0 4px 14px rgba(47, 107, 255, 0.28);
 }
 
 .secondaryBtn {
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  padding: 10px 18px;
+  border: 1px solid var(--ds-border-strong, #c6d9fb);
+  border-radius: 9999px;
+  padding: 10px 20px;
   font-weight: 600;
   font-size: 0.88rem;
   cursor: pointer;
-  background: #fff;
-  color: #334155;
+  background: var(--ds-surface, #ffffff);
+  color: var(--ds-text-secondary, #22356b);
 }
 
 .consentNote {

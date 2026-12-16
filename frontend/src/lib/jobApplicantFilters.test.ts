@@ -65,7 +65,7 @@ describe('job applicant filters', () => {
     expect(filterJobApplicants(rows, { ...D, minAts: 80 }).map((r) => r.id)).toEqual(['c', 'a'])
   })
 
-  it('filters by interview state and minimum HireRighttt score', () => {
+  it('filters by interview state and minimum FynTalent score', () => {
     expect(filterJobApplicants(rows, { ...D, interview: 'not_interviewed' }).map((r) => r.id)).toEqual(['b'])
     expect(filterJobApplicants(rows, { ...D, interview: 'interviewed' }).map((r) => r.id)).toEqual(['c', 'a'])
     expect(filterJobApplicants(rows, { ...D, interview: 70 }).map((r) => r.id)).toEqual(['c'])

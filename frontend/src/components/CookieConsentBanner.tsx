@@ -33,7 +33,7 @@ export function CookieConsentBanner() {
   return (
     <section className={styles.bar} aria-label="Cookie notice">
       <p className={styles.text}>
-        HireRighttt uses only essential cookies and local storage to keep you signed in. No ads, no tracking.
+        FynTalent uses only essential cookies and local storage to keep you signed in. No ads, no tracking.
       </p>
       <div className={styles.actions}>
         <Link to="/cookies" className={styles.learnMore} onClick={acknowledge}>
