@@ -59,8 +59,16 @@ export function planPdfPages(blockHeightsPx: number[], pageContentPx: number): n
   return pages
 }
 
-/** html2canvas cannot paint gradient-clipped text or currentColor strokes, so the logo and icons vanish. */
-function paintCloneForPdf(doc: Document): void {
+/** html2canvas cannot paint gradient-clipped text or currentColor strokes/fills, so the logo and icons vanish. */
+export function paintCloneForPdf(doc: Document): void {
+  // Global `img { display: block }` (index.css) breaks html2canvas's inline <img> baseline probe,
+  // shifting all rendered text downward by ~4px. Restore inline-block inside the cloned document.
+  if (!doc.querySelector('[data-pdf-img-fix]')) {
+    const style = doc.createElement('style')
+    style.setAttribute('data-pdf-img-fix', 'true')
+    style.textContent = 'img { display: inline-block !important; }'
+    ;(doc.head || doc.documentElement).appendChild(style)
+  }
   doc.querySelectorAll('.hr-logo__right').forEach((node) => {
     if (!(node instanceof HTMLElement)) return
     node.style.background = 'none'
@@ -74,16 +82,31 @@ function paintCloneForPdf(doc: Document): void {
     node.style.color = '#141638'
   })
   doc.querySelectorAll('svg').forEach((svg) => {
-    const color = doc.defaultView?.getComputedStyle(svg).color
+    const computed = doc.defaultView?.getComputedStyle(svg)
+    const color = computed?.color
     const stroke = color && color !== 'transparent' ? color : '#141638'
     if (svg.getAttribute('stroke') === 'currentColor') svg.setAttribute('stroke', stroke)
+    if (svg.getAttribute('fill') === 'currentColor') svg.setAttribute('fill', stroke)
     svg.querySelectorAll('[stroke="currentColor"]').forEach((node) => {
       node.setAttribute('stroke', stroke)
     })
+    svg.querySelectorAll('[fill="currentColor"]').forEach((node) => {
+      node.setAttribute('fill', stroke)
+    })
+    if (computed) {
+      const w = parseFloat(computed.width)
+      const h = parseFloat(computed.height)
+      if (!svg.getAttribute('width') && Number.isFinite(w) && w > 0) {
+        svg.setAttribute('width', String(Math.round(w)))
+      }
+      if (!svg.getAttribute('height') && Number.isFinite(h) && h > 0) {
+        svg.setAttribute('height', String(Math.round(h)))
+      }
+    }
   })
 }
 
-function applyCaptureStyles(cloned: HTMLElement, captureWidth: number): void {
+export function applyCaptureStyles(cloned: HTMLElement, captureWidth: number): void {
   cloned.setAttribute('data-pdf-export', 'true')
   cloned.style.overflow = 'visible'
   cloned.style.maxHeight = 'none'
@@ -96,6 +119,10 @@ function applyCaptureStyles(cloned: HTMLElement, captureWidth: number): void {
   cloned.style.transform = 'none'
   let parent = cloned.parentElement
   while (parent) {
+    if (parent.hasAttribute('data-pdf-host')) {
+      parent = parent.parentElement
+      continue
+    }
     parent.style.overflow = 'visible'
     parent.style.maxHeight = 'none'
     parent.style.height = 'auto'
@@ -114,7 +141,7 @@ function nextFrame(): Promise<void> {
   })
 }
 
-/** One A4 content box in CSS pixels at the 900px capture width. */
+/** One A4 content box in CSS pixels at the 1080px capture width. */
 function pageContentCssPx(): number {
   return (CONTENT_HEIGHT * CAPTURE_WIDTH) / CONTENT_WIDTH
 }
@@ -174,6 +201,7 @@ async function captureElementCanvas(root: HTMLElement): Promise<HTMLCanvasElemen
   // Render an off-screen clone at CAPTURE_WIDTH so the live visible report never resizes, flashes, or jumps.
   const host = document.createElement('div')
   host.setAttribute('aria-hidden', 'true')
+  host.setAttribute('data-pdf-host', 'true')
   host.style.position = 'fixed'
   host.style.left = '-100000px'
   host.style.top = '0'
@@ -236,11 +264,15 @@ function blockHasSize(node: HTMLElement): boolean {
   return Math.max(node.scrollHeight, node.offsetHeight) > 0 && Math.max(node.scrollWidth, node.offsetWidth) > 0
 }
 
-/** A row that is laid out side by side must be captured as one picture. Splitting it
- * draws each column at full page width and stacks them, which drops the design. */
-function keepsItsColumns(node: HTMLElement): boolean {
+/** A row that is laid out side by side (flex row or multi-column grid) must be captured as one picture. */
+export function keepsItsColumns(node: HTMLElement): boolean {
   const style = getComputedStyle(node)
   const display = style.display
+  if (display === 'grid' || display === 'inline-grid') {
+    const tracks = style.gridTemplateColumns.trim()
+    if (!tracks || tracks === 'none') return false
+    return tracks.split(/\s+/).length > 1
+  }
   if (display !== 'flex' && display !== 'inline-flex') return false
   const direction = style.flexDirection
   return direction === 'row' || direction === 'row-reverse'

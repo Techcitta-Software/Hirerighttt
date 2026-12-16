@@ -1050,3 +1050,79 @@
     transform: none;
   }
 }
+
+/* ── Secondary login method switch button ── */
+.otpSwitchBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--ds-border-strong, #d6d7e5);
+  border-radius: var(--radius-md, 10px);
+  background: var(--ds-surface, #ffffff);
+  color: var(--ds-text, #141638);
+  font: inherit;
+  font-size: var(--fs-sm, 0.875rem);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease,
+    background-color 140ms ease;
+}
+
+.otpSwitchBtn:hover:not(:disabled) {
+  border-color: var(--ds-brand, #5046e5);
+  color: var(--ds-brand-hover, #4338ca);
+  background: var(--ds-surface-subtle, #f6f6fb);
+}
+
+.otpSwitchBtn:focus-visible {
+  outline: var(--ds-focus-outline, 2px solid var(--ds-brand, #5046e5));
+  outline-offset: 2px;
+}
+
+.otpSwitchBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Email OTP verification step ── */
+.otpPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+  padding: var(--space-4, 16px);
+  border: 1px solid var(--ds-border, #e5e5ef);
+  border-radius: var(--radius-md, 10px);
+  background: var(--ds-surface-subtle, #f6f6fb);
+}
+
+.otpMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  flex-wrap: wrap;
+}
+
+.otpEmailText {
+  font-size: var(--fs-sm, 0.875rem);
+  color: var(--ds-text-secondary, #363b5c);
+  overflow-wrap: anywhere;
+}
+
+.otpResendRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-sm, 0.875rem);
+}
+
+.otpTimerText {
+  color: var(--ds-text-muted, #5f6686);
+  font-size: var(--fs-xs, 0.8125rem);
+}

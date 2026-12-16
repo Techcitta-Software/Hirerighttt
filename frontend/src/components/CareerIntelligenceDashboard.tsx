@@ -484,8 +484,9 @@ export function CareerIntelligenceDashboard({
                     />
                     <text
                       x="28"
-                      y="32"
+                      y="28"
                       textAnchor="middle"
+                      dominantBaseline="central"
                       fontSize="11"
                       fontWeight="800"
                       fill="#141638"
@@ -602,7 +603,7 @@ export function CareerIntelligenceDashboard({
         <div className={styles.card}>
           <div className={styles.cardTitle}>SKILL STRENGTH RADAR</div>
           <div className={styles.radarWrap}>
-            <svg className={styles.radarSvg} viewBox="0 0 190 190" aria-hidden="true">
+            <svg className={styles.radarSvg} viewBox="-24 0 238 190" aria-hidden="true">
               {[0.25, 0.5, 0.75, 1].map((lvl) => {
                 const r = 56 * lvl
                 const pts = radarAxes
@@ -721,7 +722,15 @@ export function CareerIntelligenceDashboard({
                 strokeLinecap="round"
                 transform="rotate(-90 32 32)"
               />
-              <text x="32" y="36" textAnchor="middle" fontSize="13" fontWeight="800" fill="#141638">
+              <text
+                x="32"
+                y="32"
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize="13"
+                fontWeight="800"
+                fill="#141638"
+              >
                 {careerScore}%
               </text>
             </svg>

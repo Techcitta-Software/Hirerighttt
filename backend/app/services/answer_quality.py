@@ -127,10 +127,16 @@ def assess_answer_quality(question: dict[str, Any], answer: str, ctx: dict[str, 
             cap = 25 if cap is None else min(cap, 25)
 
     # 3. Relevance: the answer shares nothing with the question or the expected topic.
-    q_tokens = _content_tokens(str(question.get("text") or ""))
+    q_tokens = _content_tokens(
+        f"{question.get('text') or ''} {question.get('topic') or ''} {question.get('jdTarget') or ''}"
+    )
     q_tokens |= {str(k).lower() for k in (question.get("keywords") or []) if len(str(k)) > 3}
     a_tokens = set(words)
     overlap = len(q_tokens & a_tokens)
+    if overlap == 0 and q_tokens and a_tokens:
+        q_stems = {t[:5] for t in q_tokens if len(t) >= 5}
+        a_stems = {t[:5] for t in a_tokens if len(t) >= 5}
+        overlap = len(q_stems & a_stems)
     skill_overlap = sum(1 for s in (ctx.get("skills") or []) if str(s).lower() in text.lower())
     if n >= 15 and q_tokens and overlap == 0 and skill_overlap == 0:
         flags.append("off_topic")

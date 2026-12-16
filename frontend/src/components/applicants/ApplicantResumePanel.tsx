@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { formatPhoneForDisplay, phoneTelHref } from '../../lib/phone'
 import { experienceLabel, interviewProgressLabel, type IndexedApplicant, type PanelTabKey } from '../../lib/applicantSearch'
+import { buildInterviewCompleteQaRows, type QaCategoryTone } from '../../lib/interviewCompleteQa'
 import { CareerIntelligenceDashboard } from '../CareerIntelligenceDashboard'
 import { HrIcon } from '../HrIcon'
 import type { InviteStatus } from '../../lib/vendorApi'
@@ -24,6 +25,14 @@ const TABS: { key: PanelTab; label: string }[] = [
 
 const QUESTIONS_ID = 'applicant-questions-asked'
 const VIDEO_ID = 'applicant-report-video'
+
+const QA_TONE_CLASS: Record<QaCategoryTone, string> = {
+  technical: sections.qaBadgeTech,
+  problem: sections.qaBadgeProblem,
+  experience: sections.qaBadgeExperience,
+  communication: sections.qaBadgeComm,
+  neutral: '',
+}
 
 /** In-tab link: scroll the drawer to a report section and move focus to its heading. */
 function jumpTo(id: string) {
@@ -90,6 +99,10 @@ export function ApplicantResumePanel({
   now: nowProp,
 }: Props) {
   const a = row.applicant
+  const qaRows = useMemo(
+    () => (a.interviewResult ? buildInterviewCompleteQaRows(a.interviewResult) : []),
+    [a.interviewResult],
+  )
   const [now] = useState(() => nowProp ?? Date.now())
   const contactVisible = Boolean(a.candidateEmail)
   // Applications: by e-mail. Candidates: the stored file by user id (the API decides who may open it).
@@ -344,57 +357,54 @@ export function ApplicantResumePanel({
                 <section className={sections.block} aria-labelledby={QUESTIONS_ID} data-testid="questions-asked-section">
                   <div className={sections.blockHead}>
                     <h3 id={QUESTIONS_ID} tabIndex={-1} className={sections.blockTitle}>
-                      Questions asked
+                      Questions &amp; answers
                     </h3>
                     <span className={sections.blockMeta}>
-                      {(a.interviewResult.answers ?? []).length} question
-                      {(a.interviewResult.answers ?? []).length === 1 ? '' : 's'}
+                      {qaRows.length} {qaRows.length === 1 ? 'question' : 'questions'}
                     </span>
                   </div>
 
-                  {(a.interviewResult.answers ?? []).length === 0 ? (
+                  {qaRows.length === 0 ? (
                     <p className={sections.empty}>No questions recorded for this interview session.</p>
                   ) : (
-                    <ol className={sections.qList}>
-                      {(a.interviewResult.answers ?? []).map((ans, idx) => {
-                        const topic = (ans as { topic?: string }).topic
-                        const score = typeof ans.score === 'number' ? Math.round(ans.score) : null
-                        const band =
-                          score === null
-                            ? 'band_none'
-                            : score >= 75
-                              ? 'band_strong'
-                              : score >= 50
-                                ? 'band_fair'
-                                : 'band_weak'
-                        return (
-                          <li key={`${idx}-${ans.question}`} className={sections.qCard}>
-                            <div className={sections.qHead}>
-                              <span className={sections.qNum}>{idx + 1}</span>
-                              {topic ? <span className={sections.qTopic}>{topic}</span> : null}
-                              {score !== null ? (
-                                <span className={`${sections.qScore} ${sections[band]}`}>
-                                  <strong>{score}</strong>/100
+                    <div className={sections.qaTableWrap}>
+                      <table className={sections.qaTable}>
+                        <thead>
+                          <tr>
+                            <th scope="col">Category</th>
+                            <th scope="col">Questions Asked</th>
+                            <th scope="col">Answered</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {qaRows.map((row) => (
+                            <tr key={row.index}>
+                              <td data-label="Category" className={sections.qaCatCell}>
+                                <span
+                                  className={[sections.qaBadge, QA_TONE_CLASS[row.categoryTone]].filter(Boolean).join(' ')}
+                                >
+                                  {row.category}
                                 </span>
-                              ) : null}
-                            </div>
-                            <p className={sections.qText}>{ans.question}</p>
-                            <div className={sections.qAnswerBlock}>
-                              <span className={sections.qLabel}>Candidate answer</span>
-                              <p className={sections.qAnswer}>
-                                {ans.answer?.trim() ? ans.answer : 'Skipped / no answer recorded'}
-                              </p>
-                            </div>
-                            {ans.feedback?.trim() ? (
-                              <p className={sections.qAnswer}>
-                                <span className={sections.qLabelInline}>Evaluation:</span>
-                                {ans.feedback}
-                              </p>
-                            ) : null}
-                          </li>
-                        )
-                      })}
-                    </ol>
+                              </td>
+                              <td data-label="Questions Asked" className={sections.qaQuestionCell}>
+                                <span className={sections.qaNum}>Q{row.index}</span>
+                                <span>{row.question}</span>
+                              </td>
+                              <td
+                                data-label="Answered"
+                                className={
+                                  row.answered
+                                    ? sections.qaAnswerCell
+                                    : `${sections.qaAnswerCell} ${sections.qaUnanswered}`
+                                }
+                              >
+                                {row.answer}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </section>
 

@@ -106,4 +106,20 @@ describe('single-page structured interview report', () => {
     expect(html).toContain('Node.js')
     expect(html).toContain('★★★★☆')
   })
+
+  it('renders low scores like 20 / 100 cleanly with download exclusions and centered SVG baselines', () => {
+    const lowScoreResult: InterviewResult = {
+      ...result,
+      overall: 20,
+      scorecard: {
+        ...result.scorecard!,
+        careerScore: 20,
+      },
+    }
+    const html = renderReport(lowScoreResult)
+    expect(html).toContain('>20<')
+    expect(html).toContain('>/ 100<')
+    expect(html).toContain('data-download-exclude')
+    expect(html).toContain('dominant-baseline="central"')
+  })
 })
