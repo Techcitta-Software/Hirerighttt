@@ -940,7 +940,10 @@ async def score_interview(
     refused = await _activate_interview_session(session, session_id, email)
     if refused:
         return refused
+    claimed_billing = session.get("billing")
     session = await read_fresh_interview_session(db, session_id, email) or session
+    if claimed_billing and not session.get("billing"):
+        session["billing"] = claimed_billing
     profile = await asyncio.to_thread(runtime.merge_interview_profile, db, email, None)
     raw_questions = session.get("questions") or (body.get("questions") if isinstance(body.get("questions"), list) else [])
     raw_answers = body.get("answers") if isinstance(body.get("answers"), list) else []
@@ -1047,7 +1050,7 @@ async def score_interview(
         except Exception:
             logger.exception("Could not save job interview result to application %s", session.get("applicationId"))
     if persistence_ready(config.database_url) and s3_storage_configured():
-        session_copy = dict(session)
+        session_copy = dict(committed_session)
         account_copy = dict(user) if user else None
 
         async def _persist_transcript() -> None:

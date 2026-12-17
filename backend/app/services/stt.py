@@ -309,12 +309,50 @@ def parse_transcript_payload(raw_text: str, *, skills: Any = None) -> str:
     return candidate
 
 
-def deepgram_keyterms(skills: Any, *, limit: int = 30) -> list[str]:
+def deepgram_keyterms(skills: Any, *, limit: int = 20) -> list[str]:
     """Sanitize candidate/role skill keywords for Deepgram Nova-3 plain-string `keyterm` biasing."""
+    return build_deepgram_keyterms(skills=skills, limit=limit)
+
+
+def _iter_keyterm_candidates(raw: Any) -> list[str]:
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return [str(x or "") for x in parsed]
+        except ValueError:
+            pass
+        return raw.split(",")
+    if isinstance(raw, (list, tuple)):
+        return [str(x or "") for x in raw]
+    return []
+
+
+def build_deepgram_keyterms(
+    *,
+    role: str = "",
+    topic: str = "",
+    keywords: Any = None,
+    skills: Any = None,
+    limit: int = 20,
+) -> list[str]:
+    """Build sanitized, deduplicated Deepgram Nova-3 keyterms with priority: keywords -> topic -> skills -> role."""
+    if limit <= 0:
+        return []
     out: list[str] = []
-    for term in _clean_skills(skills):
-        cleaned = re.sub(r"[\r\n,;]+", " ", term).strip()
-        if cleaned:
+    seen: set[str] = set()
+    candidates = (
+        *_iter_keyterm_candidates(keywords),
+        *_iter_keyterm_candidates(topic),
+        *_iter_keyterm_candidates(skills),
+        *_iter_keyterm_candidates(role),
+    )
+    for item in candidates:
+        cleaned = " ".join(re.sub(r"[\r\n,;]+", " ", item).split())[:60].strip()
+        if cleaned and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
             out.append(cleaned)
         if len(out) >= limit:
             break
@@ -325,15 +363,19 @@ def deepgram_listen_params(
     *,
     model: str,
     language: str,
+    role: str = "",
+    topic: str = "",
+    keywords: Any = None,
     skills: Any = None,
     streaming: bool = False,
-    silence_ms: int = 750,
+    silence_ms: int = 1200,
 ) -> list[tuple[str, str]]:
     """Build consistent Deepgram Nova-3 query parameters for both streaming WebSocket and batch REST."""
     params: list[tuple[str, str]] = [
         ("model", model),
         ("language", language),
         ("smart_format", "true"),
+        ("numerals", "true"),
         ("filler_words", "false"),
     ]
     if streaming:
@@ -346,12 +388,35 @@ def deepgram_listen_params(
                 ("vad_events", "true"),
                 ("no_delay", "true"),
                 ("endpointing", str(silence_ms)),
-                ("utterance_end_ms", str(max(1000, silence_ms + 250))),
+                ("utterance_end_ms", str(max(1200, silence_ms + 300))),
             ]
         )
-    for term in deepgram_keyterms(skills):
+    for term in build_deepgram_keyterms(role=role, topic=topic, keywords=keywords, skills=skills):
         params.append(("keyterm", term))
     return params
+
+
+_LOW_CONF_FILLER_WORDS = frozenset(
+    {
+        "ok",
+        "okay",
+        "yes",
+        "no",
+        "yeah",
+        "yep",
+        "nope",
+        "uh",
+        "um",
+        "hmm",
+        "hm",
+        "mhm",
+        "ah",
+        "oh",
+        "hi",
+        "hey",
+        "bye",
+    }
+)
 
 
 def clean_deepgram_transcript(
@@ -366,8 +431,11 @@ def clean_deepgram_transcript(
     candidate = " ".join(str(transcript or "").split()).strip()
     if not candidate or _SILENCE_PLACEHOLDER_RE.match(candidate) or _NOISE_HALLUCINATION_RE.match(candidate):
         return ""
-    if confidence is not None and confidence < 0.72 and len(candidate.split()) <= 1 and len(candidate) <= 4:
-        return ""
+    if confidence is not None and confidence < 0.72 and len(candidate.split()) <= 1:
+        norm = re.sub(r"[^a-z0-9+#.]+", "", candidate.lower())
+        skill_norms = {re.sub(r"[^a-z0-9+#.]+", "", s.lower()) for s in _clean_skills(skills)}
+        if norm in _LOW_CONF_FILLER_WORDS and norm not in skill_norms:
+            return ""
     if set(candidate) <= {".", "…", ",", "!", "?", "-", ":", " "}:
         return ""
     if _is_prompt_echo(candidate, skills):
@@ -397,6 +465,9 @@ async def transcribe_audio_deepgram(
     audio_bytes: bytes,
     mime_type: str = "audio/wav",
     *,
+    role: str = "",
+    topic: str = "",
+    keywords: Any = None,
     skills: Any = None,
     client: Any = None,
 ) -> SttResult:
@@ -409,7 +480,15 @@ async def transcribe_audio_deepgram(
         raise SttUnavailable("Deepgram REST STT in cooldown")
     model = deepgram_model_name()
     language = deepgram_language()
-    params = deepgram_listen_params(model=model, language=language, skills=skills, streaming=False)
+    params = deepgram_listen_params(
+        model=model,
+        language=language,
+        role=role,
+        topic=topic,
+        keywords=keywords,
+        skills=skills,
+        streaming=False,
+    )
     url = f"{DEEPGRAM_REST_URL}?{urlencode(params)}"
     http = client or gemini_client.shared_http_client()
     t0 = time.perf_counter()
@@ -437,6 +516,8 @@ async def transcribe_audio_deepgram(
                     break
                 # Fail fast on auth/payment/bad-input errors instead of wasting a 2nd Deepgram attempt.
                 if status in {400, 401, 402, 403, 404}:
+                    if status in {401, 402, 403}:
+                        _deepgram_down_until = time.time() + DEEPGRAM_COOLDOWN_SECONDS
                     raise SttUnavailable(f"Deepgram REST STT rejected request (HTTP {status})")
                 last_status = status
                 last_exc = SttUnavailable(f"Deepgram REST STT failed (HTTP {status})")
@@ -449,7 +530,7 @@ async def transcribe_audio_deepgram(
                 logger.info("Deepgram REST STT attempt 1 failed (%s); retrying once", last_exc)
 
     if res is None or not getattr(res, "is_success", 200 <= getattr(res, "status_code", 500) < 300):
-        if last_status == 429 or (last_status is not None and last_status >= 500):
+        if last_status is None or last_status == 429 or last_status >= 500:
             _deepgram_down_until = time.time() + DEEPGRAM_COOLDOWN_SECONDS
         raise last_exc or SttUnavailable("Deepgram REST STT unavailable")
 
@@ -475,6 +556,8 @@ async def transcribe_audio(
     *,
     role: str = "",
     question: str = "",
+    topic: str = "",
+    keywords: Any = None,
     skills: Any = None,
     client: Any = None,
 ) -> SttResult:
@@ -501,6 +584,9 @@ async def transcribe_audio(
             return await transcribe_audio_deepgram(
                 audio_bytes,
                 normalized_mime,
+                role=role,
+                topic=topic,
+                keywords=keywords,
                 skills=skills,
                 client=client,
             )

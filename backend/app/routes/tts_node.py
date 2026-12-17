@@ -267,10 +267,17 @@ async def stream_speech(websocket: WebSocket) -> None:
         return
 
     role = (websocket.query_params.get("role") or "")[:120]
+    topic = (websocket.query_params.get("topic") or "")[:120]
+    keywords = websocket.query_params.get("keywords")
     skills = websocket.query_params.get("skills")
     session = None
     try:
-        session = streaming_stt.create_streaming_session(role=role, skills=skills)
+        session = streaming_stt.create_streaming_session(
+            role=role,
+            topic=topic,
+            keywords=keywords,
+            skills=skills,
+        )
         await session.start()
     except stt.SttUnavailable as exc:
         logger.warning("Streaming STT unavailable on start: %s", exc)
@@ -338,7 +345,12 @@ async def stream_speech(websocket: WebSocket) -> None:
             elif ctype == "context":
                 setter = getattr(session, "set_context", None)
                 if callable(setter):
-                    await setter(role=str(ctrl.get("role") or "")[:120], skills=ctrl.get("skills"))
+                    await setter(
+                        role=str(ctrl.get("role") or "")[:120],
+                        topic=str(ctrl.get("topic") or "")[:120],
+                        keywords=ctrl.get("keywords"),
+                        skills=ctrl.get("skills"),
+                    )
             elif ctype == "close":
                 turn_complete_event.clear()
                 close_requested = await session.flush()
@@ -376,6 +388,8 @@ async def transcribe_speech(request: Request):
     content_type = (request.headers.get("content-type") or "").lower()
     role = ""
     question = ""
+    topic = ""
+    keywords: object = None
     skills: object = None
     mime_type = "audio/wav"
     audio_bytes = b""
@@ -392,6 +406,8 @@ async def transcribe_speech(request: Request):
         mime_type = str(form.get("mimeType") or getattr(upload, "content_type", None) or "audio/wav")
         role = str(form.get("role") or "")
         question = str(form.get("question") or "")
+        topic = str(form.get("topic") or "")
+        keywords = form.get("keywords")
         skills = form.get("skills")
     else:
         try:
@@ -414,6 +430,8 @@ async def transcribe_speech(request: Request):
         mime_type = str(body.get("mimeType") or mime_type or "audio/wav")
         role = str(body.get("role") or "")
         question = str(body.get("question") or "")
+        topic = str(body.get("topic") or "")
+        keywords = body.get("keywords")
         skills = body.get("skills")
 
     if not audio_bytes:
@@ -425,6 +443,8 @@ async def transcribe_speech(request: Request):
             mime_type,
             role=role,
             question=question,
+            topic=topic,
+            keywords=keywords,
             skills=skills,
         )
     except ValueError as err:

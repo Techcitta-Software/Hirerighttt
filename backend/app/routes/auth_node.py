@@ -29,7 +29,7 @@ from app.server.session_cookie import (
     read_session_token,
     session_json,
 )
-from app.services import audit, login_guard
+from app.services import audit, email_otp, login_guard
 from app.services import password_reset as pw_reset
 from app.services.candidate_name import apply_resume_name, is_candidate_account
 from app.services.interview_invites import public_app_origin, trusted_request_origin
@@ -75,6 +75,8 @@ async def signup(request: Request, body: dict) -> JSONResponse:
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
     if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", email):
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    if is_admin_email(email):
+        raise HTTPException(status_code=403, detail="This email address is reserved.")
     phone_raw = str(body.get("phone") or "").strip()
     if not is_valid_phone_input(phone_raw):
         raise HTTPException(
@@ -244,6 +246,8 @@ async def forgot_password(request: Request, body: dict) -> dict:
         raise HTTPException(status_code=429, detail="Too many reset requests. Try again in a few minutes.")
     if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", email):
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    if is_admin_email(email):
+        raise HTTPException(status_code=403, detail="This email address is reserved.")
     response = {"ok": True, "message": pw_reset.GENERIC_REQUEST_MESSAGE}
     if not runtime.rate_limit(f"pwforgot-email:{email}", 3, 60 * 60_000, strict=True):
         return response
@@ -594,3 +598,148 @@ async def confirm_email_verification(request: Request, body: dict) -> dict:
     if not email:
         raise HTTPException(status_code=400, detail="This link is invalid or has expired. Send a new one from the invite page.")
     return {"ok": True, "verified": True}
+
+
+@router.post("/auth/otp/send")
+async def send_auth_otp(request: Request, body: dict) -> dict:
+    """Send a 6-digit email OTP for login or signup."""
+    from app.db.persistence import persistence_ready
+
+    ip = runtime.client_ip(request)
+    if not runtime.rate_limit(f"otp-send-ip:{ip}", 10, 15 * 60_000, strict=True):
+        raise HTTPException(status_code=429, detail="Too many verification requests. Try again in a few minutes.")
+
+    email = email_otp.normalize_email(body.get("email") or "")
+    purpose = str(body.get("purpose") or "login").strip().lower()
+    if purpose not in ("login", "signup"):
+        raise HTTPException(status_code=400, detail="Invalid OTP purpose.")
+    if not email_otp.is_valid_email(email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    if is_admin_email(email):
+        raise HTTPException(status_code=403, detail="This email address is reserved.")
+    if not runtime.rate_limit(f"otp-send-email:{email}", 1, email_otp.OTP_COOLDOWN_SECONDS * 1000, strict=True):
+        raise HTTPException(status_code=429, detail="Please wait before requesting another verification code.")
+    if not persistence_ready(config.database_url):
+        raise HTTPException(status_code=503, detail="Verification codes are unavailable right now.")
+
+    db = runtime.load_db()
+    user = await asyncio.to_thread(find_user, db, email=email)
+    if purpose == "login":
+        generic_msg = "If an account exists for that email, a verification code has been sent."
+        if not user or user.get("status") != "active":
+            return {"ok": True, "cooldownSeconds": email_otp.OTP_COOLDOWN_SECONDS, "message": generic_msg}
+    elif user is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "An account with this email already exists. Each email can only be registered once "
+                "as either a candidate or a vendor (employer)."
+            ),
+        )
+
+    code = email_otp.generate_otp_code()
+    await asyncio.to_thread(email_otp.store_otp, config.database_url or "", email, purpose, code)
+    subject, body_html, text = email_otp.otp_email_content(str((user or {}).get("name") or ""), code, purpose)
+
+    async def _deliver() -> None:
+        try:
+            if not smtp_configured():
+                if is_prod_like:
+                    logger.error("Email OTP requested but email is not configured.")
+                else:
+                    logger.warning("Email not configured; dev OTP code for %s (%s): %s", email, purpose, code)
+                return
+            await send_mail(to=email, subject=subject, html=body_html, text=text)
+        except Exception:  # noqa: BLE001
+            logger.exception("Failed to send OTP email")
+
+    background.spawn(_deliver(), "email-otp")
+    return {
+        "ok": True,
+        "cooldownSeconds": email_otp.OTP_COOLDOWN_SECONDS,
+        "message": (
+            "If an account exists for that email, a verification code has been sent."
+            if purpose == "login"
+            else "Verification code sent to your email."
+        ),
+    }
+
+
+@router.post("/auth/otp/verify")
+async def verify_auth_otp(request: Request, body: dict) -> JSONResponse:
+    """Verify a 6-digit email OTP for login or signup."""
+    from app.db.persistence import persistence_ready
+
+    ip = runtime.client_ip(request)
+    email = email_otp.normalize_email(body.get("email") or "")
+    code = str(body.get("code") or "").strip()
+    purpose = str(body.get("purpose") or "login").strip().lower()
+    if purpose not in ("login", "signup"):
+        raise HTTPException(status_code=400, detail="Invalid OTP purpose.")
+    if not email_otp.is_valid_email(email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    if len(code) != email_otp.OTP_LENGTH or not code.isdigit():
+        raise HTTPException(status_code=400, detail="Enter the 6-digit verification code.")
+    if not runtime.rate_limit(f"otp-verify-email:{email}", 10, 15 * 60_000, strict=True):
+        raise HTTPException(status_code=429, detail="Too many verification attempts. Try again in a few minutes.")
+    if not persistence_ready(config.database_url):
+        raise HTTPException(status_code=503, detail="Verification codes are unavailable right now.")
+
+    ok, err_msg = await asyncio.to_thread(
+        email_otp.verify_and_consume_otp,
+        config.database_url or "",
+        email,
+        purpose,
+        code,
+    )
+    if not ok:
+        if purpose == "login":
+            audit.fire(audit.LOGIN_FAILED, meta={"ip": ip, "email_fp": audit.email_fingerprint(email), "method": "otp"})
+        raise HTTPException(status_code=400, detail=err_msg or "Invalid or expired verification code.")
+
+    if purpose == "signup":
+        return JSONResponse({"ok": True, "verified": True})
+
+    db = runtime.load_db()
+    user = await asyncio.to_thread(find_user, db, email=email)
+    if not user or user.get("status") != "active":
+        audit.fire(audit.LOGIN_FAILED, meta={"ip": ip, "email_fp": audit.email_fingerprint(email), "method": "otp"})
+        raise HTTPException(status_code=401, detail="Invalid or expired verification code.")
+
+    expected = body.get("expectedRole")
+    expected_role = expected if expected in ("employer", "jobseeker") else None
+    actual_role = "employer" if user.get("role") == "employer" else "jobseeker"
+    role_err = login_role_mismatch_message(expected_role, actual_role)
+    if role_err:
+        raise HTTPException(status_code=403, detail=role_err)
+
+    await asyncio.to_thread(login_guard.clear, config.database_url, email)
+    token = secrets.token_hex(16)
+    await runtime.register_session(token, email)
+    audit.fire(
+        audit.LOGIN_OK,
+        user_id=user["id"],
+        organization_id=user.get("primaryOrganizationId"),
+        entity_type="user",
+        entity_id=user["id"],
+        meta={"ip": ip, "role": actual_role, "method": "otp"},
+    )
+    return session_json(
+        request,
+        {
+            "ok": True,
+            "token": token,
+            "user": {
+                "id": user["id"],
+                "name": user["name"],
+                "email": user["email"],
+                "role": actual_role,
+                "companyName": user.get("companyName"),
+                "phone": user.get("phone"),
+                "primaryOrganizationId": user.get("primaryOrganizationId"),
+                "isAdmin": is_admin_email(user["email"]),
+                "mustChangePassword": bool(user.get("mustChangePassword")),
+            },
+        },
+        token,
+    )

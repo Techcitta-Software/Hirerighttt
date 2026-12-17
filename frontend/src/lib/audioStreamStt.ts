@@ -78,6 +78,8 @@ export function resolveSttStreamUrl(params: {
   const qs = new URLSearchParams()
   if (params.token) qs.set('token', params.token)
   if (params.context?.role) qs.set('role', params.context.role.slice(0, 120))
+  if (params.context?.topic) qs.set('topic', params.context.topic.slice(0, 120))
+  if (params.context?.keywords?.length) qs.set('keywords', JSON.stringify(params.context.keywords.slice(0, 20)))
   if (params.context?.skills?.length) qs.set('skills', JSON.stringify(params.context.skills.slice(0, 20)))
   const query = qs.toString()
   return query ? `${base}${base.includes('?') ? '&' : '?'}${query}` : base
@@ -619,6 +621,8 @@ export async function createAudioStreamSttController(
       sendControl({
         type: 'context',
         role: ctxObj.role || '',
+        topic: ctxObj.topic || '',
+        keywords: ctxObj.keywords || [],
         skills: ctxObj.skills || [],
       })
     }

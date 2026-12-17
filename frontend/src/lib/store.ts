@@ -719,6 +719,7 @@ export function clearProfileForEmail(email: string) {
 
 export function saveProfile(data: ProfileFormData, completedSteps = 0): SavedProfile {
   const user = getUser()
+  const existing = getProfile()
   const saved: SavedProfile = {
     whoAreYou: data.whoAreYou,
     whatDrivesYou: data.whatDrivesYou,
@@ -741,17 +742,20 @@ export function saveProfile(data: ProfileFormData, completedSteps = 0): SavedPro
     workMode: data.workMode,
     salaryExpectation: data.salaryExpectation,
     interviewNotes: data.interviewNotes,
-    resumeName: data.resumeFile?.name ?? data.resumeName ?? getProfile()?.resumeName ?? null,
-    resumeText: data.resumeText || getProfile()?.resumeText || '',
-    resumeFullName: (data as { resumeFullName?: string }).resumeFullName ?? getProfile()?.resumeFullName ?? '',
-    education: (data as { education?: EducationEntry[] }).education ?? getProfile()?.education,
-    experienceMonths: (data as { experienceMonths?: number }).experienceMonths ?? getProfile()?.experienceMonths,
-    resumeUrl: data.resumeUrl ?? getProfile()?.resumeUrl ?? null,
-    resumeStoragePath: data.resumeStoragePath ?? getProfile()?.resumeStoragePath ?? null,
-    resumeFileId: data.resumeFileId ?? getProfile()?.resumeFileId ?? null,
-    storageProvider: data.storageProvider ?? getProfile()?.storageProvider ?? null,
+    resumeName:
+      data.resumeFile?.name ??
+      (data.resumeName !== undefined ? data.resumeName : (existing?.resumeName ?? null)),
+    resumeText: data.resumeText !== undefined ? data.resumeText : (existing?.resumeText || ''),
+    resumeFullName: (data as { resumeFullName?: string }).resumeFullName ?? existing?.resumeFullName ?? '',
+    education: (data as { education?: EducationEntry[] }).education ?? existing?.education,
+    experienceMonths: (data as { experienceMonths?: number }).experienceMonths ?? existing?.experienceMonths,
+    resumeUrl: data.resumeUrl !== undefined ? data.resumeUrl : (existing?.resumeUrl ?? null),
+    resumeStoragePath:
+      data.resumeStoragePath !== undefined ? data.resumeStoragePath : (existing?.resumeStoragePath ?? null),
+    resumeFileId: data.resumeFileId !== undefined ? data.resumeFileId : (existing?.resumeFileId ?? null),
+    storageProvider: data.storageProvider !== undefined ? data.storageProvider : (existing?.storageProvider ?? null),
     updatedAt: new Date().toISOString(),
-    completedSteps: Math.max(completedSteps, getProfile()?.completedSteps ?? 0),
+    completedSteps: Math.max(completedSteps, existing?.completedSteps ?? 0),
   }
   localStorage.setItem(profileKey(user?.email), JSON.stringify(saved))
   void import('./authConfig').then(({ requireApiForAuth }) => {

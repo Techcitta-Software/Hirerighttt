@@ -87,6 +87,7 @@ export function CareerIntelligenceDashboard({
   skills = [],
   onRetake,
   onContinue,
+  embedded = false,
 }: Props) {
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState('')
@@ -94,6 +95,7 @@ export function CareerIntelligenceDashboard({
   const sc = result.scorecard
   const overall = clamp100(result.overall)
   const careerScore = normalizeOverall100(overall, sc?.careerScore)
+  const industryAlignment = clamp100(sc?.industryAlignment ?? result.resumeFitScore ?? careerScore)
 
   const tagFor = (score: number) =>
     score >= 75 ? 'Strong' : score >= 50 ? 'Moderate' : score >= 25 ? 'Developing' : 'Needs work'
@@ -253,7 +255,7 @@ export function CareerIntelligenceDashboard({
 
   const radarPoints = useMemo(() => {
     const center = 95
-    const maxR = 62
+    const maxR = 56
     return radarAxes
       .map((axis, i) => {
         const angle = (Math.PI * 2 * i) / radarAxes.length - Math.PI / 2
@@ -335,10 +337,12 @@ export function CareerIntelligenceDashboard({
               <span className={styles.metaLabel}>Interview Date</span>
               <span className={styles.metaValue}>{interviewDate}</span>
             </div>
-            <div className={styles.metaItem}>
-              <span className={styles.metaLabel}>Resume Visibility</span>
-              <span className={styles.metaValue}>Private · Not Shared</span>
-            </div>
+            {!embedded && (
+              <div className={styles.metaItem}>
+                <span className={styles.metaLabel}>Resume Visibility</span>
+                <span className={styles.metaValue}>Private · Not Shared</span>
+              </div>
+            )}
             <div className={styles.metaItem}>
               <span className={styles.metaLabel}>Career Track</span>
               <span className={styles.metaValue}>{displayRole}</span>
@@ -686,7 +690,8 @@ export function CareerIntelligenceDashboard({
         <div className={styles.card}>
           <div className={styles.cardTitle}>RESUME POSITIONING INTELLIGENCE™</div>
           <p className={styles.positioningNote}>
-            Your resume is kept private and not shared with recruiters. Strengthen visibility around:
+            {!embedded && 'Your resume is kept private and not shared with recruiters. '}
+            Strengthen visibility around:
           </p>
           <div className={styles.positioningChips}>
             {[
@@ -718,7 +723,7 @@ export function CareerIntelligenceDashboard({
                 stroke="#16a34a"
                 strokeWidth="6"
                 strokeDasharray={2 * Math.PI * 25}
-                strokeDashoffset={2 * Math.PI * 25 * (1 - careerScore / 100)}
+                strokeDashoffset={2 * Math.PI * 25 * (1 - industryAlignment / 100)}
                 strokeLinecap="round"
                 transform="rotate(-90 32 32)"
               />
@@ -731,7 +736,7 @@ export function CareerIntelligenceDashboard({
                 fontWeight="800"
                 fill="#141638"
               >
-                {careerScore}%
+                {industryAlignment}%
               </text>
             </svg>
             <div className={styles.insightsTwoCol}>

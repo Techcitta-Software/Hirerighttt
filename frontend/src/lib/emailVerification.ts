@@ -25,8 +25,21 @@ export async function sendEmailVerification(): Promise<{ alreadyVerified?: boole
   return (await res.json().catch(() => ({}))) as { alreadyVerified?: boolean }
 }
 
-/** Confirm the email with the token from the link. */
-export async function confirmEmailVerification(token: string): Promise<void> {
-  const res = await apiFetch('/api/email/verification/confirm', { method: 'POST', body: JSON.stringify({ token }) })
-  if (!res.ok) throw new Error(await readError(res, 'This link is invalid or has expired.'))
+const inflightVerifications = new Map<string, Promise<void>>()
+
+/** Confirm the email with the token from the link (deduplicated across StrictMode double-mounts). */
+export function confirmEmailVerification(token: string): Promise<void> {
+  const existing = inflightVerifications.get(token)
+  if (existing) return existing
+  const pending = (async () => {
+    const res = await apiFetch('/api/email/verification/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    })
+    if (!res.ok) throw new Error(await readError(res, 'This link is invalid or has expired.'))
+  })().finally(() => {
+    inflightVerifications.delete(token)
+  })
+  inflightVerifications.set(token, pending)
+  return pending
 }

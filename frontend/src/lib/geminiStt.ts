@@ -24,6 +24,8 @@ export type SttWsConfig = {
 export type GeminiSttContext = {
   role?: string
   question?: string
+  topic?: string
+  keywords?: readonly string[]
   skills?: readonly string[]
 }
 
@@ -198,6 +200,8 @@ export async function transcribeWithGemini(
   form.append('audio', blob, filename)
   if (context?.role) form.append('role', context.role)
   if (context?.question) form.append('question', context.question)
+  if (context?.topic) form.append('topic', context.topic)
+  if (context?.keywords?.length) form.append('keywords', JSON.stringify(context.keywords.slice(0, 20)))
   if (context?.skills?.length) form.append('skills', JSON.stringify(context.skills.slice(0, 20)))
 
   const timeoutSig =

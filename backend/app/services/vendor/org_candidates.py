@@ -649,7 +649,7 @@ async def list_organization_candidates(
         profiles_for_emails(db, batch_emails, omit_resume_text=summary)
 
     for app in org_apps:
-        if recruiter_job_ids and app.get("jobId") not in recruiter_job_ids:
+        if recruiter_job_ids is not None and app.get("jobId") not in recruiter_job_ids:
             continue
         add(_with_stored_interview(db, _record_from_application(app, db)))
 
@@ -750,10 +750,10 @@ async def list_organization_candidates(
         row
         for row in candidates
         if not _is_flagged(row, flagged)
-        and (not recruiter_job_ids or not row.get("jobId") or row.get("jobId") in recruiter_job_ids)
+        and (recruiter_job_ids is None or not row.get("jobId") or row.get("jobId") in recruiter_job_ids)
         and _matches_filters(row, filters)
     ]
-    if recruiter_job_ids:
+    if recruiter_job_ids is not None:
         # A recruiter sees only their own jobs' applications in the per-job list, too.
         candidates = [
             {**r, "applications": [x for x in r["applications"] if x.get("jobId") in recruiter_job_ids]}

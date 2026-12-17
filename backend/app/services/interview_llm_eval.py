@@ -53,9 +53,10 @@ FEEDBACK must be specific to this answer, never generic ("good answer", "could a
   step, trade-off, metric or outcome), in at most two sentences.
 - For an empty or no-real answer, say plainly that no answer was given or what was missing.
 "evidence" is the exact short phrase (max 12 words) you copied from the answer, or "" when there was no answer.
+"llmGenerated" is a boolean: set true ONLY if the answer strongly appears to be pasted or read verbatim from an AI/LLM (e.g., AI boilerplate like "As an AI", "Certainly! Here is...", markdown bullet lists, or robotic textbook essay phrasing like "Firstly... Furthermore... Moreover... In conclusion..." completely unlike natural spoken answers). Otherwise set false — do NOT mark normal structured human answers as true.
 
 Return ONLY valid JSON:
-{"answers":[{"index":1,"correctness":0-100,"depth":0-100,"communication":0-100,"evidence":"short quote","feedback":"one or two specific sentences"}]}"""
+{"answers":[{"index":1,"correctness":0-100,"depth":0-100,"communication":0-100,"llmGenerated":false,"evidence":"short quote","feedback":"one or two specific sentences"}]}"""
 
 NONTECH_EVAL_PARAGRAPH = """NON-TECHNICAL QUESTIONS (questionModel is "non_technical"): do not judge code, APIs, or tools. Naming React, Python, SQL, AWS, or any other technology adds nothing unless that exact word is in lookFor. Score the claim against lookFor: was this the situation asked for (correctness), what did THIS candidate personally do and what was the result (depth), and can a listener follow situation then action then result (communication). A fluent answer with no real situation, no personal action, and no result scores at most 50 for correctness and at most 35 for depth. However, if the candidate gives a clear, structured situation and personal action, do not under-score depth solely for missing a numeric metric. "I would" or "I will", when the question asks for something they already did, scores at most 60 for depth. 85 or above on any dimension requires a lookFor item the answer actually covers, plus a quote copied from the answer. For these items return evidence as {"correctness":{"quote":"","why":""},"depth":{"quote":"","why":""},"communication":{"quote":"","why":""}}: quote is at most 12 words copied from the answer, or empty; why is one sentence."""
 
@@ -155,6 +156,7 @@ async def evaluate_answers_with_llm(
                     "correctness": row.get("correctness"),
                     "depth": row.get("depth"),
                     "communication": row.get("communication"),
+                    "llmGenerated": row.get("llmGenerated") is True,
                     "feedback": row.get("feedback"),
                     "evidence": (
                         validated_evidence_quote(str(row.get("evidence") or ""), answer_by_index.get(idx, ""))

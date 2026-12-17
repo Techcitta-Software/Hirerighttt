@@ -17,6 +17,7 @@ import {
   activeFilterChips,
   experiencePresetId,
   filtersForApplicantSearch,
+  jobIdsOf,
   resultRangeLabel,
   searchApplicants,
   type ApplicantSort,
@@ -453,6 +454,13 @@ export function ApplicantsSearch({
   const result = useMemo(
     () => searchApplicants(indexed, effectiveFilters, sort, { now, jobTitles }),
     [indexed, effectiveFilters, sort, now, jobTitles],
+  )
+  const hasApplicantsInScope = useMemo(
+    () =>
+      mode === 'applications' && effectiveFilters.jobs.length > 0
+        ? indexed.some((r) => jobIdsOf(r.applicant).some((id) => effectiveFilters.jobs.includes(id)))
+        : applicants.length > 0,
+    [mode, effectiveFilters.jobs, indexed, applicants.length],
   )
 
   const pageCount = Math.max(1, Math.ceil(result.rows.length / APPLICANTS_PAGE_SIZE))
@@ -1106,7 +1114,7 @@ export function ApplicantsSearch({
                 </li>
               ))}
             </ul>
-          ) : result.rows.length === 0 && applicants.length === 0 ? (
+          ) : result.rows.length === 0 && !hasApplicantsInScope ? (
             <div className={`ds-empty ${styles.empty}`} data-testid="applicants-empty">
               <span className="ds-empty__icon" aria-hidden="true">
                 <HrIcon name="users" size={20} />
