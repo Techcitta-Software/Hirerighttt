@@ -85,6 +85,7 @@ export function CandidateApplyPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const lastExtractRef = useRef<ResumeExtract | null>(null)
+  const applySectionRef = useRef<HTMLDivElement | null>(null)
   const [applyConsent, setApplyConsent] = useState(false)
   const [atsSummary, setAtsSummary] = useState<{
     atsScore: number
@@ -390,6 +391,23 @@ export function CandidateApplyPage() {
     )
   }
 
+  function handleHeaderApply() {
+    if (atsSummary) {
+      navigate('/interview')
+      return
+    }
+    const target = applySectionRef.current
+    if (!target) return
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+    window.setTimeout(() => {
+      const focusable = target.querySelector<HTMLElement>(
+        signedInCandidate ? '#apply-phone, #apply-name' : 'button, a[href]',
+      )
+      focusable?.focus({ preventScroll: true })
+    }, reduced ? 0 : 280)
+  }
+
   return (
     <div className={styles.page}>
       <ApplyNav />
@@ -401,15 +419,23 @@ export function CandidateApplyPage() {
       >
         <section className={styles.card} aria-labelledby="apply-job-title">
           <header className={styles.jobHeader}>
-            <h1 id="apply-job-title" className={styles.title}>
-              {job.title}
-            </h1>
-            <p className={styles.company}>
-              <HrIcon name="building" size={16} />
-              <span>
-                {job.company} · Private job invitation
-              </span>
-            </p>
+            <div className={styles.jobHeaderMain}>
+              <h1 id="apply-job-title" className={styles.title}>
+                {job.title}
+              </h1>
+              <p className={styles.company}>
+                <HrIcon name="building" size={16} />
+                <span>
+                  {job.company} · Private job invitation
+                </span>
+              </p>
+            </div>
+            <div className={styles.jobHeaderAction}>
+              <button type="button" className={`${styles.primaryBtn} ${styles.applyHeaderBtn}`} onClick={handleHeaderApply}>
+                {atsSummary ? 'Continue to AI interview' : 'Apply now'}
+                <HrIcon name="arrow-right" size={16} />
+              </button>
+            </div>
           </header>
 
           <dl className={styles.facts}>
@@ -454,7 +480,8 @@ export function CandidateApplyPage() {
           )}
         </section>
 
-        {atsSummary ? (
+        <div id="apply-action-section" ref={applySectionRef} className={styles.applySectionAnchor}>
+          {atsSummary ? (
           <section className={styles.card} aria-labelledby="apply-result-title">
             <div className={styles.resultHeader}>
               <span className={styles.resultIcon} aria-hidden="true">
@@ -531,7 +558,7 @@ export function CandidateApplyPage() {
               Sign in to apply
             </h2>
             <p className={styles.sectionSub}>
-              Your application, resume and HireRighttt interview stay together in your candidate account. New
+              Your application, resume and FynTalent interview stay together in your candidate account. New
               here? Create a free account; after a short profile setup your application is sent automatically.
             </p>
             <div className={styles.actions}>
@@ -665,7 +692,7 @@ export function CandidateApplyPage() {
                   required
                 />
                 <span>
-                  I consent to HireRighttt sharing my name, contact details, and resume with the employer for this
+                  I consent to FynTalent sharing my name, contact details, and resume with the employer for this
                   job, and processing my data as described in the <Link to="/privacy">Privacy Policy</Link>.
                 </span>
               </label>
@@ -695,6 +722,7 @@ export function CandidateApplyPage() {
             </form>
           </section>
         )}
+        </div>
       </motion.main>
       <ApplyFooter />
     </div>

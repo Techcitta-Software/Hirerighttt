@@ -615,16 +615,37 @@ export function InterviewPage() {
   )
 
   const sessionIdRef = useRef<string | null>(null)
+  const draftTurnStateRef = useRef<{ sid: string; turn: number; restoring?: boolean } | null>(null)
+
+  useEffect(() => {
+    const sid = sessionIdRef.current
+    if (!sid || stage !== 'interview') {
+      draftTurnStateRef.current = null
+      return
+    }
+    const restored = loadAnswerDraft(sid, current)
+    if (restored.trim()) {
+      draftTurnStateRef.current = { sid, turn: current, restoring: true }
+      setDraft(restored)
+    } else {
+      draftTurnStateRef.current = { sid, turn: current, restoring: false }
+    }
+  }, [current, stage])
 
   useEffect(() => {
     const sid = sessionIdRef.current
     if (!sid || stage !== 'interview') return
+    const state = draftTurnStateRef.current
+    if (!state || state.sid !== sid || state.turn !== current) return
+    if (state.restoring) {
+      if (!draft.trim()) return
+      state.restoring = false
+    }
     if (draft.trim()) {
       saveAnswerDraft(sid, current, draft)
-      return
+    } else {
+      clearAnswerDraft(sid, current)
     }
-    const restored = loadAnswerDraft(sid, current)
-    if (restored.trim()) setDraft(restored)
   }, [draft, current, stage])
   const varietySeedRef = useRef<string>('')
   const totalTurnsRef = useRef(MAX_ADAPTIVE_QUESTIONS)
@@ -1047,11 +1068,16 @@ export function InterviewPage() {
       isAiSpeaking: () => aiSpeakingRef.current,
       preferGeminiStt: () => geminiSttReadyRef.current,
       allowLocalSttFallback: () => moonshineStt.getState().status === 'ready',
-      getTranscriptionContext: () => ({
-        role,
-        question: questionsRef.current[currentRef.current]?.text || '',
-        skills: targetJobRaw?.primarySkills?.length ? targetJobRaw.primarySkills : profileSkills,
-      }),
+      getTranscriptionContext: () => {
+        const curQ = questionsRef.current[currentRef.current]
+        return {
+          role,
+          question: curQ?.text || '',
+          topic: curQ?.topic || '',
+          keywords: (curQ as { keywords?: readonly string[] } | undefined)?.keywords,
+          skills: targetJobRaw?.primarySkills?.length ? targetJobRaw.primarySkills : profileSkills,
+        }
+      },
       onSpeechStart: (startedAt?: number) => {
         const now = typeof startedAt === 'number' && startedAt > 0 ? startedAt : Date.now()
         segmentStartedAtRef.current = now
@@ -2158,85 +2184,71 @@ export function InterviewPage() {
   }, [syncingReadinessProfile])
 
   async function startInterview() {
-    if (syncingReadinessProfile || !interviewReadiness.ready) {
-      setDeviceError(
-        interviewReadiness.ready
-          ? 'Checking your onboarding and resume profile...'
-          : interviewReadiness.message,
-      )
-      setStartRetryable(false)
-      setReadinessBlocked(true)
-      return
-    }
-    if (!streamReady) {
-      setDeviceError('Allow microphone access before joining the interview room.')
-      return
-    }
-    if (!skipCamera) {
-      if (faceStatus.issue === 'multi_person' || faceStatus.severity === 'ban') {
-        setDeviceError('More than one person detected — clear the frame to only you before joining.')
-        return
-      }
-      if (faceStatus.severity === 'block' || faceStatus.faceCount !== 1) {
-        setDeviceError(`Face check: sit where ${interviewerName} can see your face (move closer if you are far).`)
-        return
-      }
-      if (faceStatus.issue === 'looking_away' && !faceStatus.lookingForward) {
-        setDeviceError('Face the camera straight-on before joining.')
-        return
-      }
-    }
-    setStarting(true)
-    setDeviceError('')
-    finishingRef.current = false
-    setInterviewBanned(false)
-    setBanMessage('')
-    multiBanRef.current = 0
-    answersRef.current = []
-    savedAnswersRef.current = new Map()
-    ackedIndexRef.current = null
-    ackPlaybackRef.current = null
-    integrityRef.current = {
-      faceViolations: 0,
-      singlePersonOk: true,
-      maxFacesSeen: Math.max(1, faceStatus.faceCount),
-      multiplePeopleIncidents: 0,
-      multiplePeopleSeconds: 0,
-      sideLookWarnings: 0,
-      tooFarWarnings: 0,
-      banned: false,
-      // "Continue without camera" chosen explicitly: no "no face" penalty, the recruiter sees "camera off by choice".
-      cameraOffByChoice: skipCamera,
-    }
-    stopAllSpeech()
+    let enteredRoom = false
     try {
-      historyRef.current = []
-      interviewStartedAtRef.current = Date.now()
-      // Session + question batch may already be in flight from the waiting room (no extra UI for that).
-      // The voice model gets only a short wait at join: with browser speech available the room opens at once and
-      // switches to the on-device model at the next question once it is ready (it never blocks the join for 12 s).
-      setJoinPhase('session')
-      const voicePromise = prepareVoiceForRoom('join')
-      const ackWarmPromise =
-        voicePathPromiseRef.current ??
-        prepareInterviewVoice(ACK_LINES).catch(() => undefined)
-      const sessionPromise = beginLobbySessionPrep(lobbySessionKey, () =>
-        runLobbySessionPrep({
-          role,
-          level,
-          profile,
-          customJd,
-          targetJobRaw,
-          roleTrackExplicit: roleTrackExplicitRef.current,
-          interviewConsent,
-        }),
-      )
-      const preparedPayload = await sessionPromise
-      setJoinPhase('entering')
-      // Entering is what makes the interview count (free interview / paid credit), never the waiting room. It runs
-      // while the voice model finishes, not after it.
-      const sessionPayload = await enterPreparedSession(preparedPayload, () =>
-        beginLobbySessionPrep(lobbySessionKey, () =>
+      if (syncingReadinessProfile || !interviewReadiness.ready) {
+        setDeviceError(
+          interviewReadiness.ready
+            ? 'Checking your onboarding and resume profile...'
+            : interviewReadiness.message,
+        )
+        setStartRetryable(false)
+        setReadinessBlocked(true)
+        return
+      }
+      if (!streamReady) {
+        setDeviceError('Allow microphone access before joining the interview room.')
+        return
+      }
+      if (!skipCamera) {
+        if (faceStatus.issue === 'multi_person' || faceStatus.severity === 'ban') {
+          setDeviceError('More than one person detected — clear the frame to only you before joining.')
+          return
+        }
+        if (faceStatus.severity === 'block' || faceStatus.faceCount !== 1) {
+          setDeviceError(`Face check: sit where ${interviewerName} can see your face (move closer if you are far).`)
+          return
+        }
+        if (faceStatus.issue === 'looking_away' && !faceStatus.lookingForward) {
+          setDeviceError('Face the camera straight-on before joining.')
+          return
+        }
+      }
+      setStarting(true)
+      setDeviceError('')
+      finishingRef.current = false
+      setInterviewBanned(false)
+      setBanMessage('')
+      multiBanRef.current = 0
+      answersRef.current = []
+      savedAnswersRef.current = new Map()
+      ackedIndexRef.current = null
+      ackPlaybackRef.current = null
+      integrityRef.current = {
+        faceViolations: 0,
+        singlePersonOk: true,
+        maxFacesSeen: Math.max(1, faceStatus.faceCount),
+        multiplePeopleIncidents: 0,
+        multiplePeopleSeconds: 0,
+        sideLookWarnings: 0,
+        tooFarWarnings: 0,
+        banned: false,
+        // "Continue without camera" chosen explicitly: no "no face" penalty, the recruiter sees "camera off by choice".
+        cameraOffByChoice: skipCamera,
+      }
+      stopAllSpeech()
+      try {
+        historyRef.current = []
+        interviewStartedAtRef.current = Date.now()
+        // Session + question batch may already be in flight from the waiting room (no extra UI for that).
+        // The voice model gets only a short wait at join: with browser speech available the room opens at once and
+        // switches to the on-device model at the next question once it is ready (it never blocks the join for 12 s).
+        setJoinPhase('session')
+        const voicePromise = prepareVoiceForRoom('join')
+        const ackWarmPromise =
+          voicePathPromiseRef.current ??
+          prepareInterviewVoice(ACK_LINES).catch(() => undefined)
+        const sessionPromise = beginLobbySessionPrep(lobbySessionKey, () =>
           runLobbySessionPrep({
             role,
             level,
@@ -2246,111 +2258,131 @@ export function InterviewPage() {
             roleTrackExplicit: roleTrackExplicitRef.current,
             interviewConsent,
           }),
-        ),
-      )
-      setJoinPhase('voice')
-      const [voice] = await Promise.all([
-        voicePromise,
-        Promise.race([ackWarmPromise, new Promise((r) => window.setTimeout(r, 2500))]),
-      ])
-      if (!geminiSttReadyRef.current) {
-        void chooseGeminiSttPath().then((path) => {
-          if (path === 'gemini') {
-            geminiSttReadyRef.current = true
-            sttReadyRef.current = true
-            setGeminiSttReady(true)
-          }
+        )
+        const preparedPayload = await sessionPromise
+        setJoinPhase('entering')
+        // Entering is what makes the interview count (free interview / paid credit), never the waiting room. It runs
+        // while the voice model finishes, not after it.
+        const sessionPayload = await enterPreparedSession(preparedPayload, () =>
+          beginLobbySessionPrep(lobbySessionKey, () =>
+            runLobbySessionPrep({
+              role,
+              level,
+              profile,
+              customJd,
+              targetJobRaw,
+              roleTrackExplicit: roleTrackExplicitRef.current,
+              interviewConsent,
+            }),
+          ),
+        )
+        setJoinPhase('voice')
+        const [voice] = await Promise.all([
+          voicePromise,
+          Promise.race([ackWarmPromise, new Promise((r) => window.setTimeout(r, 2500))]),
+        ])
+        if (!geminiSttReadyRef.current) {
+          void chooseGeminiSttPath().then((path) => {
+            if (path === 'gemini') {
+              geminiSttReadyRef.current = true
+              sttReadyRef.current = true
+              setGeminiSttReady(true)
+            }
+          })
+        }
+        const { started, targetJob, mergedProfile } = sessionPayload
+        activeJobRef.current = targetJob
+        const nameFromProfile = displayNameFromSessionProfile(mergedProfile, candidateDisplayName)
+        if (nameFromProfile && nameFromProfile !== candidateDisplayName) {
+          setCandidateDisplayName(nameFromProfile)
+        }
+        adaptiveRef.current = started.adaptive !== false
+        budgetMinutesRef.current = started.jdFirst ? interviewDurationMinutes(targetJob, started.durationMinutes) : 0
+        sessionIdRef.current = started.sessionId
+        applyInterviewerSession(started.sessionId || null, started.persona ?? null)
+        varietySeedRef.current = started.varietySeed || varietySeedRef.current
+        totalTurnsRef.current =
+          started.total && started.total > 0
+            ? started.total
+            : started.questions?.length || MAX_ADAPTIVE_QUESTIONS
+        setQuestions(started.questions)
+        // Back after a reload / crash: same session, same questions, answers kept; continue where it stopped.
+        const resumePoint = resumePointFromStart(started)
+        resumedAtIndexRef.current = started.resumed ? resumePoint.current : -1
+        const hydratedAnswers = [...resumePoint.answers]
+        const hydratedSaved = new Map<number, string>()
+        resumePoint.answers.forEach((ans, idx) => {
+          if (ans && ans.trim()) hydratedSaved.set(idx, ans)
         })
-      }
-      const { started, targetJob, mergedProfile } = sessionPayload
-      activeJobRef.current = targetJob
-      const nameFromProfile = displayNameFromSessionProfile(mergedProfile, candidateDisplayName)
-      if (nameFromProfile && nameFromProfile !== candidateDisplayName) {
-        setCandidateDisplayName(nameFromProfile)
-      }
-      adaptiveRef.current = started.adaptive !== false
-      budgetMinutesRef.current = started.jdFirst ? interviewDurationMinutes(targetJob, started.durationMinutes) : 0
-      sessionIdRef.current = started.sessionId
-      applyInterviewerSession(started.sessionId || null, started.persona ?? null)
-      varietySeedRef.current = started.varietySeed || varietySeedRef.current
-      totalTurnsRef.current =
-        started.total && started.total > 0
-          ? started.total
-          : started.questions?.length || MAX_ADAPTIVE_QUESTIONS
-      setQuestions(started.questions)
-      // Back after a reload / crash: same session, same questions, answers kept; continue where it stopped.
-      const resumePoint = resumePointFromStart(started)
-      resumedAtIndexRef.current = started.resumed ? resumePoint.current : -1
-      const hydratedAnswers = [...resumePoint.answers]
-      const hydratedSaved = new Map<number, string>()
-      resumePoint.answers.forEach((ans, idx) => {
-        if (ans && ans.trim()) hydratedSaved.set(idx, ans)
-      })
-      if (started.sessionId) {
-        for (const [idx, queuedAns] of getQueuedAnswersMap(started.sessionId)) {
-          hydratedAnswers[idx] = queuedAns
-          if (queuedAns.trim()) hydratedSaved.set(idx, queuedAns)
+        if (started.sessionId) {
+          for (const [idx, queuedAns] of getQueuedAnswersMap(started.sessionId)) {
+            hydratedAnswers[idx] = queuedAns
+            if (queuedAns.trim()) hydratedSaved.set(idx, queuedAns)
+          }
+          void flushInterviewAnswerOutbox(started.sessionId)
         }
-        void flushInterviewAnswerOutbox(started.sessionId)
-      }
-      answersRef.current = hydratedAnswers
-      savedAnswersRef.current = hydratedSaved
-      historyRef.current = resumePoint.history
-      setCurrent(resumePoint.current)
-      setLobbyNotice('')
-      setDraft('')
-      setResult(null)
-      setRecordingUrl(null)
-      // Without browser speech, a still-loading voice model means typed answers until it is ready.
-      setShowTypeFallback(!speechSupported || (voice === 'fallback' && !webSpeechSupported))
-      if (recordingConsent && !sessionIdRef.current) throw new Error('We could not connect to your interview. Please reconnect before starting a recording.')
+        answersRef.current = hydratedAnswers
+        savedAnswersRef.current = hydratedSaved
+        historyRef.current = resumePoint.history
+        setCurrent(resumePoint.current)
+        setLobbyNotice('')
+        setDraft('')
+        setResult(null)
+        setRecordingUrl(null)
+        // Without browser speech, a still-loading voice model means typed answers until it is ready.
+        setShowTypeFallback(!speechSupported || (voice === 'fallback' && !webSpeechSupported))
+        if (recordingConsent && !sessionIdRef.current) throw new Error('We could not connect to your interview. Please reconnect before starting a recording.')
 
-      markInterviewStartedFlag()
-      void markCandidateOnboardingCompleteAfterInterview()
-      setStage('interview')
-      reviewRef.current = new ReviewEventTracker({ externalMultiPerson: true })
-      multiPersonRef.current = new MultiPersonMonitor(onMultiPersonIncident)
-      setMultiPersonActive(false)
-      interviewStartedAtRef.current = Date.now()
-      // This epoch is also the recording timeline origin.
-      if (streamRef.current && recordingConsent && isServerInterviewSession(sessionIdRef.current)) {
-        const ok = recorderRef.current.start(streamRef.current)
-        setIsRecording(ok)
-        if (!ok) {
-          console.warn('[InterviewPage] recording unavailable in this browser — answers still score')
+        markInterviewStartedFlag()
+        void markCandidateOnboardingCompleteAfterInterview()
+        setStage('interview')
+        enteredRoom = true
+        reviewRef.current = new ReviewEventTracker({ externalMultiPerson: true })
+        multiPersonRef.current = new MultiPersonMonitor(onMultiPersonIncident)
+        setMultiPersonActive(false)
+        interviewStartedAtRef.current = Date.now()
+        // This epoch is also the recording timeline origin.
+        if (streamRef.current && recordingConsent && isServerInterviewSession(sessionIdRef.current)) {
+          const ok = recorderRef.current.start(streamRef.current)
+          setIsRecording(ok)
+          if (!ok) {
+            console.warn('[InterviewPage] recording unavailable in this browser — answers still score')
+          }
+        } else if (streamRef.current && recordingConsent) {
+          console.warn('[InterviewPage] interview server unreachable — session not recorded, answers still score')
         }
-      } else if (streamRef.current && recordingConsent) {
-        console.warn('[InterviewPage] interview server unreachable — session not recorded, answers still score')
-      }
 
-      window.setTimeout(() => attachStream(roomVideoRef.current), 50)
-      window.setTimeout(() => attachStream(roomVideoRef.current), 300)
-    } catch (err) {
-      if (err instanceof InterviewBookedError || (err instanceof Error && err.name === INTERVIEW_BOOKED_ERROR)) {
-        // A booked slot that has not opened (enforced by the server in every tab): show the lock and countdown.
-        invalidateLobbySessionPrep()
-        const booked = err as InterviewBookedError
-        if (storeBookingLock(booked.booking, booked.serverNow)) setBookingVersion((v) => v + 1)
-        setStartRetryable(false)
-        setDeviceError(booked.message)
-        return
+        window.setTimeout(() => attachStream(roomVideoRef.current), 50)
+        window.setTimeout(() => attachStream(roomVideoRef.current), 300)
+      } catch (err) {
+        if (err instanceof InterviewBookedError || (err instanceof Error && err.name === INTERVIEW_BOOKED_ERROR)) {
+          // A booked slot that has not opened (enforced by the server in every tab): show the lock and countdown.
+          invalidateLobbySessionPrep()
+          const booked = err as InterviewBookedError
+          if (storeBookingLock(booked.booking, booked.serverNow)) setBookingVersion((v) => v + 1)
+          setStartRetryable(false)
+          setDeviceError(booked.message)
+          return
+        }
+        const paymentRequired = err instanceof Error && err.name === RETAKE_PAYMENT_REQUIRED_ERROR
+        const blockedByReadiness =
+          err instanceof Error &&
+          (err.name === RESUME_REQUIRED_ERROR || err.name === ONBOARDING_INCOMPLETE_ERROR)
+        setRetakePaymentRequired(paymentRequired)
+        setReadinessBlocked(blockedByReadiness)
+        setStartRetryable(!paymentRequired && !blockedByReadiness)
+        // Never developer text (API keys, "Failed to fetch") in front of the candidate.
+        setDeviceError(
+          (paymentRequired || blockedByReadiness) && err instanceof Error
+            ? err.message
+            : candidateStartErrorMessage(err),
+        )
+      } finally {
+        setStarting(false)
+        setJoinPhase('')
       }
-      const paymentRequired = err instanceof Error && err.name === RETAKE_PAYMENT_REQUIRED_ERROR
-      const blockedByReadiness =
-        err instanceof Error &&
-        (err.name === RESUME_REQUIRED_ERROR || err.name === ONBOARDING_INCOMPLETE_ERROR)
-      setRetakePaymentRequired(paymentRequired)
-      setReadinessBlocked(blockedByReadiness)
-      setStartRetryable(!paymentRequired && !blockedByReadiness)
-      // Never developer text (API keys, "Failed to fetch") in front of the candidate.
-      setDeviceError(
-        (paymentRequired || blockedByReadiness) && err instanceof Error
-          ? err.message
-          : candidateStartErrorMessage(err),
-      )
     } finally {
-      setStarting(false)
-      setJoinPhase('')
+      if (!enteredRoom) exitInterviewFullscreen()
     }
   }
 
@@ -3354,6 +3386,11 @@ export function InterviewPage() {
       {connectionNotice && stage === 'interview' && (
         <p role="status" aria-live="polite" className="ds-alert ds-alert--warning">
           {connectionNotice}
+        </p>
+      )}
+      {deviceError && stage === 'interview' && (
+        <p role="alert" className={styles.deviceError}>
+          {deviceError}
         </p>
       )}
       <AnimatePresence mode="wait">

@@ -16,7 +16,14 @@ from app.db.store import (
     save_db as persist_db,
     save_session_token,
 )
-from app.db.finders import find_organization, find_plan, find_user, memberships_for_user, subscription_for_org
+from app.db.finders import (
+    find_organization,
+    find_plan,
+    find_user,
+    memberships_for_user,
+    prime_user_and_tenant,
+    subscription_for_org,
+)
 from app.node_config import config
 from app.server import ratelimit
 
@@ -349,10 +356,17 @@ async def require_employer_tenant(request: Request, db: dict[str, Any]) -> dict 
     from fastapi import HTTPException
 
     email = await require_auth_email(request)
-    user = await asyncio.to_thread(find_user, db, email=email)
+
+    def _load() -> tuple[dict | None, dict[str, Any]]:
+        prime_user_and_tenant(db, email)
+        u = find_user(db, email=email)
+        if not u or u.get("role") != "employer":
+            return u, {}
+        return u, tenant_context_for_user(db, u)
+
+    user, tenant = await asyncio.to_thread(_load)
     if not user or user.get("role") != "employer":
         raise HTTPException(status_code=403, detail="Employer account required.")
-    tenant = await asyncio.to_thread(tenant_context_for_user, db, user)
     org = tenant.get("organization")
     if not org or not org.get("id"):
         raise HTTPException(status_code=403, detail="No organization linked to this employer account.")

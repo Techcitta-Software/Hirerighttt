@@ -83,7 +83,7 @@ export async function apiSessionStatus(): Promise<'valid' | 'invalid' | 'offline
     return 'valid'
   }
   try {
-    const me = (await apiMe()) as { user?: { email?: string } }
+    const me = (await apiMe({ lite: true })) as { user?: { email?: string } }
     const tokenEmail = me.user?.email?.trim().toLowerCase()
     if (!tokenEmail || tokenEmail !== expected) {
       if (tokenEmail && getApiToken()) {

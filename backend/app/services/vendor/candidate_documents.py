@@ -68,7 +68,7 @@ def assert_vendor_may_view_candidate_documents(
     linked_app = any(
         str(a.get("organizationId") or "") == str(organization_id or "")
         and str(a.get("candidateEmail") or "").lower() == email
-        and (not recruiter_job_ids or a.get("jobId") in recruiter_job_ids)
+        and (recruiter_job_ids is None or a.get("jobId") in recruiter_job_ids)
         for a in employer_apps_for_candidate(db, email)
     )
     if linked_app:
@@ -76,7 +76,7 @@ def assert_vendor_may_view_candidate_documents(
     linked_session = any(
         str(s.get("organizationId") or "") == str(organization_id or "")
         and str(s.get("email") or "").lower() == email
-        and (not recruiter_job_ids or s.get("jobId") in recruiter_job_ids)
+        and (recruiter_job_ids is None or s.get("jobId") in recruiter_job_ids)
         for s in sessions_for_email(db, email)
     )
     if linked_session:

@@ -228,7 +228,7 @@ export function ContactPage() {
               <div className={styles.formIntro}>
                 <h2 className={styles.formHeading}>
                   {isDemo
-                    ? 'See HireRighttt in action'
+                    ? 'See FynTalent in action'
                     : isComplaint
                       ? 'File a formal complaint'
                       : 'Get candidate or billing help'}
@@ -385,7 +385,7 @@ export function ContactPage() {
                         }}
                       />
                       <span>
-                        I consent to HireRighttt processing my contact details to reply to this enquiry, as outlined in
+                        I consent to FynTalent processing my contact details to reply to this enquiry, as outlined in
                         the{' '}
                         <Link to="/privacy" className={styles.inlineLink}>
                           Privacy Policy
@@ -559,7 +559,7 @@ export function ContactPage() {
                 </p>
                 <p className={styles.quickLinksRow}>
                   <Link to="/why" className={styles.inlineLink}>
-                    Why HireRighttt <span aria-hidden="true">→</span>
+                    Why FynTalent <span aria-hidden="true">→</span>
                   </Link>
                   <span aria-hidden="true">·</span>
                   <Link to="/privacy" className={styles.inlineLink}>

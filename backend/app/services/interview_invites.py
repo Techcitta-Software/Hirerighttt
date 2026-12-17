@@ -12,8 +12,11 @@ from app.services.mail_service import send_mail, smtp_configured
 
 # How long after the slot starts the candidate can still join. 15 minutes leaves room for signing in and a
 # camera check (5 minutes made late-by-a-little candidates miss their interview).
-configured_join = int(os.environ.get("INVITE_JOIN_WINDOW_MINUTES") or 15)
-INVITE_JOIN_WINDOW_MINUTES = min(30, max(1, configured_join if configured_join == configured_join else 15))
+try:
+    configured_join = int(os.environ.get("INVITE_JOIN_WINDOW_MINUTES") or 15)
+except ValueError:
+    configured_join = 15
+INVITE_JOIN_WINDOW_MINUTES = min(30, max(1, configured_join))
 
 
 def invite_join_window_end(scheduled_start: datetime | str, join_minutes: int = INVITE_JOIN_WINDOW_MINUTES) -> datetime:
@@ -195,9 +198,14 @@ def public_app_origin(request_origin: str | None = None) -> str:
             return explicit
     if request_origin:
         return request_origin.rstrip("/")
-    if os.environ.get("NODE_ENV") != "production":
-        from app.node_config import config
+    from app.node_config import config, is_prod_like
 
+    is_prod = (
+        is_prod_like
+        or os.environ.get("NODE_ENV") == "production"
+        or (os.environ.get("ENVIRONMENT") or "").strip().lower() in ("production", "staging")
+    )
+    if not is_prod:
         for origin in config.cors_origins:
             configured = _origin_of(origin, require_root=True)
             if configured:
@@ -255,7 +263,7 @@ def build_interview_invite_email(**kwargs) -> dict[str, str]:
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f3ff;padding:24px 12px;">
 <tr><td align="center">
 <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e5ef;">
-<tr><td style="background:#251e6d;padding:22px 28px;color:#ffffff;font-size:22px;font-weight:700;">HireRighttt</td></tr>
+<tr><td style="background:#251e6d;padding:22px 28px;color:#ffffff;font-size:22px;font-weight:700;">FynTalent</td></tr>
 <tr><td style="padding:28px;">
 <p style="margin:0 0 14px;font-size:16px;">{greeting}</p>
 <p style="margin:0 0 14px;font-size:16px;line-height:1.55;">You have been invited to complete a short AI interview for {role_line}{from_line}. The questions are based on your own resume, so there is nothing to prepare beyond being yourself.</p>

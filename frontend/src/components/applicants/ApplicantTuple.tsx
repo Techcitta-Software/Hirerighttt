@@ -123,7 +123,7 @@ export const ApplicantTuple = memo(function ApplicantTuple({
 
   return (
     <article
-      className={`${styles.tuple} ${active ? styles.tupleActive : ''} ${selected ? styles.tupleSelected : ''}`}
+      className={`${styles.tuple} ${directory ? styles.tupleCard : ''} ${active ? styles.tupleActive : ''} ${selected ? styles.tupleSelected : ''}`}
       aria-labelledby={`tuple-name-${a.id}`}
       aria-current={active ? 'true' : undefined}
       onClick={onCardClick}
@@ -132,6 +132,17 @@ export const ApplicantTuple = memo(function ApplicantTuple({
       <label className={styles.tupleCheck}>
         <input type="checkbox" checked={selected} onChange={() => onToggleSelect(a.id)} aria-label={`Select ${name}`} />
       </label>
+
+      {directory ? (
+        <span className={styles.avatarBadge} aria-hidden="true">
+          {(name || 'C')
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((p) => p[0]?.toUpperCase() || '')
+            .join('') || 'C'}
+        </span>
+      ) : null}
 
       <div className={styles.tupleMain}>
         <h3 className={styles.tupleHead}>

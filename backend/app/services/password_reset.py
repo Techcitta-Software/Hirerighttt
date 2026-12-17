@@ -90,15 +90,15 @@ def reset_email_content(name: str, link: str) -> tuple[str, str, str]:
     """Return (subject, html, text) for the reset email."""
     safe_name = html.escape(name or "there")
     safe_link = html.escape(link, quote=True)
-    subject = "Reset your HireRighttt password"
+    subject = "Reset your FynTalent password"
     body_html = f"""<div style="font-family:Nunito,Segoe UI,Arial,sans-serif;color:#141638;max-width:520px;margin:0 auto;padding:24px">
   <h1 style="font-size:20px;margin:0 0 12px">Reset your password</h1>
-  <p style="color:#363b5c;line-height:1.6;margin:0 0 20px">Hi {safe_name}, we received a request to reset the password for your HireRighttt account. This link works once and expires in {TOKEN_TTL_MINUTES} minutes.</p>
+  <p style="color:#363b5c;line-height:1.6;margin:0 0 20px">Hi {safe_name}, we received a request to reset the password for your FynTalent account. This link works once and expires in {TOKEN_TTL_MINUTES} minutes.</p>
   <p style="margin:0 0 24px"><a href="{safe_link}" style="display:inline-block;background:#5046e5;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Choose a new password</a></p>
   <p style="color:#5f6686;font-size:13px;line-height:1.6;margin:0">If you didn't ask for this, you can ignore this email; your password won't change.</p>
 </div>"""
     text = (
-        f"Hi {name or 'there'},\n\nReset your HireRighttt password here (works once, expires in "
+        f"Hi {name or 'there'},\n\nReset your FynTalent password here (works once, expires in "
         f"{TOKEN_TTL_MINUTES} minutes):\n{link}\n\nIf you didn't ask for this, ignore this email."
     )
     return subject, body_html, text

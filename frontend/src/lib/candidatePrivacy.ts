@@ -42,11 +42,11 @@ export function accountExportFileName(email: string | undefined, now = new Date(
   const who = (email || 'account').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   const pad = (n: number) => String(n).padStart(2, '0')
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`  // the user's own date, not UTC
-  return `hirerighttt-data-${who}-${day}.json`
+  return `fyntalent-data-${who}-${day}.json`
 }
 
 export function buildAccountExport(me: unknown, now = new Date()): string {
-  return JSON.stringify({ exportedAt: now.toISOString(), source: 'HireRighttt', ...(me as object) }, null, 2)
+  return JSON.stringify({ exportedAt: now.toISOString(), source: 'FynTalent', ...(me as object) }, null, 2)
 }
 
 /** Downloads the signed-in candidate's data as JSON. */
@@ -66,6 +66,6 @@ export async function downloadMyData(): Promise<void> {
 
 /** Account deletion is handled by support (there is no self-serve delete API yet): prefilled contact form. */
 export function accountDeletionRequestPath(email: string | undefined): string {
-  const message = `Please delete my HireRighttt account${email ? ` (${email})` : ''} and the data linked to it.`
+  const message = `Please delete my FynTalent account${email ? ` (${email})` : ''} and the data linked to it.`
   return `/contact?message=${encodeURIComponent(message)}`
 }

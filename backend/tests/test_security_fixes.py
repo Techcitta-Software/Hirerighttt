@@ -600,3 +600,52 @@ def test_job_alerts_only_for_jobs_shown_on_the_matched_board():
     alerts = {a["jobId"] for a in list_candidate_job_alerts(db, "c@x.com")}
     board = {j["id"] for j in apply_candidate_job_scope(db, "c@x.com", list_open_jobs(db), "matched")["jobs"]}
     assert alerts == {"j-open"} and alerts <= board
+
+
+def test_signup_rejects_admin_email(env):
+    client, _db, _ = env
+    res = client.post(
+        "/api/signup",
+        json={
+            "name": "Admin",
+            "email": "admin@hirerighttt.com",
+            "password": "Password123!",
+            "phone": "+14155550199",
+        },
+    )
+    assert res.status_code == 403
+
+
+def test_recruiter_with_zero_jobs_does_not_see_teammates_org_candidates():
+    from app.services.vendor.org_candidates import list_organization_candidates
+
+    db = {
+        "users": [
+            {"id": "u-cand", "email": "cand@example.com", "role": "jobseeker", "status": "active"},
+            {"id": "u-a1", "email": "rec-a1@a.com", "role": "employer", "status": "active"},
+            {"id": "u-a2", "email": "rec-a2@a.com", "role": "employer", "status": "active"},
+        ],
+        "organizationMembers": [
+            {"userId": "u-a1", "organizationId": "org-a", "role": "recruiter"},
+            {"userId": "u-a2", "organizationId": "org-a", "role": "recruiter"},
+        ],
+        "jobs": [
+            {"id": "job-a1", "organizationId": "org-a", "title": "A role", "createdByUserId": "u-a1", "status": "open"},
+        ],
+        "employerApplications": [
+            {"id": "app-a", "organizationId": "org-a", "jobId": "job-a1", "candidateEmail": "cand@example.com"},
+        ],
+        "interviewSessions": {},
+        "profiles": {},
+    }
+    res = asyncio.run(
+        list_organization_candidates(
+            db,
+            "org-a",
+            "",
+            {"scope": "org"},
+            {"createdByUserId": "u-a2"},
+        )
+    )
+    assert res["total"] == 0
+    assert res["candidates"] == []

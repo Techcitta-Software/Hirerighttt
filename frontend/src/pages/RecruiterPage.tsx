@@ -152,7 +152,7 @@ function HeroFilm() {
       className={styles.film}
     >
       <div className={styles.filmTop}>
-        <span className={styles.filmBrand}>HireRighttt · Employer preview</span>
+        <span className={styles.filmBrand}>FynTalent · Employer preview</span>
         <span className={styles.filmSampleTag}>Illustrative</span>
       </div>
 
@@ -404,7 +404,7 @@ export function RecruiterPage() {
                 </h2>
               </div>
               <p className={styles.sectionAside}>
-                Keep your own hiring bar. HireRighttt adds structured depth before your live interview.
+                Keep your own hiring bar. FynTalent adds structured depth before your live interview.
               </p>
             </div>
 

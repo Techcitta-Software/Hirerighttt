@@ -2,17 +2,17 @@ import { apiFetch } from './api'
 
 export type ContactMode = 'demo' | 'support' | 'complaint'
 
-export const CONTACT_SUPPORT_EMAIL = 'support@hirerighttt.com'
+export const CONTACT_SUPPORT_EMAIL = 'support@fyntalent.com'
 export const CONTACT_MAX_NAME = 120
 export const CONTACT_MAX_EMAIL = 200
 export const CONTACT_MAX_MESSAGE = 4000
 export const CONTACT_MIN_MESSAGE = 5
 
-export const DEMO_DEFAULT_MESSAGE = 'I would like to book a demo of HireRighttt for our organization.'
+export const DEMO_DEFAULT_MESSAGE = 'I would like to book a demo of FynTalent for our organization.'
 
 export const DEMO_PRESETS = new Set<string>([
-  'I would like to book a demo of HireRighttt.',
-  'I would like to book a demo of HireRighttt for our organization.',
+  'I would like to book a demo of FynTalent.',
+  'I would like to book a demo of FynTalent for our organization.',
 ])
 
 export function nextMessageForModeSwitch(currentMessage: string, nextMode: ContactMode): string {

@@ -197,3 +197,142 @@ def test_non_technical_heuristic_does_not_bonus_engineering_tools() -> None:
     tech_react = compute_heuristic_rubric_scores(technical, with_react, {})
     tech_plain = compute_heuristic_rubric_scores(technical, without_react, {})
     assert tech_react["depth"] == tech_plain["depth"] + 12
+
+
+def test_structured_okay_answer_reaches_good_band() -> None:
+    """A clear, structured, on-topic spoken answer without exhaustive metrics should land around 65+, not ~53."""
+    structured_q1 = (
+        "First, an index in PostgreSQL uses a B-tree structure so the query planner can look up rows directly "
+        "instead of scanning the whole table. However, every write operation also has to update the index, "
+        "so too many indexes can slow down inserts and updates."
+    )
+    structured_q2 = (
+        "In my project, API latency was high because of repeated database calls. First I profiled the endpoints, "
+        "then I added Redis caching for frequently read data, which made the responses noticeably faster."
+    )
+    result = _score([structured_q1, structured_q2])
+    assert all(a["score"] >= 65 for a in result["answers"]), result["answers"]
+
+
+def test_paraphrased_answer_is_not_flagged_off_topic() -> None:
+    from app.services.answer_quality import assess_answer_quality
+
+    q = {"text": "Describe a challenging optimization you handled recently.", "topic": "Performance", "keywords": []}
+    ans = (
+        "In my previous service, we had a slow checkout endpoint. First I profiled the database queries, "
+        "then I optimized the join and added caching so the request completed much faster."
+    )
+    quality = assess_answer_quality(q, ans, {"skills": []})
+    assert "off_topic" not in quality["flags"]
+
+
+def test_llm_eval_strips_hallucinated_evidence(monkeypatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.services import interview_llm_eval as ev
+
+    async def fake_generate(**kwargs):
+        return SimpleNamespace(
+            text=(
+                '{"answers":[{"index":1,"correctness":72,"depth":68,"communication":75,'
+                '"evidence":"this quote was hallucinated","feedback":"Clear explanation of indexing."}]}'
+            )
+        )
+
+    monkeypatch.setattr(ev, "gemini_configured", lambda: True)
+    monkeypatch.setattr(ev, "generate_content", fake_generate)
+
+    out = asyncio.run(
+        ev.evaluate_answers_with_llm(
+            questions=[{"text": "How do indexes work?", "category": "Technical"}],
+            answers=["First, an index speeds up reads by avoiding a full table scan."],
+            ctx={"skills": ["PostgreSQL"], "jobs": [], "resumeSnippet": ""},
+            role="Backend Engineer",
+            level="3 years",
+        )
+    )
+    assert out is not None
+    assert out[1]["evidence"] == ""
+    assert out[1]["correctness"] == 72
+
+
+def test_llm_generated_answer_detected_and_halved() -> None:
+    from app.services.answer_quality import looks_like_llm_generated
+    from app.services.interview_agent import _analyze_answer_detailed, summarize_profile
+
+    ctx = summarize_profile(PROFILE, "Priya Nair")
+
+    human = (
+        "First, an index in PostgreSQL uses a B-tree structure so the query planner can look up rows directly "
+        "instead of scanning the whole table. However, every write operation also has to update the index."
+    )
+    assert not looks_like_llm_generated(human)
+
+    ai_boilerplate = (
+        "Certainly! Here is a comprehensive overview of PostgreSQL indexes. Firstly, B-tree indexes speed up "
+        "read queries. Furthermore, they play a crucial role in query optimization. In conclusion, indexing is key."
+    )
+    assert looks_like_llm_generated(ai_boilerplate)
+
+    q = QUESTIONS[0]
+    # 50% baseline answer flagged as llmGenerated -> cut in half to 25%
+    fifty = _analyze_answer_detailed(
+        q,
+        human,
+        ctx,
+        llm_row={"correctness": 50, "depth": 50, "communication": 50, "llmGenerated": True, "feedback": "Basic."},
+    )
+    assert fifty["llmGenerated"] is True
+    assert "llm_generated" in fifty["qualityFlags"]
+    assert fifty["score"] == 25
+
+    # 100% answer flagged as llmGenerated -> never full marks (cut in half / capped at 50)
+    hundred = _analyze_answer_detailed(
+        q,
+        ai_boilerplate,
+        ctx,
+        llm_row={"correctness": 100, "depth": 100, "communication": 100, "llmGenerated": False, "feedback": "Detailed."},
+    )
+    assert hundred["llmGenerated"] is True
+    assert hundred["score"] <= 50
+
+
+def test_merge_rubric_scores_requires_all_three_finite_scores() -> None:
+    from app.services.interview_rubric_scoring import merge_rubric_scores
+
+    heuristic = {"depth": 40, "communication": 55, "roleSkillsFit": 60}
+    for bad_llm in (
+        {"correctness": True, "depth": 80, "communication": 80, "feedback": "Ok"},
+        {"correctness": 80, "depth": float("nan"), "communication": 80, "feedback": "Ok"},
+        {"correctness": 80, "depth": 80, "feedback": "Partial"},
+    ):
+        out = merge_rubric_scores(heuristic, bad_llm)
+        assert out["source"] == "heuristic"
+        assert out["correctness"] is None
+        assert out["depth"] == 40 and out["communication"] == 55
+        assert out["feedback"] == bad_llm["feedback"]
+
+    good = merge_rubric_scores(heuristic, {"correctness": 82, "depth": 75, "communication": 70, "feedback": "Solid."})
+    assert good["source"] == "llm"
+    assert good["correctness"] == 82 and good["feedback"] == "Solid."
+
+
+def test_trusted_answers_uses_analysis_flags_and_zero_correctness_zeroes_role_fit() -> None:
+    from app.services.interview_agent import _analyze_answer_detailed, _trusted_answers, summarize_profile
+
+    ctx = summarize_profile(PROFILE, "Priya Nair")
+    q = QUESTIONS[0]
+    good_ans = "PostgreSQL B-tree indexes speed up lookups while slowing down writes."
+    trusted = _trusted_answers([q], [good_ans], ctx, analyses=[{"qualityFlags": ["llm_generated"]}])
+    assert trusted == [""]
+
+    analyzed = _analyze_answer_detailed(
+        q,
+        "I enjoy working with teams and learning new things every day at work.",
+        ctx,
+        llm_row={"correctness": 0, "depth": 10, "communication": 20, "feedback": "Off topic."},
+        role_skills=["PostgreSQL"],
+    )
+    fit_row = next(r for r in analyzed["rubrics"] if r["id"] == "roleSkillsFit")
+    assert fit_row["score"] == 0

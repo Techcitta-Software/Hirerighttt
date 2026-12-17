@@ -146,7 +146,7 @@ export async function payForRetake(prefill: { name?: string; email?: string; con
       order_id: order.orderId,
       amount: order.amount,
       currency: order.currency,
-      name: 'HireRighttt',
+      name: 'FynTalent',
       description: 'AI interview retake',
       prefill,
       handler: (resp: RazorpaySuccess) => resolve(resp),

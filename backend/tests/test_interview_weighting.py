@@ -118,6 +118,19 @@ def test_end_to_end_same_result_whether_unanswered_questions_are_sent_or_not():
     assert only_one["overall"] == all_sent["overall"]
 
 
+def test_jd_first_planned_slots_and_unanswered_dimension_denominator():
+    assert w.planned_slots(False, jd_first=True) == {"technical": 6, "other": 3}
+    jd_qs = [{"planSlot": f"slot-{i}", "category": "Technical", "focus": "jd-first"} for i in range(6)]
+    jd_qs += [{"planSlot": f"other-{i}", "category": "Experience", "focus": "structured-project"} for i in range(3)]
+    ans_list = [analysis(80, [{"id": "communication", "score": 80}]) | {"answer": "Solid answer."}]
+    ans_list += [analysis(0, [{"id": "communication", "score": None}]) | {"answer": "(no response provided)"}]
+    out = w.compute_weighted_score(questions=jd_qs, analyses=ans_list, fresher=False, role_fit_score=50)
+    assert out["model"]["plannedQuestions"] == 9
+    comm = next(d["score"] for d in out["dimensions"] if d["id"] == "communication")
+    # Unanswered question keeps its weight in denominator: 15*80 / (6*15 + 3*10 -> capped at 90)
+    assert comm < 20
+
+
 def test_end_to_end_a_full_set_of_good_answers_scores_much_higher():
     answers = [LONG] * 6 + [""]
     full = run(FRESHER_PLAN, answers)

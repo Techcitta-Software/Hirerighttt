@@ -274,7 +274,8 @@ async def generate_content(
         for model, idx in order:
             if idx in skip_keys_this_call or model in skip_models_this_call or (idx, model) in skip_pairs_this_call:
                 continue
-            if attempts and time.time() - started >= budget:
+            remaining = budget - (time.time() - started)
+            if attempts and remaining <= 0.05:
                 _health.last_error = (_health.last_error or "") + " (time budget reached)"
                 break
             attempts += 1
@@ -282,7 +283,6 @@ async def generate_content(
             request_body = body
             if thinking_cfg:
                 request_body = {**body, "generationConfig": {**generation, "thinkingConfig": thinking_cfg}}
-            remaining = budget - (time.time() - started)
             try:
                 async with _llm_gate():
                     res = await asyncio.wait_for(
@@ -292,7 +292,7 @@ async def generate_content(
                             json=request_body,
                             **per_request,
                         ),
-                        timeout=max(2.0, min(timeout, remaining)),  # never outlive the call's total budget
+                        timeout=max(0.05, min(timeout, remaining)),  # never outlive the call's total budget
                     )
                     if thinking_cfg and res.status_code == 400:
                         err_text = str(getattr(res, "text", "") or "").lower()
@@ -300,11 +300,14 @@ async def generate_content(
                             # This model does not accept the thinking setting: remember that and resend without it.
                             _no_thinking_config.add(model)
                             logger.info("Model %s rejected thinkingConfig; calling it without", model)
-                            res = await http.post(
-                                f"{API_ROOT}/{model}:generateContent",
-                                headers={"Content-Type": "application/json", "x-goog-api-key": keys[idx]},
-                                json=body,
-                                **per_request,
+                            res = await asyncio.wait_for(
+                                http.post(
+                                    f"{API_ROOT}/{model}:generateContent",
+                                    headers={"Content-Type": "application/json", "x-goog-api-key": keys[idx]},
+                                    json=body,
+                                    **per_request,
+                                ),
+                                timeout=max(0.05, budget - (time.time() - started)),
                             )
             except Exception as err:  # network error / timeout: try the next combination
                 _health.last_error = f"key {idx + 1} / {model}: {type(err).__name__}"
@@ -451,11 +454,14 @@ async def _hedge_attempt(
                 if "thinking" in err_text or "invalid argument" in err_text:
                     _no_thinking_config.add(model)
                     logger.info("Model %s rejected thinkingConfig; calling it without", model)
-                    res = await http.post(
-                        f"{API_ROOT}/{model}:generateContent",
-                        headers={"Content-Type": "application/json", "x-goog-api-key": keys[key_index]},
-                        json=body,
-                        **per_request,
+                    res = await asyncio.wait_for(
+                        http.post(
+                            f"{API_ROOT}/{model}:generateContent",
+                            headers={"Content-Type": "application/json", "x-goog-api-key": keys[key_index]},
+                            json=body,
+                            **per_request,
+                        ),
+                        timeout=max(0.05, timeout),
                     )
     except Exception as err:
         _health.last_error = f"key {key_index + 1} / {model}: {type(err).__name__}"
@@ -546,8 +552,6 @@ async def generate_content_hedged(
     launched_at = time.monotonic()
 
     def launch_one(model: str, idx: int) -> None:
-        nonlocal launched_at
-        launched_at = time.monotonic()
         inflight.append(
             (
                 asyncio.create_task(
@@ -568,9 +572,10 @@ async def generate_content_hedged(
         )
 
     def launch() -> None:
-        nonlocal next_i
+        nonlocal next_i, launched_at
         if next_i >= len(pairs) or time.monotonic() >= deadline:
             return
+        launched_at = time.monotonic()
         model, idx = pairs[next_i]
         next_i += 1
         launch_one(model, idx)
@@ -604,8 +609,11 @@ async def generate_content_hedged(
                     winner = result
             if winner is not None:
                 return winner
+            now_ts = time.time()
             for _task, model in finished:
                 extras = failover.get(model) or []
+                while extras and not _pair_ready(model, extras[0], now_ts):
+                    extras.pop(0)
                 if extras:
                     launch_one(model, extras.pop(0))
                 elif next_i < len(pairs) and time.monotonic() < deadline:

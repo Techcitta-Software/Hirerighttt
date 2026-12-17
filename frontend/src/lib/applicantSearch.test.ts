@@ -84,7 +84,11 @@ describe('keyword query', () => {
 
   it('requires every word, accepts either side of OR and drops excluded words', () => {
     expect(ids(run({ keywords: 'react typescript' }))).toEqual(['ana'])
+    expect(ids(run({ keywords: 'react, typescript' }))).toEqual(['ana'])
+    expect(ids(run({ keywords: 'Ananya, React' }))).toEqual(['ana'])
     expect(ids(run({ keywords: 'python OR vue' })).sort()).toEqual(['rah', 'vik'])
+    expect(ids(run({ keywords: '(python OR vue) AND NOT typescript' })).sort()).toEqual(['rah', 'vik'])
+    expect(ids(run({ keywords: 'react NOT angular' })).sort()).toEqual(['ana', 'rah', 'vik'])
     // Divya mentions Angular, so she is left out (the others have React on the resume or in the interview).
     expect(ids(run({ keywords: 'react -angular' })).sort()).toEqual(['ana', 'rah', 'vik'])
   })

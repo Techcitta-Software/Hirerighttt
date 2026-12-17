@@ -30,7 +30,7 @@ const CANDIDATE_RETAKE_FEATURES = [
   'Updated 360° Scorecard and role matches',
   'Single-person camera check (no biometric facial ID)',
   'Razorpay INR checkout (UPI, cards, NetBanking)',
-  'Technical help at support@hirerighttt.com',
+  'Technical help at support@fyntalent.com',
 ] as const
 
 const ORG_WORKSPACE_FEATURES = [
@@ -148,7 +148,7 @@ const FAQS = [
   },
   {
     q: 'What if a technical issue disrupts a paid retake?',
-    a: 'Use our Contact page or email support@hirerighttt.com with your session details so our team can assist.',
+    a: 'Use our Contact page or email support@fyntalent.com with your session details so our team can assist.',
   },
   {
     q: 'What payment methods are supported?',
@@ -437,8 +437,8 @@ export function PricingPage() {
 
               <p className={styles.paymentStrip}>
                 No recurring subscriptions · HMAC-verified Razorpay INR checkout · Billing support at{' '}
-                <a href="mailto:support@hirerighttt.com" className={styles.inlineLink}>
-                  support@hirerighttt.com
+                <a href="mailto:support@fyntalent.com" className={styles.inlineLink}>
+                  support@fyntalent.com
                 </a>
               </p>
             </div>

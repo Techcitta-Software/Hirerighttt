@@ -60,15 +60,25 @@ export function VendorDashboardPage() {
       setLoading(true)
       setError('')
       try {
-        // The session check is itself an API request, so no separate /api/health ping first.
-        if (!(await ensureApiSession())) {
-          throw new Error('Could not reach the server. Check your connection and try again.')
+        const loadData = () =>
+          Promise.all([
+            fetchVendorJobs(),
+            fetchOrganizationCandidates({ scope: 'org', summary: true }),
+          ])
+        let jobsRes: Awaited<ReturnType<typeof fetchVendorJobs>>
+        let candidatesRes: Awaited<ReturnType<typeof fetchOrganizationCandidates>>
+        try {
+          // Send data requests right away using the active cookie/token instead of waiting on a serial /api/me check.
+          ;[jobsRes, candidatesRes] = await loadData()
+        } catch (firstErr) {
+          const status = (firstErr as Error & { status?: number })?.status
+          const isAuthErr = status === 401 || /401|unauthorized/i.test(firstErr instanceof Error ? firstErr.message : '')
+          if (!isAuthErr) throw firstErr
+          if (!(await ensureApiSession())) {
+            throw new Error('Could not reach the server. Check your connection and try again.')
+          }
+          ;[jobsRes, candidatesRes] = await loadData()
         }
-        // scope=org: only this organisation's own candidates (not the platform-wide talent pool).
-        const [jobsRes, candidatesRes] = await Promise.all([
-          fetchVendorJobs(),
-          fetchOrganizationCandidates({ scope: 'org' }),
-        ])
         if (cancelled) return
         setJobs(jobsRes.jobs)
         // Keep the client-side filter as a safety net (older APIs ignore scope=org).

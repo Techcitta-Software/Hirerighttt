@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -77,18 +78,32 @@ _WHY_NONE = "No specific situation, action, or result was stated."
 
 STRUCTURE_SIGNALS = [
     "for example",
+    "for instance",
     "first",
+    "second",
     "then",
+    "next",
     "finally",
+    "initially",
+    "after that",
+    "specifically",
     "as a result",
     "because",
+    "therefore",
+    "so that",
+    "instead",
+    "however",
+    "the reason",
     "situation",
     "task",
     "action",
     "result",
+    "outcome",
     "so i",
     "which led",
     "in the end",
+    "in my project",
+    "in my experience",
 ]
 
 
@@ -212,7 +227,7 @@ def _communication_score(text: str, lower: str, word_count: int) -> tuple[int, i
     structure_hits = sum(1 for s in STRUCTURE_SIGNALS if s in lower)
     clarity_band = _word_count_band_score(word_count)
     filler_penalty = 10 if re.search(r"\b(um+|uh+|like,|you know)\b", text, re.I) else 0
-    communication = _clamp(clarity_band * 0.55 + min(100, (structure_hits / 3) * 100) * 0.45 - filler_penalty)
+    communication = _clamp(clarity_band * 0.60 + min(100, (structure_hits / 2) * 100) * 0.40 - filler_penalty)
     if word_count < 8:
         communication = min(communication, 20)
     return communication, structure_hits
@@ -288,6 +303,8 @@ def _heuristic_non_technical(question: dict[str, Any], answer: str) -> dict[str,
     if word_count >= 60:
         correctness += 15
     correctness += round(ratio * 40)
+    if ownership and not hypothetical:
+        correctness += 8
     if stakeholder:
         correctness += 10
     if word_count < 10:
@@ -305,6 +322,8 @@ def _heuristic_non_technical(question: dict[str, Any], answer: str) -> dict[str,
         depth += 16
     if len(ownership) >= 2:
         depth += 8
+    if word_count >= 35 and ownership and not hypothetical:
+        depth += 6
     if word_count >= 20 and not ownership:
         depth -= 12
     if has_number:
@@ -313,6 +332,8 @@ def _heuristic_non_technical(question: dict[str, Any], answer: str) -> dict[str,
         depth += 16
     if structure_hits >= 2:
         depth += 12
+    elif structure_hits == 1:
+        depth += 6
     if word_count >= 40 and not ownership and not has_number and not has_outcome_word:
         depth = min(depth, 35)
     if hypothetical:
@@ -377,15 +398,20 @@ def compute_heuristic_rubric_scores(question: dict[str, Any], answer: str, ctx: 
     )
     has_tools = bool(
         re.search(
-            r"\b(react|node|python|sql|aws|docker|typescript|java|kafka|postgres|kubernetes|api|microservice)\b",
+            r"\b(react|node|python|sql|aws|docker|typescript|java|kafka|postgres|postgresql|kubernetes|api|microservice|"
+            r"redis|mongodb|mysql|graphql|rest|git|terraform|linux|fastapi|django|flask|spring|next\.?js|"
+            r"grpc|rabbitmq|spark|pandas|pytorch|tensorflow|llm|rag|vector|caching|indexing)\b",
             text,
             re.I,
         )
     )
     outcome_words = len(re.findall(r"\b(built|shipped|led|fixed|designed|implemented|delivered|migrated|owned)\b", text, re.I))
+    communication, structure_hits = _communication_score(text, lower, word_count)
     depth = 22
+    if word_count >= 25:
+        depth += 10
     if word_count >= 35:
-        depth += 18
+        depth += 8
     if word_count >= 60:
         depth += 12
     if has_numbers:
@@ -394,11 +420,11 @@ def compute_heuristic_rubric_scores(question: dict[str, Any], answer: str, ctx: 
         depth += 16
     if has_tools:
         depth += 12
+    if structure_hits >= 1:
+        depth += 8
     depth += min(18, outcome_words * 4)
     depth += min(12, len(skills_hit) * 4)
     depth = _clamp(depth)
-
-    communication, _structure_hits = _communication_score(text, lower, word_count)
 
     profile = classify_question_scoring_profile(question)
     return {
@@ -412,36 +438,34 @@ def compute_heuristic_rubric_scores(question: dict[str, Any], answer: str, ctx: 
     }
 
 
+def _valid_score(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
 def merge_rubric_scores(heuristic: dict[str, Any], llm: dict[str, Any] | None) -> dict[str, Any]:
-    if not llm:
+    feedback = _clean(llm.get("feedback")) or None if isinstance(llm, dict) else None
+    if (
+        isinstance(llm, dict)
+        and _valid_score(llm.get("correctness"))
+        and _valid_score(llm.get("depth"))
+        and _valid_score(llm.get("communication"))
+    ):
         return {
-            "correctness": None,
-            "depth": _clamp(heuristic["depth"]),
-            "communication": _clamp(heuristic["communication"]),
+            "correctness": _clamp(llm["correctness"]),
+            "depth": _clamp(llm["depth"]),
+            "communication": _clamp(llm["communication"]),
             "roleSkillsFit": heuristic.get("roleSkillsFit"),
-            "feedback": None,
-            "source": "heuristic",
+            "feedback": feedback,
+            "source": "llm",
         }
 
-    correctness = (
-        _clamp(llm["correctness"]) if isinstance(llm.get("correctness"), (int, float)) else None
-    )
-    depth = (
-        _clamp(llm["depth"]) if isinstance(llm.get("depth"), (int, float)) else _clamp(heuristic["depth"])
-    )
-    communication = (
-        _clamp(llm["communication"])
-        if isinstance(llm.get("communication"), (int, float))
-        else _clamp(heuristic["communication"])
-    )
-    feedback = _clean(llm.get("feedback")) or None
     return {
-        "correctness": correctness,
-        "depth": depth,
-        "communication": communication,
+        "correctness": None,
+        "depth": _clamp(heuristic["depth"]),
+        "communication": _clamp(heuristic["communication"]),
         "roleSkillsFit": heuristic.get("roleSkillsFit"),
         "feedback": feedback,
-        "source": "llm",
+        "source": "heuristic",
     }
 
 

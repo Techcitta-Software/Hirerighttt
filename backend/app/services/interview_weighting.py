@@ -36,8 +36,10 @@ MIN_ROLE_FIT_WEIGHT = 10.0
 _CLOSING_FOCUS = ("structured-closing", "pending-closing")
 
 
-def planned_slots(fresher: bool) -> dict[str, int]:
+def planned_slots(fresher: bool, *, jd_first: bool = False) -> dict[str, int]:
     """Scored questions an interview is meant to have (the closing question is not scored)."""
+    if jd_first:
+        return {"technical": 6, "other": 3}
     return {"technical": 3, "other": 3 if fresher else 4}
 
 
@@ -71,7 +73,8 @@ def compute_weighted_score(
             continue
         answered.append({"index": i, "question": q, "analysis": a, "technical": is_technical(q)})
 
-    plan = planned_slots(fresher)
+    jd_first = any((q or {}).get("planSlot") for q in questions)
+    plan = planned_slots(fresher, jd_first=jd_first)
     got_tech = sum(1 for x in answered if x["technical"])
     got_other = len(answered) - got_tech
     # Missing questions are counted against the WHOLE plan. The model decides whether a follow-up is "technical" or
@@ -135,7 +138,12 @@ def compute_weighted_score(
             weight = w_tech if x["technical"] else w_other
             value = next((r.get("score") for r in (x["analysis"].get("rubrics") or []) if r.get("id") == rid), None)
             if value is None:
-                denominator -= weight  # this dimension was not evaluated for that question
+                if str(x["analysis"].get("answer") or "").strip().lower() not in (
+                    "",
+                    "(no response provided)",
+                    "no response provided",
+                ):
+                    denominator -= weight  # this dimension was not evaluated for that question
                 continue
             seen = True
             numerator += weight * int(value)

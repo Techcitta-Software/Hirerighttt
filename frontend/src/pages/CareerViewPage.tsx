@@ -367,7 +367,7 @@ export function CareerViewPage() {
 
               <div className={styles.reportPaper} id="report-panel" role="tabpanel" aria-labelledby={`tab-${topic}`} tabIndex={0}>
                 <div className={styles.paperHead}>
-                  <span>HireRighttt / Career view</span>
+                  <span>FynTalent / Career view</span>
                   <strong>{String(topicIndex + 1).padStart(2, '0')} — 06</strong>
                   <span>Illustrative report</span>
                 </div>

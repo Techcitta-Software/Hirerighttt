@@ -54,7 +54,7 @@ describe('single-page structured interview report', () => {
     const html = renderReport(result)
     expect(html).toContain('data-testid="single-page-report"')
     expect(html).toContain('AI-Powered Career Intelligence Dashboard')
-    expect(html).toContain('HIRERIGHTTT CAREER SCORE™')
+    expect(html).toContain('FYNTALENT CAREER SCORE™')
     expect(html).toContain('72')
     expect(html).toContain('/ 100')
     expect(html).toContain('SCORE BAND EXPLANATION')
@@ -105,5 +105,21 @@ describe('single-page structured interview report', () => {
     expect(html).toContain('INTERVIEW PERFORMANCE SUMMARY')
     expect(html).toContain('Node.js')
     expect(html).toContain('★★★★☆')
+  })
+
+  it('renders low scores like 20 / 100 cleanly with download exclusions and centered SVG baselines', () => {
+    const lowScoreResult: InterviewResult = {
+      ...result,
+      overall: 20,
+      scorecard: {
+        ...result.scorecard!,
+        careerScore: 20,
+      },
+    }
+    const html = renderReport(lowScoreResult)
+    expect(html).toContain('>20<')
+    expect(html).toContain('>/ 100<')
+    expect(html).toContain('data-download-exclude')
+    expect(html).toContain('dominant-baseline="central"')
   })
 })

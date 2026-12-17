@@ -1111,7 +1111,14 @@ class UnitOfWork(dict):
         _ensure_schema(self.database_url)
         pool = _ensure_pool(self.database_url)
         with pool.connection() as conn:
-            return list(conn.execute(sql, params).fetchall())
+            was_autocommit = conn.autocommit
+            if not was_autocommit:
+                conn.autocommit = True
+            try:
+                return list(conn.execute(sql, params).fetchall())
+            finally:
+                if not was_autocommit and not conn.closed:
+                    conn.autocommit = False
 
     def list(self, name: str) -> EntityList:
         return self._collection(name)

@@ -7,8 +7,10 @@ it falls back to scanning the in-memory lists, so behaviour is identical either 
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
+from app.data.cache import cached_rows
 from app.db.uow import UnitOfWork
 
 
@@ -187,7 +189,121 @@ def subscription_for_org(db: Any, org_id: Any) -> dict | None:
     return rows[0] if rows else None
 
 
+_TS_FIELDS = (
+    "created_at",
+    "updated_at",
+    "joined_at",
+    "trial_ends_at",
+    "current_period_start",
+    "current_period_end",
+)
+
+
+def _normalize_pg_json_row(row: dict | None) -> dict | None:
+    if not isinstance(row, dict):
+        return None
+    out = dict(row)
+    for k in _TS_FIELDS:
+        v = out.get(k)
+        if isinstance(v, str) and v:
+            try:
+                dt = datetime.fromisoformat(v)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                out[k] = dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            except ValueError:
+                pass
+    return out
+
+
+def prime_user_and_tenant(db: Any, email: Any) -> None:
+    """Load user + memberships + organizations + subscriptions in ONE query on UnitOfWork."""
+    em = _norm(email)
+    uow = _uow(db)
+    if uow is None or not em or uow.list("users").is_fully_loaded():
+        return
+    user_memo = ("users", "SELECT * FROM users WHERE email = %s", repr((em,)))
+    if user_memo in uow.fetched:
+        return
+    rows = uow.query(
+        """SELECT row_to_json(u) AS u, row_to_json(m) AS m, row_to_json(o) AS o, row_to_json(s) AS s
+           FROM users u
+           LEFT JOIN organization_members m ON m.user_id = u.id
+           LEFT JOIN organizations o ON o.id = m.organization_id
+           LEFT JOIN organization_subscriptions s ON s.organization_id = o.id
+           WHERE u.email = %s
+           ORDER BY m.joined_at ASC""",
+        (em,),
+    )
+    if not rows:
+        uow.fetched[user_memo] = []
+        return
+    u_raw = _normalize_pg_json_row(rows[0].get("u"))
+    if u_raw is None:
+        return
+    tracked_users = uow.list("users").track_rows([u_raw])
+    uow.fetched[user_memo] = tracked_users
+    uid = str(u_raw.get("id") or "")
+
+    m_rows: list[dict] = []
+    o_rows: dict[str, dict] = {}
+    s_rows: dict[str, dict] = {}
+    for r in rows:
+        m = _normalize_pg_json_row(r.get("m"))
+        if m and m.get("id"):
+            m_rows.append(m)
+        o = _normalize_pg_json_row(r.get("o"))
+        if o and o.get("id"):
+            o_rows[str(o["id"])] = o
+        s = _normalize_pg_json_row(r.get("s"))
+        if s and s.get("organization_id"):
+            s_rows[str(s["organization_id"])] = s
+
+    if uid and not uow.list("organizationMembers").is_fully_loaded():
+        m_memo = (
+            "organizationMembers",
+            "SELECT * FROM organization_members WHERE user_id = %s ORDER BY joined_at ASC",
+            repr((uid,)),
+        )
+        uow.fetched[m_memo] = uow.list("organizationMembers").track_rows(m_rows)
+    if o_rows and not uow.list("organizations").is_fully_loaded():
+        for oid, o_row in o_rows.items():
+            o_memo = ("organizations", "SELECT * FROM organizations WHERE id = %s", repr((oid,)))
+            uow.fetched[o_memo] = uow.list("organizations").track_rows([o_row])
+    if not uow.list("organizationSubscriptions").is_fully_loaded():
+        for oid in o_rows:
+            s_memo = (
+                "organizationSubscriptions",
+                "SELECT * FROM organization_subscriptions WHERE organization_id = %s",
+                repr((oid,)),
+            )
+            s_row = s_rows.get(oid)
+            uow.fetched[s_memo] = uow.list("organizationSubscriptions").track_rows([s_row] if s_row else [])
+
+
+@cached_rows
+def _cached_subscription_plans(database_url: str) -> list[dict]:
+    from app.db.store import _ensure_pool, _ensure_schema
+    from app.db.uow import _plan_obj
+
+    _ensure_schema(database_url)
+    pool = _ensure_pool(database_url)
+    with pool.connection() as conn:
+        was_autocommit = conn.autocommit
+        if not was_autocommit:
+            conn.autocommit = True
+        try:
+            rows = conn.execute("SELECT * FROM subscription_plans ORDER BY sort_order ASC").fetchall()
+        finally:
+            if not was_autocommit and not conn.closed:
+                conn.autocommit = False
+    return [_plan_obj(r) for r in rows]
+
+
 def all_plans(db: Any) -> list[dict]:
+    uow = _uow(db)
+    if uow is not None and not uow.list("subscriptionPlans").is_fully_loaded():
+        return _cached_subscription_plans(uow.database_url)
     return list(db.get("subscriptionPlans") or [])  # a handful of rows
 
 
@@ -301,11 +417,24 @@ def employer_apps_for_job(db: Any, job_id: Any) -> list[dict]:
     return [a for a in uow.list("employerApplications").tracked() if a.get("jobId") == jid]
 
 
-def employer_apps_for_org(db: Any, org_id: Any) -> list[dict]:
+def employer_apps_for_org(db: Any, org_id: Any, *, omit_resume_text: bool = False) -> list[dict]:
     oid = str(org_id or "")
     uow = _uow(db)
     if uow is None or uow.list("employerApplications").is_fully_loaded():
         return [a for a in (db.get("employerApplications") or []) if a.get("organizationId") == oid]
+    if omit_resume_text:
+        from app.db.uow import _employer_app_obj
+
+        rows = uow.query(
+            """SELECT id, organization_id, job_id, candidate_email, candidate_user_id, status,
+                      CASE WHEN data IS NULL THEN '{}'::jsonb ELSE data - 'resumeText' END AS data,
+                      applied_at
+               FROM employer_applications
+               WHERE organization_id = %s
+               ORDER BY applied_at DESC""",
+            (oid,),
+        )
+        return [_employer_app_obj(r) for r in rows]
     _fetch(uow, "employerApplications", "SELECT * FROM employer_applications WHERE organization_id = %s ORDER BY applied_at DESC", (oid,))
     return [a for a in uow.list("employerApplications").tracked() if a.get("organizationId") == oid]
 
@@ -394,18 +523,54 @@ def applications_for_job(db: Any, job_id: str) -> dict[str, list]:
     return {r["email"]: table[r["email"]] for r in rows if r["email"] in table}
 
 
-def sessions_for_org(db: Any, org_id: Any, limit: int = 2000) -> list[dict]:
+def sessions_for_org(db: Any, org_id: Any, limit: int = 2000, *, summary_only: bool = False) -> list[dict]:
     oid = str(org_id or "")
     sessions = db.get("interviewSessions") or {}
     uow = _uow(db)
     if uow is None:
         return [s for s in sessions.values() if isinstance(s, dict) and str(s.get("organizationId") or "") == oid]
+    if summary_only:
+        rows = uow.query(
+            """SELECT session_id,
+                      jsonb_strip_nulls(
+                        jsonb_build_object(
+                          'sessionId', COALESCE(data->>'sessionId', session_id),
+                          'email', data->'email',
+                          'organizationId', data->'organizationId',
+                          'jobId', data->'jobId',
+                          'applicationId', data->'applicationId',
+                          'status', data->'status',
+                          'startedAt', data->'startedAt',
+                          'completedAt', data->'completedAt',
+                          'lastActivityAt', data->'lastActivityAt',
+                          'createdAt', data->'createdAt',
+                          'result', CASE
+                            WHEN jsonb_typeof(data->'result') = 'object' THEN
+                              (data->'result') - 'transcript' - 'history' - 'qaHistory' - 'conversation'
+                            ELSE data->'result'
+                          END
+                        )
+                      ) AS data
+               FROM interview_sessions
+               WHERE organization_id = %s
+               ORDER BY updated_at DESC
+               LIMIT %s""",
+            (oid, limit),
+        )
+        primed = [
+            {**(r["data"] or {}), "sessionId": r["session_id"]} for r in rows if isinstance(r.get("data"), dict)
+        ]
+        uow.fetched[("sessions_for_org_summary", oid)] = primed
+        uow.fetched[("sessions_for_org_summary_complete", oid)] = len(rows) < limit
+        return primed
     table = uow.keyed("interviewSessions")
     rows = uow.query(
         "SELECT session_id, data FROM interview_sessions WHERE organization_id = %s ORDER BY updated_at DESC LIMIT %s",
         (oid, limit),
     )
-    return [table.prime(r["session_id"], r["data"]) for r in rows]
+    primed = [table.prime(r["session_id"], r["data"]) for r in rows]
+    uow.fetched[("sessions_for_org_complete", oid)] = len(rows) < limit
+    return primed
 
 
 def latest_session_status_for_emails(db: Any, org_id: Any, emails: list[str]) -> dict[str, str]:
@@ -425,6 +590,25 @@ def latest_session_status_for_emails(db: Any, org_id: Any, emails: list[str]) ->
                 "stamp": max(str(s.get(k) or "") for k in ("lastActivityAt", "completedAt", "startedAt", "createdAt")),
             }
             for s in (db.get("interviewSessions") or {}).values()
+            if isinstance(s, dict) and str(s.get("organizationId") or "") == oid
+        ]
+    elif uow.fetched.get(("sessions_for_org_summary_complete", oid)):
+        rows = [
+            {
+                "email": str(s.get("email") or "").strip().lower(),
+                "status": str(s.get("status") or ""),
+                "stamp": max(str(s.get(k) or "") for k in ("lastActivityAt", "completedAt", "startedAt", "createdAt")),
+            }
+            for s in uow.fetched[("sessions_for_org_summary", oid)]
+        ]
+    elif uow.fetched.get(("sessions_for_org_complete", oid)):
+        rows = [
+            {
+                "email": str(s.get("email") or "").strip().lower(),
+                "status": str(s.get("status") or ""),
+                "stamp": max(str(s.get(k) or "") for k in ("lastActivityAt", "completedAt", "startedAt", "createdAt")),
+            }
+            for s in uow.keyed("interviewSessions")._values.values()
             if isinstance(s, dict) and str(s.get("organizationId") or "") == oid
         ]
     else:
@@ -467,7 +651,7 @@ def recruiter_member_user_ids(db: Any, user_ids: list[Any]) -> set[str]:
     return {str(r["user_id"]) for r in rows}
 
 
-def profiles_for_emails(db: Any, emails: list[Any]) -> dict[str, dict]:
+def profiles_for_emails(db: Any, emails: list[Any], *, omit_resume_text: bool = False) -> dict[str, dict]:
     wanted = sorted({_norm(e) for e in emails if e})
     profiles = db.get("profiles") or {}
     uow = _uow(db)
@@ -476,7 +660,13 @@ def profiles_for_emails(db: Any, emails: list[Any]) -> dict[str, dict]:
     table = uow.keyed("profiles")
     missing = [e for e in wanted if e not in table._values and e not in table._missing]
     if missing:
-        for r in uow.query("SELECT email, data FROM profiles WHERE email = ANY(%s)", (missing,)):
+        sql = (
+            "SELECT email, CASE WHEN data IS NULL THEN '{}'::jsonb ELSE data - 'resumeText' END AS data "
+            "FROM profiles WHERE email = ANY(%s)"
+            if omit_resume_text
+            else "SELECT email, data FROM profiles WHERE email = ANY(%s)"
+        )
+        for r in uow.query(sql, (missing,)):
             table.prime(r["email"], r["data"])
         for e in missing:
             if e not in table._values:

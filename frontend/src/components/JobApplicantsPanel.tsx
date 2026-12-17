@@ -73,7 +73,7 @@ export function JobApplicantsPanel({ rows, loading, onViewDocument, onOpenApplic
         <p className="ds-empty__title">No applications yet</p>
         <p className="ds-empty__body">
           Share the job link, or wait for candidates to apply from the job board. Each applicant appears here with
-          their resume-to-JD ATS score and HireRighttt interview score.
+          their resume-to-JD ATS score and FynTalent interview score.
         </p>
       </div>
     )
@@ -95,7 +95,7 @@ export function JobApplicantsPanel({ rows, loading, onViewDocument, onOpenApplic
           <dd className="ds-num">{summary.avgAts ?? '—'}</dd>
         </div>
         <div className={styles.stat}>
-          <dt>Avg HireRighttt score</dt>
+          <dt>Avg FynTalent score</dt>
           <dd className="ds-num">{summary.avgInterview ?? '—'}</dd>
         </div>
       </dl>
@@ -123,9 +123,9 @@ export function JobApplicantsPanel({ rows, loading, onViewDocument, onOpenApplic
           </select>
         </label>
         <label className={styles.filterField}>
-          <span>HireRighttt score</span>
+          <span>FynTalent score</span>
           <select
-            aria-label="HireRighttt score"
+            aria-label="FynTalent score"
             value={String(f.interview)}
             onChange={(e) => {
               const v = e.target.value
@@ -167,7 +167,7 @@ export function JobApplicantsPanel({ rows, loading, onViewDocument, onOpenApplic
             <option value="rank">Top applicants</option>
             <option value="ats">Best ATS score</option>
             <option value="jd">Best JD match</option>
-            <option value="interview">Best HireRighttt score</option>
+            <option value="interview">Best FynTalent score</option>
             <option value="newest">Newest</option>
           </select>
         </label>
@@ -213,7 +213,7 @@ export function JobApplicantsPanel({ rows, loading, onViewDocument, onOpenApplic
                   JD match
                 </th>
                 <th scope="col" className={styles.num}>
-                  HireRighttt score
+                  FynTalent score
                 </th>
                 <th scope="col">Matched skills</th>
                 <th scope="col">Status</th>
@@ -259,7 +259,7 @@ export function JobApplicantsPanel({ rows, loading, onViewDocument, onOpenApplic
                         <span className={styles.muted}>Not interviewed</span>
                       ) : (
                         <>
-                          <ScoreCell value={iv} label="HireRighttt score" />
+                          <ScoreCell value={iv} label="FynTalent score" />
                           <span
                             className={styles.ivSource}
                             title={

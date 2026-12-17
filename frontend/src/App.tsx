@@ -98,8 +98,8 @@ function RedirectToCandidates() {
 }
 
 const ROUTE_TITLES: Record<string, string> = {
-  '/': 'HireRighttt — AI interviews that prove skills',
-  '/why': 'Why HireRighttt?',
+  '/': 'FynTalent — AI interviews that prove skills',
+  '/why': 'Why FynTalent?',
   '/pricing': 'Pricing',
   '/career-view': '360° Report',
   '/solutions': 'Solutions',
@@ -210,7 +210,7 @@ function AnimatedRoutes() {
   useEffect(() => {
     const title = routeTitle(location.pathname)
     if (!title) return
-    document.title = title.startsWith('HireRighttt') ? title : `${title} · HireRighttt`
+    document.title = title.startsWith('FynTalent') ? title : `${title} · FynTalent`
   }, [location.pathname])
 
   return (

@@ -65,24 +65,24 @@
   --font-weight-bold: 700;
   --font-weight-extrabold: 800;
 
-  /* ── Page & Dashboard backgrounds (plain white foundation) ── */
-  --color-bg-page: #faf9ff;
-  --color-bg-dashboard: #faf9ff;
+  /* ── Page & Dashboard backgrounds (Hero-matched light ice-blue foundation) ── */
+  --color-bg-page: #f4f8ff;
+  --color-bg-dashboard: #f4f8ff;
   --color-bg-surface: #ffffff;
   --color-bg-app-nav: #ffffff;
-  --dash-bg: #faf9ff;
-  --employer-bg: #faf9ff;
-  --app-shell-bg: #faf9ff;
+  --dash-bg: #f4f8ff;
+  --employer-bg: #f4f8ff;
+  --app-shell-bg: #f4f8ff;
 
   /* ── Text colors ── */
-  --color-text-primary: #141638;
-  --color-text-secondary: #363b5c;
-  --color-text-muted: #5f6686;
-  --color-text-subtle: #5f6686;
+  --color-text-primary: #071c63;
+  --color-text-secondary: #22356b;
+  --color-text-muted: #526492;
+  --color-text-subtle: #526492;
   --color-text-inverse: #ffffff;
-  /* Brand gradient (purple → blue) — single source for accents */
-  --hr-brand-gradient-start: #5046e5;
-  --hr-brand-gradient-end: #4f95ff;
+  /* Brand gradient (electric cobalt → bright cyan, matching FynTalent Hero & Logo) */
+  --hr-brand-gradient-start: #2563eb;
+  --hr-brand-gradient-end: #38bdf8;
   --hr-brand-gradient-angle: 90deg;
   --hr-brand-gradient: linear-gradient(
     var(--hr-brand-gradient-angle),
@@ -91,9 +91,9 @@
   );
   --hr-brand-gradient-text: var(--hr-brand-gradient);
   --hr-brand-gradient-bg: var(--hr-brand-gradient);
-  --hr-brand-solid: var(--hr-brand-gradient-start);
-  --hr-brand-solid-hover: #4338ca;
-  --hr-brand-glow: rgba(80, 70, 229, 0.35);
+  --hr-brand-solid: #2f6bff;
+  --hr-brand-solid-hover: #1d4ed8;
+  --hr-brand-glow: rgba(47, 107, 255, 0.36);
 
   --color-text-accent: var(--hr-brand-solid);
   --color-text-link: var(--hr-brand-solid);

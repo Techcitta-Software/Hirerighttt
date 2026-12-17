@@ -157,8 +157,20 @@ export function AboutYouStep({
             file={data.resumeFile}
             existingFileName={data.resumeFile ? data.resumeName : null}
             onFileChange={(file) => {
+              if (!file) {
+                onPatch({
+                  resumeFile: null,
+                  resumeName: null,
+                  resumeText: '',
+                  resumeUrl: null,
+                  resumeStoragePath: null,
+                  resumeFileId: null,
+                  storageProvider: null,
+                })
+                return
+              }
               onChange('resumeFile', file)
-              onChange('resumeName', file ? file.name : null)
+              onChange('resumeName', file.name)
             }}
             onParsed={applyExtract}
             onStored={(info) => {

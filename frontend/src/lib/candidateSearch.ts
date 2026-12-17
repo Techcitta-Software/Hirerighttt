@@ -10,6 +10,7 @@
  */
 import type { EmployerApplicant } from './store'
 import { proctoringNeedsReview } from './reviewEventsToFlagSections'
+import { parseBooleanQuery, type BooleanExpr } from './applicantSearch'
 
 export type SearchableCandidate = Pick<
   EmployerApplicant,
@@ -39,13 +40,79 @@ const norm = (value: unknown): string => String(value ?? '').toLowerCase()
 const digits = (value: unknown): string => String(value ?? '').replace(/\D/g, '')
 
 export function tokenizeQuery(query: string): string[] {
-  return Array.from(new Set(norm(query).split(/[\s,;]+/).filter(Boolean)))
+  return Array.from(new Set(norm(query).split(/[\s,;()]+/).filter(Boolean)))
 }
 
-/** Returns 0 when the candidate does not match every word, otherwise a positive relevance score. */
+function scoreCandidateTerm(fields: {
+  name: string
+  email: string
+  phone: string
+  phoneDigits: string
+  role: string
+  job: string
+  experience: string
+  status: string
+  resume: string
+}, token: string): number {
+  let best = 0
+  const numeric = digits(token)
+  if (fields.name.includes(token)) best = Math.max(best, WEIGHTS.name + (fields.name.startsWith(token) ? 3 : 0))
+  if (fields.email.includes(token)) best = Math.max(best, WEIGHTS.email)
+  if (fields.phone.includes(token) || (numeric.length >= 4 && fields.phoneDigits.includes(numeric))) {
+    best = Math.max(best, WEIGHTS.phone)
+  }
+  if (fields.role.includes(token)) best = Math.max(best, WEIGHTS.role)
+  if (fields.job.includes(token)) best = Math.max(best, WEIGHTS.job)
+  if (fields.experience.includes(token)) best = Math.max(best, WEIGHTS.experience)
+  if (fields.status.includes(token)) best = Math.max(best, WEIGHTS.status)
+  if (fields.resume.includes(token)) {
+    const hits = fields.resume.split(token).length - 1
+    best = Math.max(best, WEIGHTS.resume + Math.min(3, hits - 1))
+  }
+  return best
+}
+
+function evalCandidateExpr(
+  fields: Parameters<typeof scoreCandidateTerm>[0],
+  expr: BooleanExpr,
+): { match: boolean; score: number } {
+  switch (expr.kind) {
+    case 'term': {
+      const s = scoreCandidateTerm(fields, expr.value)
+      return { match: s > 0, score: s }
+    }
+    case 'not': {
+      const inner = evalCandidateExpr(fields, expr.child)
+      return { match: !inner.match, score: inner.match ? 0 : 1 }
+    }
+    case 'and': {
+      let total = 0
+      for (const item of expr.items) {
+        const res = evalCandidateExpr(fields, item)
+        if (!res.match) return { match: false, score: 0 }
+        total += res.score
+      }
+      return { match: true, score: Math.max(1, total) }
+    }
+    case 'or': {
+      let matched = false
+      let best = 0
+      for (const item of expr.items) {
+        const res = evalCandidateExpr(fields, item)
+        if (res.match) {
+          matched = true
+          if (res.score > best) best = res.score
+        }
+      }
+      return { match: matched, score: matched ? Math.max(1, best) : 0 }
+    }
+  }
+}
+
+/** Returns 0 when the candidate does not satisfy the query, otherwise a positive relevance score. */
 export function candidateMatchScore(candidate: SearchableCandidate, query: string): number {
-  const tokens = tokenizeQuery(query)
-  if (!tokens.length) return 1
+  const expr = parseBooleanQuery(query)
+  if (!expr) return 1
 
   const fields = {
     name: norm(candidate.candidateName),
@@ -59,28 +126,8 @@ export function candidateMatchScore(candidate: SearchableCandidate, query: strin
     resume: norm(candidate.resumeText),
   }
 
-  let total = 0
-  for (const token of tokens) {
-    let best = 0
-    const numeric = digits(token)
-    if (fields.name.includes(token)) best = Math.max(best, WEIGHTS.name + (fields.name.startsWith(token) ? 3 : 0))
-    if (fields.email.includes(token)) best = Math.max(best, WEIGHTS.email)
-    if (fields.phone.includes(token) || (numeric.length >= 4 && fields.phoneDigits.includes(numeric))) {
-      best = Math.max(best, WEIGHTS.phone)
-    }
-    if (fields.role.includes(token)) best = Math.max(best, WEIGHTS.role)
-    if (fields.job.includes(token)) best = Math.max(best, WEIGHTS.job)
-    if (fields.experience.includes(token)) best = Math.max(best, WEIGHTS.experience)
-    if (fields.status.includes(token)) best = Math.max(best, WEIGHTS.status)
-    if (fields.resume.includes(token)) {
-      // Free resume text: more mentions = stronger match (capped), so a real React developer outranks a passing mention.
-      const hits = fields.resume.split(token).length - 1
-      best = Math.max(best, WEIGHTS.resume + Math.min(3, hits - 1))
-    }
-    if (best === 0) return 0 // every word must match somewhere
-    total += best
-  }
-  return total
+  const res = evalCandidateExpr(fields, expr)
+  return res.match ? Math.max(1, res.score) : 0
 }
 
 export type CandidateQuickFilter = 'all' | 'interviewed' | 'not_interviewed' | 'score_70' | 'review'
