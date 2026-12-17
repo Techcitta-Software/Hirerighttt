@@ -327,19 +327,44 @@ export type EmployerApplicant = {
   candidateName: string
   candidateEmail: string
   candidatePhone: string
+  currentLocation?: string
   role?: string
   /** Profile current role, when the candidates API sends it separately from `role`. */
   currentRole?: string
   /** Intro paragraph. Never used as the card headline or the current-role filter. */
   whoAreYou?: string
+  experienceSummary?: string
+  keyStrengths?: string
+  workMode?: string
+  salaryExpectation?: string
+  preferredLocations?: string[]
+  preferredRoles?: string[]
   workExperiences?: {
     jobTitle?: string
     company?: string
     startDate?: string
     endDate?: string
+    location?: string
     currentlyWorking?: boolean
     employmentType?: string
+    responsibilities?: string
   }[]
+  education?: {
+    degree?: string
+    fieldOfStudy?: string
+    institution?: string
+    startYear?: string
+    endYear?: string
+    gpa?: string
+  }[]
+  certifications?: {
+    name: string
+    organization?: string
+    dateEarned?: string
+    credentialId?: string
+  }[]
+  achievements?: string[]
+  awards?: string[]
   /** "active" while an interview session is in progress. */
   interviewSessionStatus?: string
   experienceYears: string

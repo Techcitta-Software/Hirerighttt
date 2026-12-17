@@ -260,16 +260,42 @@ export type OrgCandidateRecord = {
   candidateName: string
   candidatePhone?: string
   candidateLocation?: string
+  currentLocation?: string
   candidateRole?: string
   currentRole?: string
   whoAreYou?: string
+  experienceSummary?: string
+  keyStrengths?: string
+  workMode?: string
+  salaryExpectation?: string
+  preferredLocations?: string[]
+  preferredRoles?: string[]
   workExperiences?: Array<{
     jobTitle?: string
     company?: string
     startDate?: string
     endDate?: string
+    location?: string
+    employmentType?: string
     currentlyWorking?: boolean
+    responsibilities?: string
   }>
+  education?: Array<{
+    degree?: string
+    fieldOfStudy?: string
+    institution?: string
+    startYear?: string
+    endYear?: string
+    gpa?: string
+  }>
+  certifications?: Array<{
+    name: string
+    organization?: string
+    dateEarned?: string
+    credentialId?: string
+  }>
+  achievements?: string[]
+  awards?: string[]
   /** "active" while this person's interview session is in progress. */
   interviewSessionStatus?: string
   experienceYears?: string

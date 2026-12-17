@@ -1536,7 +1536,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3, 12px);
-  padding: var(--space-3, 12px) max(var(--space-5, 20px), calc((100% - 1040px) / 2)) 0;
+  padding: var(--space-3, 12px) max(var(--space-5, 20px), calc((100% - 1300px) / 2)) 0;
   border-bottom: 1px solid var(--ds-border, #e5e5ef);
   background: var(--ds-surface, #fff);
 }
@@ -1680,7 +1680,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-6, 24px) max(var(--space-5, 20px), calc((100% - 1040px) / 2)) var(--space-10, 40px);
+  padding: var(--space-6, 24px) max(var(--space-5, 20px), calc((100% - 1300px) / 2)) var(--space-10, 40px);
 }
 
 .panelBody > section {
@@ -2574,6 +2574,737 @@
 
 .profileEmpty strong {
   color: var(--ds-text, #141638);
+}
+
+/* ── 3-column Profile Analysis layout (inspired by ATS candidate workspace) ── */
+.profileLayout3 {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr) 296px;
+  grid-template-areas: 'left main right';
+  gap: var(--space-4, 16px);
+  align-items: start;
+}
+
+.profileSideLeft {
+  grid-area: left;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+  min-width: 0;
+}
+
+.profileLayout3 .profileMain {
+  grid-area: main;
+  min-width: 0;
+}
+
+.profileSideRight {
+  grid-area: right;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+  min-width: 0;
+}
+
+@media (max-width: 1139px) {
+  .profileLayout3 {
+    grid-template-columns: 256px minmax(0, 1fr);
+    grid-template-areas:
+      'left main'
+      'right right';
+  }
+
+  .profileSideRight {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    align-items: start;
+  }
+}
+
+@media (max-width: 819px) {
+  .profileLayout3 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'left'
+      'main'
+      'right';
+  }
+
+  .profileSideRight {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+/* Left Candidate Card */
+.pCandidateCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  padding: var(--space-5, 20px) var(--space-4, 16px);
+  background: var(--ds-surface, #fff);
+  border: 1px solid var(--ds-border, #e5e5ef);
+  border-radius: var(--radius-lg, 12px);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgb(20 22 56 / 5%));
+  text-align: center;
+}
+
+.pBigAvatar {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-full, 999px);
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #eef2ff 0%, #dbeafe 100%);
+  border: 2px solid #c7d2fe;
+  color: #1e40af;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  margin-bottom: 2px;
+}
+
+.pCardName {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--ds-text, #141638);
+  overflow-wrap: anywhere;
+}
+
+.pCardRole {
+  margin: -2px 0 0;
+  font-size: var(--fs-xs, 0.8125rem);
+  color: var(--ds-text-secondary, #363b5c);
+  line-height: 1.4;
+}
+
+.pStatusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.pStatusGood {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.pStatusBrand {
+  background: #eef2ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+}
+
+.pStatusNeutral {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.pStatusMuted {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.pQuickStats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3, 12px);
+  width: 100%;
+  margin-top: var(--space-1, 4px);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ds-surface-subtle, #f6f8fc);
+  border: 1px solid #edf0f7;
+}
+
+.pQuickStats > div {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  color: var(--ds-text-secondary, #363b5c);
+  font-variant-numeric: tabular-nums;
+}
+
+.pQuickStats strong {
+  color: var(--ds-text, #141638);
+  font-weight: 800;
+}
+
+.pQuickStats svg {
+  color: var(--ds-brand, #4338ca);
+  flex-shrink: 0;
+}
+
+.pQuickSep {
+  width: 1px;
+  height: 18px;
+  background: var(--ds-border, #e2e8f0);
+}
+
+.pSourceLine {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: var(--ds-text-muted, #5f6686);
+}
+
+.pSourceLine strong {
+  color: var(--ds-text-secondary, #363b5c);
+  font-weight: 600;
+}
+
+.pCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2, 8px);
+  width: 100%;
+  margin-top: var(--space-2, 8px);
+}
+
+.pCardPrimaryBtn {
+  flex: 1 1 140px;
+  justify-content: center;
+}
+
+/* Personal Info Icon List */
+.infoList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+}
+
+.infoRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.infoIcon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #f1f5fd;
+  color: #3730a3;
+  margin-top: 1px;
+}
+
+.infoBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.infoBody dt {
+  margin-bottom: 1px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ds-text-muted, #5f6686);
+}
+
+.infoBody dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ds-text, #141638);
+  overflow-wrap: anywhere;
+}
+
+.infoBody dd a {
+  color: var(--ds-brand-hover, #2563eb);
+  text-underline-offset: 2px;
+}
+
+.infoBody .copyBtn {
+  min-height: 26px;
+  padding: 0 6px;
+}
+
+/* Chevron Hiring Progress Stepper */
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 14px 6px 20px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.2;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 10px 50%);
+}
+
+.step:first-child {
+  padding-left: 12px;
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%);
+}
+
+.step:last-child {
+  padding-right: 12px;
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 10px 50%);
+}
+
+.stepDone {
+  background: #e0e7ff;
+  color: #312e81;
+}
+
+.stepActive {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.stepRejected {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.stepUpcoming {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+@media (max-width: 639px) {
+  .stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .step,
+  .step:first-child,
+  .step:last-child {
+    clip-path: none;
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+}
+
+/* Overview Key Strengths Strip */
+.pHighlightLine {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f6f8fd;
+  border: 1px solid #e6ecf8;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--ds-text-secondary, #363b5c);
+}
+
+.pHighlightLine strong {
+  color: var(--ds-text, #141638);
+}
+
+/* Experience with Monogram Badges */
+.expList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.expItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.expItem + .expItem {
+  padding-top: var(--space-4, 16px);
+  border-top: 1px solid #eef0f6;
+}
+
+.expLogo {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full, 999px);
+  display: grid;
+  place-items: center;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  margin-top: 2px;
+}
+
+.expLogo_indigo {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.expLogo_blue {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.expLogo_teal {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.expLogo_slate {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.expContent {
+  flex: 1;
+  min-width: 0;
+}
+
+.expHead {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: var(--ds-text, #141638);
+}
+
+.expRole {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ds-text-secondary, #363b5c);
+}
+
+/* Education Badge Rows */
+.eduCardList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eduCardItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.eduIconBadge {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: #eef2ff;
+  color: #4338ca;
+  border: 1px solid #e0e7ff;
+}
+
+.eduContent {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--ds-text, #141638);
+}
+
+/* Right Rail: Score Breakdown */
+.scoreSummaryBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f6f8fd;
+  border: 1px solid #e5eaf5;
+}
+
+.scoreSummaryLabel {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ds-text-muted, #5f6686);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.scoreSummaryRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scoreSummaryRow strong {
+  font-size: 1.65rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--ds-text, #141638);
+}
+
+.scoreSummaryUnit {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ds-text-muted, #5f6686);
+}
+
+.scoreBandTag {
+  margin-left: auto;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #3730a3;
+  background: #e0e7ff;
+  padding: 2px 8px;
+  border-radius: 999px;
+  line-height: 1.4;
+}
+
+.pillarList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pillarRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pillarTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--ds-text-secondary, #363b5c);
+  font-variant-numeric: tabular-nums;
+}
+
+.pillarTop strong {
+  color: var(--ds-text, #141638);
+  font-weight: 700;
+}
+
+.scoreTrack {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #e9edf5;
+  overflow: hidden;
+}
+
+.scoreFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 260ms ease;
+}
+
+.barGood {
+  background: #16a34a;
+}
+
+.barBrand {
+  background: #2563eb;
+}
+
+.barWarn {
+  background: #d97706;
+}
+
+.barLow {
+  background: #dc2626;
+}
+
+.scoreEmptyState {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.8125rem;
+}
+
+.scoreEmptyState p {
+  margin: 0;
+}
+
+.pGhostBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #d7def0;
+  background: #f8faff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pGhostBtn:hover:not(:disabled) {
+  background: #eef2ff;
+  border-color: #b8c7f5;
+}
+
+.pGhostBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Right Rail: Schedule / Latest Interview */
+.scheduleCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f6f8fd;
+  border: 1px solid #e5eaf5;
+}
+
+.scheduleTitle {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ds-text, #141638);
+  line-height: 1.35;
+}
+
+.scheduleMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.scheduleMeta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+.scheduleMeta dt {
+  color: var(--ds-text-muted, #5f6686);
+  font-weight: 500;
+}
+
+.scheduleMeta dd {
+  margin: 0;
+  color: var(--ds-text, #141638);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.scheduleEmpty {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.8125rem;
+}
+
+.scheduleEmpty p {
+  margin: 0;
+}
+
+/* Right Rail: Interview Highlights */
+.insightGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.insightGroup + .insightGroup {
+  padding-top: 8px;
+  border-top: 1px solid #eef0f6;
+}
+
+.insightHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.insightGood {
+  color: #047857;
+}
+
+.insightWarn {
+  color: #b45309;
+}
+
+.insightList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  color: var(--ds-text-secondary, #363b5c);
+}
+
+/* Certifications */
+.certBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.certBody strong {
+  color: var(--ds-text, #141638);
+  font-weight: 700;
+}
+
+.certBody span {
+  font-size: 0.75rem;
+  color: var(--ds-text-muted, #5f6686);
 }
 
 /* ── Resume tab: the original file only ── */

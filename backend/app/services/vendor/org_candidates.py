@@ -72,11 +72,155 @@ def _notice_period(profile: dict | None, data: dict | None = None) -> str:
     return ""
 
 
+def _clean_str_list(value: Any, *, limit: int = 12, cap: int = 300) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for item in value:
+        s = str(item or "").strip()
+        if s:
+            out.append(s[:cap])
+            if len(out) >= limit:
+                break
+    return out
+
+
+def _structured_work_experiences(value: Any) -> list[dict]:
+    if not isinstance(value, list):
+        return []
+    out: list[dict] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("jobTitle") or item.get("title") or "").strip()
+        company = str(item.get("company") or "").strip()
+        if not title and not company:
+            continue
+        raw_resp = item.get("responsibilities")
+        resp = ""
+        if isinstance(raw_resp, list):
+            resp = "\n".join(str(x or "").strip() for x in raw_resp if str(x or "").strip())
+        elif isinstance(raw_resp, str):
+            resp = raw_resp.strip()
+        entry: dict[str, Any] = {
+            "jobTitle": title[:160],
+            "company": company[:160],
+            "startDate": str(item.get("startDate") or "").strip()[:60],
+            "endDate": str(item.get("endDate") or "").strip()[:60],
+            "currentlyWorking": bool(item.get("currentlyWorking")),
+        }
+        loc = str(item.get("location") or "").strip()[:120]
+        if loc:
+            entry["location"] = loc
+        emp_type = str(item.get("employmentType") or "").strip()[:60]
+        if emp_type:
+            entry["employmentType"] = emp_type
+        if resp:
+            entry["responsibilities"] = resp[:3000]
+        out.append(entry)
+        if len(out) >= 12:
+            break
+    return out
+
+
+def _structured_education(value: Any) -> list[dict]:
+    if not isinstance(value, list):
+        return []
+    out: list[dict] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        degree = str(item.get("degree") or "").strip()
+        institution = str(item.get("institution") or item.get("school") or "").strip()
+        if not degree and not institution:
+            continue
+        entry: dict[str, Any] = {
+            "degree": degree[:180],
+            "institution": institution[:200],
+            "startYear": str(item.get("startYear") or "").strip()[:20],
+            "endYear": str(item.get("endYear") or "").strip()[:20],
+        }
+        field = str(item.get("fieldOfStudy") or item.get("field") or "").strip()[:120]
+        if field:
+            entry["fieldOfStudy"] = field
+        gpa = str(item.get("gpa") or item.get("grade") or "").strip()[:40]
+        if gpa:
+            entry["gpa"] = gpa
+        out.append(entry)
+        if len(out) >= 8:
+            break
+    return out
+
+
+def _structured_certifications(value: Any) -> list[dict]:
+    if not isinstance(value, list):
+        return []
+    out: list[dict] = []
+    for item in value:
+        if isinstance(item, str):
+            name = item.strip()
+            if name:
+                out.append({"name": name[:200]})
+        elif isinstance(item, dict):
+            name = str(item.get("name") or item.get("title") or "").strip()
+            if not name:
+                continue
+            entry: dict[str, Any] = {"name": name[:200]}
+            org = str(item.get("organization") or item.get("issuer") or "").strip()[:160]
+            if org:
+                entry["organization"] = org
+            date_earned = str(item.get("dateEarned") or item.get("date") or "").strip()[:60]
+            if date_earned:
+                entry["dateEarned"] = date_earned
+            cred_id = str(item.get("credentialId") or "").strip()[:100]
+            if cred_id:
+                entry["credentialId"] = cred_id
+            out.append(entry)
+        if len(out) >= 16:
+            break
+    return out
+
+
+def _structured_profile_fields(profile: dict | None) -> dict[str, Any]:
+    if not isinstance(profile, dict) or not profile:
+        return {}
+    out: dict[str, Any] = {}
+    for src_key, dst_key, cap in (
+        ("currentRole", "currentRole", 160),
+        ("currentLocation", "currentLocation", 160),
+        ("whoAreYou", "whoAreYou", 1500),
+        ("experienceSummary", "experienceSummary", 2000),
+        ("keyStrengths", "keyStrengths", 600),
+        ("workMode", "workMode", 60),
+        ("salaryExpectation", "salaryExpectation", 80),
+    ):
+        val = str(profile.get(src_key) or "").strip()
+        if not val and src_key == "currentLocation":
+            val = str(profile.get("location") or "").strip()
+        if val:
+            out[dst_key] = val[:cap]
+    work = _structured_work_experiences(profile.get("workExperiences"))
+    if work:
+        out["workExperiences"] = work
+    edu = _structured_education(profile.get("education"))
+    if edu:
+        out["education"] = edu
+    certs = _structured_certifications(profile.get("certifications"))
+    if certs:
+        out["certifications"] = certs
+    for key in ("achievements", "awards", "preferredLocations", "preferredRoles"):
+        items = _clean_str_list(profile.get(key))
+        if items:
+            out[key] = items
+    return out
+
+
 def _record_from_application(app: dict, db: dict | None = None) -> dict:
     data = app.get("data") or {}
     email = str(app.get("candidateEmail") or "").lower()
     profile = ((db or {}).get("profiles") or {}).get(email) or {}
     notice = _notice_period(profile, data)
+    structured = _structured_profile_fields(profile)
     return {
         "id": app.get("id"),
         "source": "application",
@@ -88,9 +232,11 @@ def _record_from_application(app: dict, db: dict | None = None) -> dict:
             db, app.get("candidateEmail"), resume_text=data.get("resumeText"), given=data.get("candidateName")
         ),
         "candidatePhone": data.get("candidatePhone") or "",
+        "candidateLocation": structured.get("currentLocation") or "",
         "candidateRole": data.get("roleTrack") or data.get("jobTitle") or "",
         "experienceYears": data.get("experienceYears") or "",
         **({"noticePeriod": notice} if notice else {}),
+        **structured,
         "jobTitle": data.get("jobTitle") or "",
         "company": data.get("company") or "",
         "resumeName": data.get("resumeName"),
@@ -106,6 +252,7 @@ def _record_from_application(app: dict, db: dict | None = None) -> dict:
 
 def _record_from_profile(db: dict, user: dict, profile: dict, interview: dict | None, access_type: str = "talent") -> dict:
     email = str(user.get("email") or "").lower()
+    structured = _structured_profile_fields(profile)
     return {
         "id": f"talent-{user.get('id')}",
         "source": access_type,
@@ -121,9 +268,11 @@ def _record_from_profile(db: dict, user: dict, profile: dict, interview: dict | 
             account_name=user.get("name"),
         ),
         "candidatePhone": profile.get("phone") or user.get("phone") or "",
+        "candidateLocation": structured.get("currentLocation") or "",
         "candidateRole": str(profile.get("currentRole") or profile.get("whoAreYou") or "").strip(),
         "experienceYears": str(profile.get("totalExperience") or profile.get("experienceYears") or "").strip(),
         **({"noticePeriod": _notice_period(profile)} if _notice_period(profile) else {}),
+        **structured,
         "jobTitle": "",
         "company": "",
         "resumeName": profile.get("resumeName"),
@@ -312,7 +461,21 @@ def _merge_records(a: dict, b: dict) -> dict:
         "id": row_id,
         "source": source,
         "candidateName": pick(a.get("candidateName"), b.get("candidateName")),
+        "candidateLocation": pick(a.get("candidateLocation"), b.get("candidateLocation")),
         "noticePeriod": pick(a.get("noticePeriod"), b.get("noticePeriod")),
+        "currentRole": pick(a.get("currentRole"), b.get("currentRole")),
+        "whoAreYou": pick(a.get("whoAreYou"), b.get("whoAreYou")),
+        "experienceSummary": pick(a.get("experienceSummary"), b.get("experienceSummary")),
+        "keyStrengths": pick(a.get("keyStrengths"), b.get("keyStrengths")),
+        "workMode": pick(a.get("workMode"), b.get("workMode")),
+        "salaryExpectation": pick(a.get("salaryExpectation"), b.get("salaryExpectation")),
+        "workExperiences": a.get("workExperiences") or b.get("workExperiences"),
+        "education": a.get("education") or b.get("education"),
+        "certifications": a.get("certifications") or b.get("certifications"),
+        "achievements": a.get("achievements") or b.get("achievements"),
+        "awards": a.get("awards") or b.get("awards"),
+        "preferredLocations": a.get("preferredLocations") or b.get("preferredLocations"),
+        "preferredRoles": a.get("preferredRoles") or b.get("preferredRoles"),
         "resumeText": pick(a.get("resumeText"), b.get("resumeText")),
         "resumeName": pick(a.get("resumeName"), b.get("resumeName")),
         "interviewResult": a.get("interviewResult") or b.get("interviewResult"),

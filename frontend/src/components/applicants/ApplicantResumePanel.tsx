@@ -92,6 +92,7 @@ export function ApplicantResumePanel({
   onClose,
   onPrev,
   onNext,
+  onShortlist,
   onInvite,
   onDownload,
   onOpenFullReport: _onOpenFullReport,
@@ -256,7 +257,12 @@ export function ApplicantResumePanel({
               rank={showRank ? { rank: a.rank as number, total: rankTotal } : null}
               directory={originalResume}
               now={now}
+              invite={invite}
+              busy={busy}
+              onShortlist={onShortlist}
+              onInvite={onInvite}
               onOpenReport={() => goTab('report')}
+              onOpenTab={goTab}
             />
           </section>
         ) : tab === 'resume' ? (
