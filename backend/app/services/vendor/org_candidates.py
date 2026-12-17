@@ -14,6 +14,7 @@ from app.db.finders import (
     find_users_by_emails,
     find_users_by_ids,
     interviews_for_emails,
+    jobs_for_org,
     profiles_for_emails,
     recruiter_member_user_ids,
     sessions_for_org,
@@ -488,10 +489,17 @@ def _list_organization_talent_user_ids(database_url: str, organization_id: str) 
     try:
         pool = db_pool(database_url)
         with pool.connection() as conn:
-            rows = conn.execute(
-                "SELECT user_id FROM organization_talent_access WHERE organization_id = %s",
-                (organization_id,),
-            ).fetchall()
+            was_autocommit = conn.autocommit
+            if not was_autocommit:
+                conn.autocommit = True
+            try:
+                rows = conn.execute(
+                    "SELECT user_id FROM organization_talent_access WHERE organization_id = %s",
+                    (organization_id,),
+                ).fetchall()
+            finally:
+                if not was_autocommit and not conn.closed:
+                    conn.autocommit = False
         return [str(r["user_id"]) for r in rows]
     except Exception:
         return []
@@ -600,6 +608,7 @@ async def list_organization_candidates(
     # scope="org": only the organisation's own candidates (applications, shared interviews, vault, interview
     # reports) - the platform-wide roster and talent search (sources "platform" / "talent") are skipped entirely.
     org_only = str(filters.get("scope") or "").strip().lower() == "org"
+    summary = bool(filters.get("summary"))
     recruiter_job_ids = None
     if recruiter_scope and recruiter_scope.get("createdByUserId"):
         recruiter_job_ids = {j["id"] for j in list_org_jobs(db, organization_id, recruiter_scope)}
@@ -615,15 +624,36 @@ async def list_organization_candidates(
         prev = by_key.get(key)
         by_key[key] = _merge_records(prev, row) if prev else row
 
-    org_apps = employer_apps_for_org(db, organization_id)
-    interviews_for_emails(db, [a.get("candidateEmail") for a in org_apps])  # one query for all of them
-    profiles_for_emails(db, [a.get("candidateEmail") for a in org_apps])  # names come from the resumes
+    org_apps = employer_apps_for_org(db, organization_id, omit_resume_text=summary)
+    vault_rows = vault_for_org(db, organization_id)
+    talent_user_ids = (
+        await asyncio.to_thread(_list_organization_talent_user_ids, database_url, organization_id)
+        if database_url.strip()
+        else []
+    )
+    talent_users = find_users_by_ids(db, talent_user_ids) if talent_user_ids else []
+    org_sessions = sessions_for_org(db, organization_id, summary_only=summary)
+    if org_sessions:
+        jobs_for_org(db, organization_id)  # preload once so per-session find_job does not run N+1 queries
+
+    session_emails = [s.get("email") for s in org_sessions if s.get("email")]
+    batch_emails = [
+        *[a.get("candidateEmail") for a in org_apps if a.get("candidateEmail")],
+        *[v.get("email") for v in vault_rows if v.get("email")],
+        *[u.get("email") for u in talent_users if u and u.get("email")],
+        *session_emails,
+    ]
+    if batch_emails:
+        find_users_by_emails(db, batch_emails)
+        interviews_for_emails(db, batch_emails)
+        profiles_for_emails(db, batch_emails, omit_resume_text=summary)
+
     for app in org_apps:
         if recruiter_job_ids and app.get("jobId") not in recruiter_job_ids:
             continue
         add(_with_stored_interview(db, _record_from_application(app, db)))
 
-    for vault in vault_for_org(db, organization_id):
+    for vault in vault_rows:
         add(
             {
                 "id": vault.get("id"),
@@ -649,23 +679,13 @@ async def list_organization_candidates(
             }
         )
 
-    if database_url.strip():
-        talent_user_ids = await asyncio.to_thread(_list_organization_talent_user_ids, database_url, organization_id)
-        talent_users = find_users_by_ids(db, talent_user_ids)
-        profiles_for_emails(db, [u.get("email") for u in talent_users])
-        interviews_for_emails(db, [u.get("email") for u in talent_users])
-        for user in talent_users:
-            if not user or user.get("role") == "employer":
-                continue
-            profile = (db.get("profiles") or {}).get(user.get("email") or "") or {}
-            interview = (db.get("interviews") or {}).get(user.get("email") or "")
-            add(_with_stored_interview(db, _record_from_profile(db, user, profile, interview, "interview")))
+    for user in talent_users:
+        if not user or user.get("role") == "employer":
+            continue
+        profile = (db.get("profiles") or {}).get(user.get("email") or "") or {}
+        interview = (db.get("interviews") or {}).get(user.get("email") or "")
+        add(_with_stored_interview(db, _record_from_profile(db, user, profile, interview, "interview")))
 
-    org_sessions = sessions_for_org(db, organization_id)
-    session_emails = [s.get("email") for s in org_sessions]
-    find_users_by_emails(db, session_emails)
-    profiles_for_emails(db, session_emails)
-    interviews_for_emails(db, session_emails)
     for session in org_sessions:
         email = str(session.get("email") or "").lower()
         if not email:
@@ -706,7 +726,7 @@ async def list_organization_candidates(
                     "jobTitle": data.get("jobTitle") or (job or {}).get("title") or "",
                     "company": data.get("company") or (job or {}).get("company") or "",
                     "resumeName": data.get("resumeName") or profile.get("resumeName"),
-                    "resumeText": str(data.get("resumeText") or profile.get("resumeText") or "")[:50000],
+                    "resumeText": "" if summary else str(data.get("resumeText") or profile.get("resumeText") or "")[:50000],
                     "interviewResult": result,
                     "primarySkills": data.get("primarySkills") or (job or {}).get("requiredSkills") or [],
                     "appliedAt": (app or {}).get("appliedAt") or session.get("completedAt") or session.get("startedAt"),

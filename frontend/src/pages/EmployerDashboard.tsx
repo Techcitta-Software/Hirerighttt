@@ -277,17 +277,27 @@ export function EmployerDashboard() {
       setPortalLoading(true)
       setLoadError('')
       try {
-        // The session check is itself an API request, so no separate /api/health ping first.
-        if (!(await ensureApiSession())) {
-          throw new Error('Could not reach the server. Check your connection and try again.')
+        // Jobs (for the invite panel) and candidates load side by side on the directory without waiting for /api/me first.
+        const loadData = () => {
+          const loaders = loadersRef.current
+          return Promise.all([
+            loaders.loadJobsFromApi({ withCounts: !isCandidatesView }),
+            isCandidatesView ? loaders.loadOrgCandidatesFromApi() : null,
+          ])
+        }
+        try {
+          await loadData()
+        } catch (firstErr) {
+          const status = (firstErr as Error & { status?: number })?.status
+          const isAuthErr = status === 401 || /401|unauthorized/i.test(firstErr instanceof Error ? firstErr.message : '')
+          if (!isAuthErr) throw firstErr
+          if (!(await ensureApiSession())) {
+            throw new Error('Could not reach the server. Check your connection and try again.')
+          }
+          if (cancelled) return
+          await loadData()
         }
         if (cancelled) return
-        // Jobs (for the invite panel) and candidates load side by side on the directory.
-        const loaders = loadersRef.current
-        await Promise.all([
-          loaders.loadJobsFromApi({ withCounts: !isCandidatesView }),
-          isCandidatesView ? loaders.loadOrgCandidatesFromApi() : null,
-        ])
       } catch (err) {
         if (!cancelled) {
           console.warn('[employer-dashboard] load failed', err)

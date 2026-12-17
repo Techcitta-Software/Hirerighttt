@@ -371,7 +371,10 @@ async def logout(request: Request) -> JSONResponse:
 
 def _me_payload(email: str, lite: bool) -> dict:
     """Blocking: every lookup is a database round trip, so this runs in a worker thread (never on the event loop)."""
+    from app.db.finders import prime_user_and_tenant
+
     db = runtime.load_db()
+    prime_user_and_tenant(db, email)
     user = find_user(db, email=email)
     if not user:
         raise HTTPException(status_code=401, detail="Unauthorized")

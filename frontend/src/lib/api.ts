@@ -247,21 +247,44 @@ async function request(path: string, options: ApiFetchOptions = {}) {
 const ME_CACHE_MS = 4_000
 let meInFlight: { token: string | null; promise: Promise<any> } | null = null
 let meCache: { token: string | null; at: number; data: any } | null = null
+let meLiteInFlight: { token: string | null; promise: Promise<any> } | null = null
+let meLiteCache: { token: string | null; at: number; data: any } | null = null
 
 export function invalidateMeCache() {
   meCache = null
   meInFlight = null
+  meLiteCache = null
+  meLiteInFlight = null
   // Shared GET answers (jobs, alerts, mail status) may be stale after a write or an account switch.
   clearRequestCache()
 }
 
-export async function apiMe() {
+export async function apiMe(opts?: { lite?: boolean }) {
   const token = getApiToken()
-  if (meCache && meCache.token === token && Date.now() - meCache.at < ME_CACHE_MS) return meCache.data
+  const now = Date.now()
+  if (meCache && meCache.token === token && now - meCache.at < ME_CACHE_MS) return meCache.data
+  if (opts?.lite) {
+    if (meLiteCache && meLiteCache.token === token && now - meLiteCache.at < ME_CACHE_MS) {
+      return meLiteCache.data
+    }
+    if (meInFlight && meInFlight.token === token) return meInFlight.promise
+    if (meLiteInFlight && meLiteInFlight.token === token) return meLiteInFlight.promise
+    const promise = request('/api/me?lite=1')
+      .then((data) => {
+        meLiteCache = { token, at: Date.now(), data }
+        return data
+      })
+      .finally(() => {
+        if (meLiteInFlight?.promise === promise) meLiteInFlight = null
+      })
+    meLiteInFlight = { token, promise }
+    return promise
+  }
   if (meInFlight && meInFlight.token === token) return meInFlight.promise
   const promise = request('/api/me')
     .then((data) => {
       meCache = { token, at: Date.now(), data }
+      meLiteCache = { token, at: Date.now(), data }
       return data
     })
     .finally(() => {

@@ -470,6 +470,7 @@ async def get_vendor_candidates(request: Request) -> Response:
         "keywords": params.get("keywords") or params.get("q") or "",
         "jobId": params.get("jobId") or "",
         "scope": "org" if str(params.get("scope") or "").strip().lower() == "org" else "all",
+        "summary": str(params.get("summary") or "").strip().lower() in ("1", "true", "yes"),
     }
     roster = await list_organization_candidates(
         db, org_id, config.database_url, filters, vendor_recruiter_scope(access)
