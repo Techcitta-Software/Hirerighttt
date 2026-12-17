@@ -353,8 +353,10 @@ def test_deepgram_session_close_cancels_recv_task_cleanly(monkeypatch):
         assert sess._keepalive_task is not None
         assert "model=nova-3" in connect_urls[0]
         assert "language=en-IN" in connect_urls[0]
+        assert "numerals=true" in connect_urls[0]
         assert "no_delay=true" in connect_urls[0]
-        assert "utterance_end_ms=1000" in connect_urls[0]
+        assert "endpointing=1200" in connect_urls[0]
+        assert "utterance_end_ms=1500" in connect_urls[0]
         assert "keyterm=FastAPI" in connect_urls[0]
 
         await sess.set_context(role="SRE", skills=["Kubernetes", "Docker"])

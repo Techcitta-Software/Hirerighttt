@@ -212,6 +212,8 @@ async def admin_provision_organization(
     phone = str((req_obj or {}).get("phone") or body.get("phone") or "").strip()
     if not target_email or not company_name or "@" not in target_email:
         return api_json(400, {"error": "Valid organization email and company name are required."})
+    if is_admin_email(target_email):
+        return api_json(409, {"error": "Cannot provision an organization under a platform admin email."})
 
     if phone:
         if is_valid_phone_input(phone):
@@ -219,6 +221,10 @@ async def admin_provision_organization(
         existing_phone_user = await asyncio.to_thread(find_user_by_phone, db, phone)
         if existing_phone_user and str(existing_phone_user.get("email") or "").lower() != target_email:
             return api_json(409, {"error": "An account with this mobile number already exists."})
+
+    existing_user = await asyncio.to_thread(find_user, db, email=target_email)
+    if existing_user and existing_user.get("role") != "employer":
+        return api_json(409, {"error": "An account with this email already exists as a candidate."})
 
     temp_password = str(body.get("tempPassword") or "").strip() or f"Hr@{secrets.token_urlsafe(8)}9"
     now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
@@ -272,6 +278,8 @@ async def admin_provision_organization(
 
     await asyncio.to_thread(_provision)
     await runtime.save_db(db)
+    if existing_user:
+        runtime.forget_sessions(email=target_email)
 
     origin = (os.environ.get("PUBLIC_APP_URL") or "").strip().rstrip("/") or trusted_request_origin(request) or "http://localhost:5173"
     login_url = f"{origin}/login?role=employer"

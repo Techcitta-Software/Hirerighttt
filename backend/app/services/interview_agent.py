@@ -355,13 +355,22 @@ def _analyze_answer_detailed(
     if role_fit is not None:
         heuristic["roleSkillsFit"] = role_fit
     merged = merge_rubric_scores(heuristic, llm_row)
-    from app.services.answer_quality import HEURISTIC_CEILING, apply_quality_gate, assess_answer_quality
+    from app.services.answer_quality import (
+        HEURISTIC_CEILING,
+        apply_llm_generated_penalty,
+        apply_quality_gate,
+        assess_answer_quality,
+    )
 
     quality = assess_answer_quality(question, answer, ctx)
+    if isinstance(llm_row, dict) and llm_row.get("llmGenerated") is True:
+        quality = apply_llm_generated_penalty(quality)
     merged = apply_quality_gate(merged, quality) | {
         "feedback": merged.get("feedback"),
         "source": merged.get("source", "heuristic"),
     }
+    if merged.get("correctness") == 0 and merged.get("roleSkillsFit") is not None:
+        merged["roleSkillsFit"] = 0
     profile = _clean(question.get("scoringProfile")) or heuristic.get("scoringProfile") or classify_question_scoring_profile(question)
     rubrics = build_weighted_rubrics(merged, profile, question)
     if str(question.get("questionModel") or "") == "non_technical":
@@ -397,6 +406,8 @@ def _analyze_answer_detailed(
         feedback = "The answer repeated terms without explaining anything. Answer in full sentences with a real example."
     elif "off_topic" in quality["flags"]:
         feedback = "The answer did not address the question that was asked."
+    elif "llm_generated" in quality["flags"]:
+        feedback = f"Suspected AI/LLM-generated phrasing detected; score reduced by 50%. {feedback}".strip()
     return {
         **base,
         "score": question_score,
@@ -410,6 +421,7 @@ def _analyze_answer_detailed(
         "performance": performance,
         "rubricSource": merged.get("source", "heuristic"),
         "qualityFlags": quality["flags"],
+        "llmGenerated": "llm_generated" in quality["flags"],
     }
 
 
@@ -423,14 +435,24 @@ def _candidate_is_fresher(profile: dict[str, Any] | None, level: str, ctx: dict[
         return False
 
 
-def _trusted_answers(questions: list[dict[str, Any]], answers: list[str], ctx: dict[str, Any]) -> list[str]:
+def _trusted_answers(
+    questions: list[dict[str, Any]],
+    answers: list[str],
+    ctx: dict[str, Any],
+    analyses: list[dict[str, Any]] | None = None,
+) -> list[str]:
     """Blank out answers that fail the quality gate so they cannot earn resume-fit or skill credit."""
     from app.services.answer_quality import assess_answer_quality
 
     out: list[str] = []
     for i, ans in enumerate(answers):
         q = questions[i] if i < len(questions) else {}
-        out.append("" if assess_answer_quality(q, ans, ctx)["flags"] else ans)
+        analysis_flags = (
+            analyses[i].get("qualityFlags")
+            if analyses and i < len(analyses) and isinstance(analyses[i], dict)
+            else None
+        )
+        out.append("" if (analysis_flags or assess_answer_quality(q, ans, ctx)["flags"]) else ans)
     return out
 
 
@@ -751,7 +773,7 @@ def _role_skills_analysis_for(
     from app.services.role_skills_fit_scoring import compute_role_skills_fit
 
     # Answers that fail the quality gate (keyword stuffing, off topic) cannot earn skill credit.
-    trusted = _trusted_answers(questions, answers, ctx)
+    trusted = _trusted_answers(questions, answers, ctx, analyses=analyses)
     return compute_role_skills_fit(
         ctx, fit_skills, questions, trusted, [a.get("score") for a in analyses], skill_source=skill_source
     )

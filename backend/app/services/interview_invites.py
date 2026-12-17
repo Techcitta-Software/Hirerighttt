@@ -12,8 +12,11 @@ from app.services.mail_service import send_mail, smtp_configured
 
 # How long after the slot starts the candidate can still join. 15 minutes leaves room for signing in and a
 # camera check (5 minutes made late-by-a-little candidates miss their interview).
-configured_join = int(os.environ.get("INVITE_JOIN_WINDOW_MINUTES") or 15)
-INVITE_JOIN_WINDOW_MINUTES = min(30, max(1, configured_join if configured_join == configured_join else 15))
+try:
+    configured_join = int(os.environ.get("INVITE_JOIN_WINDOW_MINUTES") or 15)
+except ValueError:
+    configured_join = 15
+INVITE_JOIN_WINDOW_MINUTES = min(30, max(1, configured_join))
 
 
 def invite_join_window_end(scheduled_start: datetime | str, join_minutes: int = INVITE_JOIN_WINDOW_MINUTES) -> datetime:
@@ -195,9 +198,14 @@ def public_app_origin(request_origin: str | None = None) -> str:
             return explicit
     if request_origin:
         return request_origin.rstrip("/")
-    if os.environ.get("NODE_ENV") != "production":
-        from app.node_config import config
+    from app.node_config import config, is_prod_like
 
+    is_prod = (
+        is_prod_like
+        or os.environ.get("NODE_ENV") == "production"
+        or (os.environ.get("ENVIRONMENT") or "").strip().lower() in ("production", "staging")
+    )
+    if not is_prod:
         for origin in config.cors_origins:
             configured = _origin_of(origin, require_root=True)
             if configured:

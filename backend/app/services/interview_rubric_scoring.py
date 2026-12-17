@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -437,36 +438,34 @@ def compute_heuristic_rubric_scores(question: dict[str, Any], answer: str, ctx: 
     }
 
 
+def _valid_score(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
 def merge_rubric_scores(heuristic: dict[str, Any], llm: dict[str, Any] | None) -> dict[str, Any]:
-    if not llm:
+    feedback = _clean(llm.get("feedback")) or None if isinstance(llm, dict) else None
+    if (
+        isinstance(llm, dict)
+        and _valid_score(llm.get("correctness"))
+        and _valid_score(llm.get("depth"))
+        and _valid_score(llm.get("communication"))
+    ):
         return {
-            "correctness": None,
-            "depth": _clamp(heuristic["depth"]),
-            "communication": _clamp(heuristic["communication"]),
+            "correctness": _clamp(llm["correctness"]),
+            "depth": _clamp(llm["depth"]),
+            "communication": _clamp(llm["communication"]),
             "roleSkillsFit": heuristic.get("roleSkillsFit"),
-            "feedback": None,
-            "source": "heuristic",
+            "feedback": feedback,
+            "source": "llm",
         }
 
-    correctness = (
-        _clamp(llm["correctness"]) if isinstance(llm.get("correctness"), (int, float)) else None
-    )
-    depth = (
-        _clamp(llm["depth"]) if isinstance(llm.get("depth"), (int, float)) else _clamp(heuristic["depth"])
-    )
-    communication = (
-        _clamp(llm["communication"])
-        if isinstance(llm.get("communication"), (int, float))
-        else _clamp(heuristic["communication"])
-    )
-    feedback = _clean(llm.get("feedback")) or None
     return {
-        "correctness": correctness,
-        "depth": depth,
-        "communication": communication,
+        "correctness": None,
+        "depth": _clamp(heuristic["depth"]),
+        "communication": _clamp(heuristic["communication"]),
         "roleSkillsFit": heuristic.get("roleSkillsFit"),
         "feedback": feedback,
-        "source": "llm",
+        "source": "heuristic",
     }
 
 

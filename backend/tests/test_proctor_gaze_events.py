@@ -88,3 +88,41 @@ def test_reviewer_timeline_includes_events_that_only_arrived_with_the_scored_res
         ("g1", 30000, 36000),
         ("late", 80000, 85000),
     ]
+
+
+def test_flagged_sections_support_log_types_and_strip_proctoring_hides_metrics():
+    from app.proctoring.strip_proctoring import strip_interview_result_for_candidate
+
+    sections = [
+        {"type": "SIDE_GAZE_LOOKING_AWAY", "durationSec": 4.0},
+        {"type": "NO_FACE_SEEN", "durationSec": 5.0},
+        {"type": "MULTIPLE_FACES_DETECTED", "durationSec": 1.5},
+    ]
+    assert count_face_proctor_deviations({"flaggedSections": sections, "cameraOffByChoice": True}) == 2
+    assert count_face_proctor_deviations({"flaggedSections": sections, "cameraOffByChoice": False}) == 3
+
+    stripped = strip_interview_result_for_candidate(
+        {
+            "overall": 70,
+            "proctorDeviationCount": 2,
+            "proctorScorePenalty": 10,
+            "scoreBeforeProctorPenalty": 80,
+            "improvements": ["Speak more clearly.", "Stay centered. 2 camera proctoring deviation(s)."],
+            "integrity": {
+                "banned": False,
+                "cameraOffByChoice": False,
+                "faceViolations": 2,
+                "sideLookWarnings": 1,
+                "tooFarWarnings": 0,
+                "multiplePeopleIncidents": 1,
+                "multiplePeopleSeconds": 3,
+                "maxFacesSeen": 2,
+                "singlePersonOk": False,
+            },
+        }
+    )
+    assert "proctorDeviationCount" not in stripped
+    assert "proctorScorePenalty" not in stripped
+    assert "scoreBeforeProctorPenalty" not in stripped
+    assert stripped["improvements"] == ["Speak more clearly."]
+    assert stripped["integrity"] == {"banned": False, "cameraOffByChoice": False}

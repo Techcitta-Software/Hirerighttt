@@ -222,6 +222,9 @@ async function captureElementCanvas(root: HTMLElement): Promise<HTMLCanvasElemen
   host.appendChild(clone)
   document.body.appendChild(host)
 
+  const prevBodyCssText = document.body.style.cssText
+  const prevHtmlCssText = document.documentElement.style.cssText
+
   try {
     await nextFrame()
 
@@ -256,6 +259,8 @@ async function captureElementCanvas(root: HTMLElement): Promise<HTMLCanvasElemen
       },
     })
   } finally {
+    document.body.style.cssText = prevBodyCssText
+    document.documentElement.style.cssText = prevHtmlCssText
     host.remove()
   }
 }

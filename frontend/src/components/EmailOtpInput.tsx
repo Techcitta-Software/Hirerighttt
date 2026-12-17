@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import styles from './EmailOtpInput.module.css'
 
 export const OTP_LENGTH = 6
@@ -29,7 +29,21 @@ export function EmailOtpInput({
   autoFocus = true,
 }: EmailOtpInputProps) {
   const inputRefs = useRef<Array<HTMLInputElement | null>>([])
-  const digits = Array.from({ length: OTP_LENGTH }, (_, idx) => value[idx] ?? '')
+  const [slots, setSlots] = useState<string[]>(() =>
+    Array.from({ length: OTP_LENGTH }, (_, idx) => value[idx] ?? ''),
+  )
+
+  useEffect(() => {
+    const cleanValue = value.replace(/\D/g, '')
+    const cleanSlots = slots.join('').replace(/\D/g, '')
+    if (value === '' && cleanSlots !== '') {
+      setSlots(Array.from({ length: OTP_LENGTH }, () => ''))
+      return
+    }
+    if (cleanValue !== cleanSlots) {
+      setSlots(Array.from({ length: OTP_LENGTH }, (_, idx) => cleanValue[idx] ?? ''))
+    }
+  }, [value, slots])
 
   useEffect(() => {
     if (!autoFocus || disabled) return
@@ -39,8 +53,9 @@ export function EmailOtpInput({
     return () => window.clearTimeout(timer)
   }, [autoFocus, disabled])
 
-  function commitDigits(nextDigits: string[]) {
-    const joined = nextDigits.join('').slice(0, OTP_LENGTH)
+  function commitDigits(nextSlots: string[]) {
+    setSlots(nextSlots)
+    const joined = nextSlots.join('').slice(0, OTP_LENGTH)
     onChange(joined)
     if (joined.length === OTP_LENGTH && onComplete) {
       onComplete(joined)
@@ -50,7 +65,7 @@ export function EmailOtpInput({
   function handleChange(index: number, raw: string) {
     const cleaned = raw.replace(/\D/g, '')
     if (!cleaned) {
-      const next = [...digits]
+      const next = [...slots]
       next[index] = ''
       commitDigits(next)
       return
@@ -58,7 +73,7 @@ export function EmailOtpInput({
 
     // Handle multi-character input (e.g. mobile autofill or paste into a single box)
     if (cleaned.length > 1) {
-      const next = [...digits]
+      const next = [...slots]
       for (let offset = 0; offset < cleaned.length && index + offset < OTP_LENGTH; offset++) {
         next[index + offset] = cleaned[offset]
       }
@@ -68,7 +83,7 @@ export function EmailOtpInput({
       return
     }
 
-    const next = [...digits]
+    const next = [...slots]
     next[index] = cleaned
     commitDigits(next)
     if (index < OTP_LENGTH - 1) {
@@ -78,12 +93,12 @@ export function EmailOtpInput({
 
   function handleKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Backspace') {
-      if (digits[index]) {
-        const next = [...digits]
+      if (slots[index]) {
+        const next = [...slots]
         next[index] = ''
         commitDigits(next)
       } else if (index > 0) {
-        const next = [...digits]
+        const next = [...slots]
         next[index - 1] = ''
         commitDigits(next)
         inputRefs.current[index - 1]?.focus()
@@ -112,7 +127,7 @@ export function EmailOtpInput({
 
   return (
     <div className={styles.otpGroup} role="group" aria-label="6-digit email verification code">
-      {digits.map((digit, index) => (
+      {slots.map((digit, index) => (
         <input
           key={index}
           ref={(el) => {
