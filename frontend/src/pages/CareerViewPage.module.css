@@ -4,17 +4,18 @@
  */
 
 .page {
-  --ink: var(--color-text-primary, #141638);
-  --muted: var(--color-text-muted, #5f6686);
-  --brand: var(--hr-brand-solid, #5046e5);
-  --brand-hover: var(--hr-brand-solid-hover, #4338ca);
-  --brand-end: var(--hr-brand-gradient-end, #4f95ff);
-  --line: var(--hr-border, #e2e8f0);
-  --soft: var(--brand-light, #eef2ff);
-  --paper: #f7f6ff;
-  --tint-1: color-mix(in srgb, var(--brand) 8%, white);
-  --tint-2: color-mix(in srgb, var(--brand) 16%, white);
-  --tint-3: color-mix(in srgb, var(--brand) 28%, white);
+  --ink: var(--ds-text, #071c63);
+  --muted: var(--ds-text-muted, #526492);
+  --brand: var(--ds-brand, #2f6bff);
+  --brand-hover: var(--ds-brand-hover, #1d4ed8);
+  --brand-end: var(--ds-brand-accent, #38bdf8);
+  --line: var(--ds-border, #dbe7fb);
+  --soft: var(--ds-brand-soft, #eaf2ff);
+  --paper: var(--ds-bg, #f4f8ff);
+  --card-surface: var(--ds-surface, #ffffff);
+  --tint-1: color-mix(in srgb, var(--brand) 10%, var(--card-surface));
+  --tint-2: color-mix(in srgb, var(--brand) 18%, var(--card-surface));
+  --tint-3: color-mix(in srgb, var(--brand) 30%, var(--card-surface));
   --serif: Georgia, 'Times New Roman', serif;
   --ease: cubic-bezier(0.2, 0.75, 0.2, 1);
   --cv-pad-top: clamp(20px, 4vh, 56px);
@@ -361,7 +362,7 @@
   min-height: 58px;
   border-radius: 10px;
   padding: 8px 10px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--card-surface);
   backdrop-filter: blur(10px);
   box-shadow: 0 10px 26px color-mix(in srgb, var(--brand) 10%, transparent);
   display: flex;
@@ -416,7 +417,7 @@
   color: var(--muted);
   font-size: 0.75rem;
   padding: 7px 15px;
-  background: rgba(255, 255, 255, 0.78);
+  background: var(--tint-1);
   border: 1px solid var(--tint-2);
   border-radius: 30px;
 }
@@ -433,7 +434,7 @@
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--card-surface);
   border: 1px solid var(--line);
   display: grid;
   place-items: center;
@@ -445,7 +446,7 @@
 
 /* ── At a glance ── */
 .bridge {
-  background: #fff;
+  background: var(--card-surface);
   border-bottom: 1px solid var(--line);
 }
 
@@ -601,7 +602,7 @@
   min-height: 540px;
   overflow: hidden;
   box-shadow: 0 40px 90px rgba(5, 6, 24, 0.45);
-  background: #fff;
+  background: var(--card-surface);
   color: var(--ink);
 }
 
@@ -650,11 +651,11 @@
 }
 
 .pageTab:hover {
-  background: #fff;
+  background: var(--card-surface);
 }
 
 .pageTab[aria-selected='true'] {
-  background: #fff;
+  background: var(--card-surface);
   color: var(--brand);
   border-color: var(--tint-2);
   box-shadow: 0 7px 20px color-mix(in srgb, var(--brand) 9%, transparent);
@@ -676,7 +677,7 @@
 .reportPaper {
   position: relative;
   min-width: 0;
-  background: radial-gradient(circle at 94% 11%, var(--soft) 1%, transparent 55%), #fff;
+  background: radial-gradient(circle at 94% 11%, var(--soft) 1%, transparent 55%), var(--card-surface);
   padding: 34px 45px 30px;
   overflow: hidden;
 }
@@ -897,7 +898,7 @@
   width: 39px;
   height: 39px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--card-surface);
   color: var(--brand);
   font-size: 1.3rem;
   display: grid;
@@ -921,7 +922,7 @@
 /* ── Roadmap ── */
 .roadmap {
   padding: 112px 0 120px;
-  background: #fbfbff;
+  background: var(--ds-surface-wash, #eaf2ff);
   position: relative;
 }
 
@@ -954,7 +955,7 @@
 
 .planCanvas {
   padding: 38px 37px 34px;
-  background: #fff;
+  background: var(--card-surface);
   border: 1px solid var(--line);
   box-shadow: 0 26px 75px color-mix(in srgb, var(--brand) 8%, transparent);
   border-radius: 14px;
@@ -1151,18 +1152,18 @@
 }
 
 .final .button {
-  background: #fff;
-  color: var(--ink);
-  border-color: #fff;
+  background: #ffffff;
+  color: #071c63;
+  border-color: #ffffff;
   position: relative;
   z-index: 2;
   flex: 0 0 auto;
 }
 
 .final .button:hover {
-  background: #e9e6ff;
-  color: var(--brand);
-  border-color: #e9e6ff;
+  background: #dbeafe;
+  color: #071c63;
+  border-color: #dbeafe;
 }
 
 

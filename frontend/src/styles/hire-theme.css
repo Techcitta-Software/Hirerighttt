@@ -1,15 +1,15 @@
 :root {
-  --hr-navy: #141638;
-  --hr-navy-deep: #0a1232;
+  --hr-navy: #071c63;
+  --hr-navy-deep: #050e2c;
   --hr-red: #e11d48;
   --hr-red-hover: #be123c;
-  --hr-accent: #7047ff;
-  --hr-accent-hover: #6036eb;
-  --hr-text: #141638;
-  --hr-muted: #5f6686;
-  --hr-bg: #faf9ff;
+  --hr-accent: #2f6bff;
+  --hr-accent-hover: #1d4ed8;
+  --hr-text: #071c63;
+  --hr-muted: #526492;
+  --hr-bg: #f4f8ff;
   --hr-surface: #ffffff;
-  --hr-border: #e5e5ef;
+  --hr-border: #dbe7fb;
 }
 
 .hr-btn-primary {

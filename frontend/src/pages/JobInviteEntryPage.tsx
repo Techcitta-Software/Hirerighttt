@@ -59,7 +59,7 @@ export function JobInviteEntryPage() {
       const slug = companySlug || job.companySlug || ''
       setPendingJob(job, slug)
       sessionStorage.removeItem(INVITE_ERROR_KEY)
-      setStatus('Taking you to HireRight…')
+      setStatus('Taking you to FynTalent…')
       navigate('/', { replace: true })
     })()
 

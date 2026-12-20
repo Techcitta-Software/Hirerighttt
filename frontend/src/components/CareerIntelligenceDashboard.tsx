@@ -87,6 +87,7 @@ export function CareerIntelligenceDashboard({
   skills = [],
   onRetake,
   onContinue,
+  embedded = false,
 }: Props) {
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState('')
@@ -94,6 +95,7 @@ export function CareerIntelligenceDashboard({
   const sc = result.scorecard
   const overall = clamp100(result.overall)
   const careerScore = normalizeOverall100(overall, sc?.careerScore)
+  const industryAlignment = clamp100(sc?.industryAlignment ?? result.resumeFitScore ?? careerScore)
 
   const tagFor = (score: number) =>
     score >= 75 ? 'Strong' : score >= 50 ? 'Moderate' : score >= 25 ? 'Developing' : 'Needs work'
@@ -253,7 +255,7 @@ export function CareerIntelligenceDashboard({
 
   const radarPoints = useMemo(() => {
     const center = 95
-    const maxR = 62
+    const maxR = 56
     return radarAxes
       .map((axis, i) => {
         const angle = (Math.PI * 2 * i) / radarAxes.length - Math.PI / 2
@@ -335,10 +337,12 @@ export function CareerIntelligenceDashboard({
               <span className={styles.metaLabel}>Interview Date</span>
               <span className={styles.metaValue}>{interviewDate}</span>
             </div>
-            <div className={styles.metaItem}>
-              <span className={styles.metaLabel}>Resume Visibility</span>
-              <span className={styles.metaValue}>Private · Not Shared</span>
-            </div>
+            {!embedded && (
+              <div className={styles.metaItem}>
+                <span className={styles.metaLabel}>Resume Visibility</span>
+                <span className={styles.metaValue}>Private · Not Shared</span>
+              </div>
+            )}
             <div className={styles.metaItem}>
               <span className={styles.metaLabel}>Career Track</span>
               <span className={styles.metaValue}>{displayRole}</span>
@@ -368,7 +372,7 @@ export function CareerIntelligenceDashboard({
         {/* Column 1: Career Score Gauge (/ 100) */}
         <div className={`${styles.card} ${styles.speedometerCard}`}>
           <div id="report-summary-heading" className={styles.cardTitle}>
-            HIRERIGHTTT CAREER SCORE™
+            FYNTALENT CAREER SCORE™
           </div>
           <svg className={styles.speedometerSvg} viewBox="0 0 200 108" aria-hidden="true">
             <path
@@ -484,8 +488,9 @@ export function CareerIntelligenceDashboard({
                     />
                     <text
                       x="28"
-                      y="32"
+                      y="28"
                       textAnchor="middle"
+                      dominantBaseline="central"
                       fontSize="11"
                       fontWeight="800"
                       fill="#141638"
@@ -602,7 +607,7 @@ export function CareerIntelligenceDashboard({
         <div className={styles.card}>
           <div className={styles.cardTitle}>SKILL STRENGTH RADAR</div>
           <div className={styles.radarWrap}>
-            <svg className={styles.radarSvg} viewBox="0 0 190 190" aria-hidden="true">
+            <svg className={styles.radarSvg} viewBox="-24 0 238 190" aria-hidden="true">
               {[0.25, 0.5, 0.75, 1].map((lvl) => {
                 const r = 56 * lvl
                 const pts = radarAxes
@@ -685,7 +690,8 @@ export function CareerIntelligenceDashboard({
         <div className={styles.card}>
           <div className={styles.cardTitle}>RESUME POSITIONING INTELLIGENCE™</div>
           <p className={styles.positioningNote}>
-            Your resume is kept private and not shared with recruiters. Strengthen visibility around:
+            {!embedded && 'Your resume is kept private and not shared with recruiters. '}
+            Strengthen visibility around:
           </p>
           <div className={styles.positioningChips}>
             {[
@@ -717,12 +723,20 @@ export function CareerIntelligenceDashboard({
                 stroke="#16a34a"
                 strokeWidth="6"
                 strokeDasharray={2 * Math.PI * 25}
-                strokeDashoffset={2 * Math.PI * 25 * (1 - careerScore / 100)}
+                strokeDashoffset={2 * Math.PI * 25 * (1 - industryAlignment / 100)}
                 strokeLinecap="round"
                 transform="rotate(-90 32 32)"
               />
-              <text x="32" y="36" textAnchor="middle" fontSize="13" fontWeight="800" fill="#141638">
-                {careerScore}%
+              <text
+                x="32"
+                y="32"
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize="13"
+                fontWeight="800"
+                fill="#141638"
+              >
+                {industryAlignment}%
               </text>
             </svg>
             <div className={styles.insightsTwoCol}>
@@ -761,7 +775,7 @@ export function CareerIntelligenceDashboard({
             </span>
             <p className={styles.coachQuote}>{coachNotes}</p>
           </div>
-          <div className={styles.coachAttribution}>— HireRighttt AI Career Coach</div>
+          <div className={styles.coachAttribution}>— FynTalent AI Career Coach</div>
         </div>
       </section>
 

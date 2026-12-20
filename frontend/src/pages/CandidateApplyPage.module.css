@@ -34,7 +34,23 @@
 
 /* ── Job summary ── */
 .jobHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
   margin-bottom: var(--space-5);
+}
+
+.jobHeaderMain {
+  min-width: 0;
+}
+
+.jobHeaderAction {
+  flex-shrink: 0;
+}
+
+.applySectionAnchor {
+  scroll-margin-top: calc(var(--nav-offset, 84px) + var(--space-4, 16px));
 }
 
 .title {
@@ -392,6 +408,45 @@
   border-color: var(--ds-brand-active, #3b3bb8);
 }
 
+.primaryBtn.applyHeaderBtn {
+  padding: 0 var(--space-7, 28px);
+  border-radius: var(--radius-pill, 9999px);
+  background: linear-gradient(135deg, #00d2ff 0%, #008cff 52%, #0057ff 100%);
+  border-color: rgb(140 232 255 / 0.9);
+  color: #ffffff;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow:
+    0 0 20px rgb(0 194 255 / 0.55),
+    0 8px 22px -4px rgb(0 110 255 / 0.62);
+  transition:
+    transform var(--ds-duration-fast, 140ms) var(--ds-ease-out, ease-out),
+    box-shadow var(--ds-duration-fast, 140ms) var(--ds-ease-out, ease-out),
+    filter var(--ds-duration-fast, 140ms) var(--ds-ease-out, ease-out);
+}
+
+.primaryBtn.applyHeaderBtn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #2ee0ff 0%, #009dff 50%, #0066ff 100%);
+  border-color: #b5f2ff;
+  box-shadow:
+    0 0 28px rgb(0 212 255 / 0.8),
+    0 12px 28px -4px rgb(0 120 255 / 0.72);
+  transform: translateY(-1px);
+}
+
+.primaryBtn.applyHeaderBtn:active:not(:disabled) {
+  background: linear-gradient(135deg, #00b8eb 0%, #0077e6 52%, #0047db 100%);
+  border-color: #7de2ff;
+  transform: translateY(0);
+}
+
+.primaryBtn.applyHeaderBtn:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 3px rgb(0 210 255 / 0.4),
+    0 0 24px rgb(0 194 255 / 0.72);
+}
+
 .secondaryBtn {
   background: var(--ds-surface, #ffffff);
   border-color: var(--ds-border-strong, #d6d7e5);
@@ -586,6 +641,15 @@
 }
 
 @media (max-width: 640px) {
+  .jobHeader {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .jobHeaderAction .primaryBtn {
+    width: 100%;
+  }
+
   .shell {
     gap: var(--space-3);
     padding-bottom: var(--space-12);
@@ -649,9 +713,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .primaryBtn,
+  .applyHeaderBtn,
   .secondaryBtn,
   .input,
   .fileInputBox {
     transition: none;
+    transform: none;
   }
 }

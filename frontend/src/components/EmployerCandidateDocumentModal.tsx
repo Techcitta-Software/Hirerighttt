@@ -59,7 +59,7 @@ export function EmployerCandidateDocumentModal({ kind, applicant, onClose }: Pro
   const [docxError, setDocxError] = useState('')
   const title = isResume
     ? `Resume — ${applicant.candidateName}`
-    : `HireRighttt report — ${applicant.candidateName}`
+    : `FynTalent report — ${applicant.candidateName}`
 
   // Esc closes, Tab stays inside, focus moves in and page scroll is locked, like every other dialog.
   const dialog = useDialog(true, onClose)
@@ -258,7 +258,7 @@ export function EmployerCandidateDocumentModal({ kind, applicant, onClose }: Pro
           ) : (
             <div className={styles.scrollStack}>
               {inlineReport ? (
-                <section className={styles.reportSection} aria-label="HireRighttt report">
+                <section className={styles.reportSection} aria-label="FynTalent report">
                   <CareerIntelligenceDashboard
                     embedded
                     result={applicant.interviewResult!}
@@ -275,7 +275,7 @@ export function EmployerCandidateDocumentModal({ kind, applicant, onClose }: Pro
                       <p className={styles.sectionHint}>
                         {isResume
                           ? 'Resume preview.'
-                          : 'HireRighttt scorecard PDF.'}
+                          : 'FynTalent scorecard PDF.'}
                       </p>
                       <iframe
                         className={styles.docFrameTwoPage}

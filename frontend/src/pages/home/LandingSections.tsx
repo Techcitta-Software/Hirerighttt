@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BrandLogo } from '../../components/BrandLogo'
+import { MarketingFooter } from '../../components/MarketingFooter'
 import {
   AudioLinesIcon,
   BrainCircuitIcon,
@@ -128,12 +129,16 @@ export function LandingNav() {
             onClick={() => smoothScrollToId('home')}
           />
 
-          <ul className="hidden lg:flex items-center gap-8 text-[13.5px] text-[#34508a]">
+          <ul
+            className="hidden lg:flex items-center gap-8 text-[13.5px]"
+            style={{ color: '#34508a' }}
+          >
             {NAV_ITEMS.map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
-                  className="nav-link py-1 hover:text-[#0a1a4a] transition-colors cursor-pointer"
+                  className="nav-link py-1 transition-colors cursor-pointer"
+                  style={{ color: active === item.id ? '#071c63' : '#34508a' }}
                   data-active={active === item.id}
                   onClick={() => jumpTo(item.id)}
                 >
@@ -146,7 +151,8 @@ export function LandingNav() {
           <div className="flex items-center gap-3">
             <Link
               to="/login"
-              className="hidden sm:block nav-link text-[13.5px] text-[#34508a] hover:text-[#0a1a4a] px-2 cursor-pointer"
+              className="hidden sm:block nav-link text-[13.5px] px-2 cursor-pointer"
+              style={{ color: '#34508a' }}
             >
               Login
             </Link>
@@ -2214,106 +2220,6 @@ export function PortalBand() {
   )
 }
 
-/* ───────────────────────────── COSMIC FOOTER ───────────────────────────── */
-const FOOTER_COLUMNS = [
-  {
-    title: 'Product',
-    links: [
-      { label: 'How it works', anchor: 'how' },
-      { label: 'Features', anchor: 'features' },
-      { label: 'Product tour', anchor: 'product' },
-      { label: 'Pricing', to: '/pricing' },
-    ],
-  },
-  {
-    title: 'Candidate resources',
-    links: [
-      { label: 'For candidates', anchor: 'candidates' },
-      { label: 'Start free interview', to: '/signup' },
-      { label: '360° Career view', to: '/career-view' },
-    ],
-  },
-  {
-    title: 'Recruiter resources',
-    links: [
-      { label: 'For recruiters', to: '/organizations' },
-      { label: 'Recruiter platform', to: '/solutions' },
-      { label: 'Create org workspace', to: '/organizations/signup' },
-    ],
-  },
-  {
-    title: 'Company',
-    links: [
-      { label: 'Why FynTalent', to: '/why' },
-      { label: 'Security & trust', anchor: 'security' },
-      { label: 'Privacy Policy', to: '/privacy' },
-    ],
-  },
-  {
-    title: 'Contact',
-    links: [
-      { label: 'support@hirerighttt.com', to: '/contact' },
-      { label: 'Support', to: '/contact' },
-      { label: 'Book a demo', to: '/contact?demo=1' },
-    ],
-  },
-] as const
-
 export function LandingFooter() {
-  return (
-    <footer className="relative overflow-hidden border-t border-white/10 bg-[#051a58] pt-20 pb-10">
-      <StarfieldCanvas count={45} />
-      <div className="relative mx-auto max-w-[1280px] px-6 md:px-10">
-        <div className="grid gap-12 lg:grid-cols-[1.3fr_3fr]">
-          <div>
-            <div className="inline-block rounded-xl bg-white p-1.5">
-              <BrandLogo to="/" size="md" showTagline onClick={() => smoothScrollToId('home')} />
-            </div>
-            <p className="mt-5 max-w-xs text-[14px] leading-relaxed text-mist/55">
-              An AI interviewer that understands people first — so the right talent finds the right opportunity.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-5">
-            {FOOTER_COLUMNS.map((col) => (
-              <div key={col.title}>
-                <div className="font-mono text-[10px] tracking-[.2em] text-cyan">{col.title.toUpperCase()}</div>
-                <ul className="mt-5 space-y-3 text-[14px] text-mist/65">
-                  {col.links.map((item) => (
-                    <li key={item.label}>
-                      {'to' in item ? (
-                        <Link to={item.to} className="nav-link text-left transition-colors hover:text-white">
-                          {item.label}
-                        </Link>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => smoothScrollToId(item.anchor)}
-                          className="nav-link text-left transition-colors hover:text-white cursor-pointer"
-                        >
-                          {item.label}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-16 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-6 text-[12.5px] text-mist/45 sm:flex-row sm:items-center">
-          <span>© {new Date().getFullYear()} FynTalent. Talent to Tomorrow.</span>
-          <div className="flex gap-6">
-            <Link to="/privacy" className="hover:text-white">
-              Privacy Policy
-            </Link>
-            <Link to="/terms" className="hover:text-white">
-              Terms and Conditions
-            </Link>
-          </div>
-        </div>
-      </div>
-    </footer>
-  )
+  return <MarketingFooter onHomeClick={() => smoothScrollToId('home')} />
 }

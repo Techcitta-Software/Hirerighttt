@@ -114,6 +114,7 @@ export function InterviewInvitePage() {
 
   useEffect(() => {
     let stopped = false;
+    let loadedOnce = false;
     let timer: number | undefined;
     const controller = new AbortController();
     autoRedirected.current = false;
@@ -133,12 +134,13 @@ export function InterviewInvitePage() {
         setServerOffsetMs(offset);
         setNow(Date.now());
         setInvite(current);
+        loadedOnce = true;
         setError('');
         persistScheduledInvite({token, scheduledStart: current.scheduledStart, scheduledEnd: current.scheduledEnd, jobTitle: current.jobTitle, inviteUrl: window.location.href, serverOffsetMs: offset});
       } catch (e) {
-        if (!stopped) { setError(e instanceof Error ? e.message : 'Could not load invite'); setInvite(null); }
+        if (!stopped && !loadedOnce) { setError(e instanceof Error ? e.message : 'Could not load invite'); setInvite(null); }
       } finally {
-        if (!stopped) { setLoading(false); timer = window.setTimeout(refresh, 15000); }
+        if (!stopped) { setLoading(false); timer = window.setTimeout(refresh, 60_000); }
       }
     };
     void refresh();

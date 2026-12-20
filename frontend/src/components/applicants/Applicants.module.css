@@ -23,6 +23,67 @@
   border-radius: var(--radius-lg, 14px);
 }
 
+/* Candidates page: floating pill search bar matching reference hero UI */
+.searchCardPill {
+  padding: 10px 10px 10px 18px;
+  border-radius: 9999px;
+  border: 1px solid rgba(207, 224, 251, 0.95);
+  background: #ffffff;
+  box-shadow: 0 20px 44px -16px rgba(4, 11, 36, 0.36);
+  margin-top: -28px;
+  z-index: 2;
+}
+
+.searchCardPill .searchGrid {
+  align-items: center;
+  gap: 8px;
+}
+
+.searchCardPill input {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: #071c63;
+}
+
+.searchCardPill input::placeholder {
+  color: #64748b;
+}
+
+.searchCardPill .fieldLocation,
+.searchCardPill .fieldExp {
+  border-left: 1px solid #e2e8f0;
+  padding-left: 12px;
+}
+
+.searchCardPill .searchBtn {
+  min-height: 44px;
+  padding: 0 26px;
+  border-radius: 9999px;
+  border: none;
+  background: linear-gradient(135deg, #2563eb 0%, #2f6bff 60%, #38bdf8 100%);
+  box-shadow: 0 6px 18px rgba(47, 107, 255, 0.34);
+}
+
+.searchCardPill .searchBtn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 900px) {
+  .searchCardPill {
+    border-radius: 18px;
+    padding: 14px;
+    margin-top: -16px;
+  }
+
+  .searchCardPill .fieldLocation,
+  .searchCardPill .fieldExp {
+    border-left: none;
+    padding-left: 0;
+  }
+}
+
 .searchGrid {
   display: grid;
   grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) auto auto auto;
@@ -690,6 +751,108 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Candidates page: clean 2-3 column card grid (Img 1 reference) */
+.tupleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(305px, 1fr));
+  gap: 16px;
+}
+
+.tupleGrid > li {
+  display: flex;
+  min-width: 0;
+}
+
+.tupleCard {
+  display: flex !important;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-height: 236px;
+  padding: 18px !important;
+  border-radius: 16px !important;
+  border: 1px solid var(--ds-border, #dbe7fb);
+  background: var(--ds-surface, #ffffff);
+  box-shadow: 0 2px 10px -4px rgba(7, 28, 99, 0.06);
+  position: relative;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.tupleCard:hover {
+  transform: translateY(-2px);
+  border-color: var(--ds-brand-border, #93c5fd);
+  background: var(--ds-surface, #ffffff) !important;
+  box-shadow: 0 14px 30px -14px rgba(47, 107, 255, 0.22);
+}
+
+.tupleCard .tupleCheck {
+  position: absolute;
+  top: 18px;
+  right: 16px;
+  margin: 0;
+}
+
+.avatarBadge {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb 0%, #38bdf8 100%);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(47, 107, 255, 0.24);
+}
+
+.tupleCard .tupleHead {
+  padding-right: 28px;
+  flex-wrap: wrap;
+  white-space: normal;
+  align-items: center;
+}
+
+.tupleCard .nameBtn {
+  max-width: 100%;
+}
+
+.tupleCard .skillChip:nth-child(3n + 1):not(.skillChipHit) {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.tupleCard .skillChip:nth-child(3n + 2):not(.skillChipHit) {
+  background: #dcfce7;
+  color: #047857;
+}
+
+.tupleCard .skillChip:nth-child(3n):not(.skillChipHit) {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.tupleCard .signals {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-border, #e5e5ef);
+}
+
+.tupleCard .signals > .sigScore {
+  justify-content: flex-start;
+  min-height: 22px;
+}
+
+.tupleCard .tupleFoot {
+  margin-top: auto;
+  padding-top: 4px;
 }
 
 /* ── Result row ── */

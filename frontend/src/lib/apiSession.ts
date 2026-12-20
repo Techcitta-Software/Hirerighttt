@@ -36,7 +36,7 @@ async function validateToken(expectedEmail?: string): Promise<boolean> {
     return true
   }
   try {
-    const me = (await apiMe()) as { user?: { email?: string } }
+    const me = (await apiMe({ lite: true })) as { user?: { email?: string } }
     const tokenEmail = me.user?.email?.trim().toLowerCase()
     if (expectedEmail && tokenEmail !== expectedEmail) {
       setApiToken(null)

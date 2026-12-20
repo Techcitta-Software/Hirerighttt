@@ -32,7 +32,7 @@ logger = logging.getLogger("hireright.stt.stream")
 DEFAULT_GEMINI_LIVE_MODEL = ""
 DEFAULT_DEEPGRAM_MODEL = stt.DEFAULT_DEEPGRAM_MODEL
 DEFAULT_DEEPGRAM_LANGUAGE = stt.DEFAULT_DEEPGRAM_LANGUAGE
-DEFAULT_SILENCE_MS = 750
+DEFAULT_SILENCE_MS = 1200
 DEEPGRAM_KEEPALIVE_INTERVAL_S = 4.0
 MAX_PCM_CHUNK_BYTES = 131_072  # 128 KB (~4 s of 16 kHz PCM16); guards memory per frame
 
@@ -68,8 +68,17 @@ class StreamTranscriptEvent:
 class StreamingSttSession(Protocol):
     async def start(self) -> None: ...
     async def send_pcm16(self, pcm_bytes: bytes) -> None: ...
-    async def set_context(self, *, role: str = "", skills: Any = None) -> None:
+    async def set_context(
+        self,
+        *,
+        role: str = "",
+        topic: str = "",
+        keywords: Any = None,
+        skills: Any = None,
+    ) -> None:
         self._role = role
+        self._topic = topic
+        self._keywords = keywords
         self._skills = skills
 
     async def flush(self) -> bool: ...
@@ -178,12 +187,16 @@ class GeminiLiveSttSession:
         self,
         *,
         role: str = "",
+        topic: str = "",
+        keywords: Any = None,
         skills: Any = None,
         model: str | None = None,
         silence_ms: int | None = None,
         ws_connector: Any = None,
     ) -> None:
         self._role = role
+        self._topic = topic
+        self._keywords = keywords
         self._skills = skills
         self._model = model or live_model_name()
         self._silence_ms = silence_ms if silence_ms is not None else live_silence_ms()
@@ -313,8 +326,17 @@ class GeminiLiveSttSession:
             except Exception as exc:
                 raise stt.SttUnavailable(f"Gemini Live send failed after reconnect: {exc}") from exc
 
-    async def set_context(self, *, role: str = "", skills: Any = None) -> None:
+    async def set_context(
+        self,
+        *,
+        role: str = "",
+        topic: str = "",
+        keywords: Any = None,
+        skills: Any = None,
+    ) -> None:
         self._role = role
+        self._topic = topic
+        self._keywords = keywords
         self._skills = skills
 
     async def flush(self) -> bool:
@@ -396,12 +418,16 @@ class DeepgramNova3SttSession:
         self,
         *,
         role: str = "",
+        topic: str = "",
+        keywords: Any = None,
         skills: Any = None,
         silence_ms: int | None = None,
         ws_connector: Any = None,
         keepalive_interval_s: float = DEEPGRAM_KEEPALIVE_INTERVAL_S,
     ) -> None:
         self._role = role
+        self._topic = topic
+        self._keywords = keywords
         self._skills = skills
         self._silence_ms = silence_ms if silence_ms is not None else live_silence_ms()
         self._model = stt.deepgram_model_name()
@@ -429,6 +455,9 @@ class DeepgramNova3SttSession:
         params = stt.deepgram_listen_params(
             model=self._model,
             language=self._language,
+            role=self._role,
+            topic=self._topic,
+            keywords=self._keywords,
             skills=self._skills,
             streaming=True,
             silence_ms=self._silence_ms,
@@ -550,14 +579,30 @@ class DeepgramNova3SttSession:
             except Exception as exc:
                 raise stt.SttUnavailable(f"Deepgram stream send failed after reconnect: {exc}") from exc
 
-    async def set_context(self, *, role: str = "", skills: Any = None) -> None:
+    async def set_context(
+        self,
+        *,
+        role: str = "",
+        topic: str = "",
+        keywords: Any = None,
+        skills: Any = None,
+    ) -> None:
         self._role = role
+        self._topic = topic
+        self._keywords = keywords
         self._skills = skills
         ws = self._ws
         if self._closed or ws is None:
             return
         try:
-            await ws.send(json.dumps({"type": "Configure", "keyterms": stt.deepgram_keyterms(skills)}))
+            keyterms = stt.build_deepgram_keyterms(
+                role=role,
+                topic=topic,
+                keywords=keywords,
+                skills=skills,
+                limit=20,
+            )
+            await ws.send(json.dumps({"type": "Configure", "keyterms": keyterms}))
             self._last_sent_at = time.monotonic()
         except Exception as exc:
             logger.debug("Deepgram Configure skipped: %s", exc)
@@ -646,7 +691,13 @@ def _parse_deepgram_message(
     return events
 
 
-def create_streaming_session(*, role: str = "", skills: Any = None) -> StreamingSttSession:
+def create_streaming_session(
+    *,
+    role: str = "",
+    topic: str = "",
+    keywords: Any = None,
+    skills: Any = None,
+) -> StreamingSttSession:
     if streaming_provider() == "deepgram":
-        return DeepgramNova3SttSession(role=role, skills=skills)
-    return GeminiLiveSttSession(role=role, skills=skills)
+        return DeepgramNova3SttSession(role=role, topic=topic, keywords=keywords, skills=skills)
+    return GeminiLiveSttSession(role=role, topic=topic, keywords=keywords, skills=skills)

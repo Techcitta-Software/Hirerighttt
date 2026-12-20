@@ -429,7 +429,7 @@ describe('PricingPage (/pricing)', () => {
     expect(limitsSection.match(/<li/g)).toHaveLength(6)
     expect(main).toContain('href="/contact?demo=1"')
     expect(main).toContain('href="/contact"')
-    expect(main).toContain('support@hirerighttt.com')
+    expect(main).toContain('support@fyntalent.com')
   })
 })
 
@@ -473,8 +473,8 @@ describe('ContactPage (/contact)', () => {
   })
 
   it('clears untouched DEMO_PRESETS when toggling to support while preserving custom text and validating <5 chars', () => {
-    expect(nextMessageForModeSwitch('I would like to book a demo of HireRighttt.', 'support')).toBe('')
-    expect(nextMessageForModeSwitch('I would like to book a demo of HireRighttt for our organization.', 'support')).toBe('')
+    expect(nextMessageForModeSwitch('I would like to book a demo of FynTalent.', 'support')).toBe('')
+    expect(nextMessageForModeSwitch('I would like to book a demo of FynTalent for our organization.', 'support')).toBe('')
     expect(nextMessageForModeSwitch('Custom candidate billing question', 'support')).toBe('Custom candidate billing question')
     expect(nextMessageForModeSwitch('', 'demo')).toBe(DEMO_DEFAULT_MESSAGE)
 
@@ -497,7 +497,7 @@ describe('ContactPage (/contact)', () => {
     expect(ok).toEqual({})
   })
 
-  it('handles POST /api/contact success and HTTP 429 fallback mentioning support@hirerighttt.com', async () => {
+  it('handles POST /api/contact success and HTTP 429 fallback mentioning support@fyntalent.com', async () => {
     const okFetcher = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))
     const okResult = await submitContactEnquiry(
       { name: 'Priya', email: 'PRIYA@Example.com', message: 'Need help with retake.', type: 'support' },
@@ -525,7 +525,7 @@ describe('ContactPage (/contact)', () => {
     expect(limitResult.ok).toBe(false)
     if (!limitResult.ok) {
       expect(limitResult.rateLimited).toBe(true)
-      expect(limitResult.error).toContain('support@hirerighttt.com')
+      expect(limitResult.error).toContain('support@fyntalent.com')
     }
   })
 })

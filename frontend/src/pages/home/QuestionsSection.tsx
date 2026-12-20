@@ -30,7 +30,7 @@ export function QuestionsSection() {
               Pricing <span aria-hidden="true">→</span>
             </Link>
             <Link to="/why" className={styles.inlineLink}>
-              Why HireRighttt <span aria-hidden="true">→</span>
+              Why FynTalent <span aria-hidden="true">→</span>
             </Link>
             <Link to="/privacy" className={styles.inlineLink}>
               Privacy <span aria-hidden="true">→</span>

@@ -76,7 +76,7 @@ export function ForgotPasswordPage() {
         </>
       ) : (
         <>
-          <p>Enter the email you use for HireRighttt and we’ll send you a link to choose a new password.</p>
+          <p>Enter the email you use for FynTalent and we’ll send you a link to choose a new password.</p>
           <form className={styles.form} onSubmit={handleSubmit} noValidate>
             {error ? (
               <div className={styles.errorBanner} role="alert">

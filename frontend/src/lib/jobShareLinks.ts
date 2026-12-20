@@ -11,7 +11,7 @@ export function jobInviteShareText(job: Pick<EmployerJob, 'title' | 'company' | 
   shortText: string
 } {
   const url = jobApplyUrl(job)
-  const subject = `Apply: ${job.title} at ${job.company || 'HireRight'}`
+  const subject = `Apply: ${job.title} at ${job.company || 'FynTalent'}`
   const body = [
     `Hello,`,
     ``,
@@ -20,7 +20,7 @@ export function jobInviteShareText(job: Pick<EmployerJob, 'title' | 'company' | 
     ``,
     url,
     ``,
-    `— Sent via HireRight Employer Portal`,
+    `— Sent via FynTalent Employer Portal`,
   ].join('\n')
   const shortText = `Apply for ${job.title}: ${url}`
   return { subject, body, shortText }

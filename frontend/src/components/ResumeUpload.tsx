@@ -115,6 +115,24 @@ export function ResumeUpload({
     setStatus('')
     if (!next) {
       onFileChange(null)
+      const saved = getProfile()
+      if (saved) {
+        const persisted = saveProfile(
+          {
+            ...initialFormData,
+            ...saved,
+            resumeFile: null,
+            resumeName: null,
+            resumeText: '',
+            resumeUrl: null,
+            resumeStoragePath: null,
+            resumeFileId: null,
+            storageProvider: null,
+          },
+          saved.completedSteps ?? 0,
+        )
+        void syncProfileToApi(persisted)
+      }
       return
     }
     if (!isAccepted(next)) {

@@ -107,8 +107,10 @@
   height: 44px;
   border-radius: 50%;
   background: linear-gradient(135deg, #5046e5, #818cf8);
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   font-size: 1.25rem;
   font-weight: 800;
   color: #ffffff;
@@ -261,10 +263,10 @@
 
 .scoreHeadline {
   display: flex;
-  align-items: baseline;
+  align-items: flex-end;
   justify-content: center;
   gap: 4px;
-  margin-top: -6px;
+  margin-top: -2px;
 }
 
 .scoreValue {
@@ -279,6 +281,8 @@
   font-size: 0.85rem;
   font-weight: 700;
   color: #64748b;
+  line-height: 1;
+  padding-bottom: 3px;
 }
 
 .scoreBadgeText {
@@ -394,16 +398,21 @@
   align-items: center;
   gap: 3px;
   font-size: 0.72rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
 .pillarScoreGroup strong {
   color: #0f172a;
+  line-height: 1.2;
 }
 
 .pillarScoreGroup small {
   color: #64748b;
   font-size: 0.65rem;
+  line-height: 1.2;
 }
 
 .pillarTag {
@@ -473,12 +482,18 @@
   border-radius: 8px;
   padding: 6px 5px;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
 }
 
 .patternStatNumber {
   font-size: 0.86rem;
   font-weight: 900;
   color: #141638;
+  line-height: 1.2;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -520,7 +535,6 @@
   font-weight: 700;
   color: #1e293b;
   line-height: 1.35;
-  padding-bottom: 3px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -529,6 +543,8 @@
   color: #f59e0b;
   letter-spacing: 0.5px;
   font-size: 0.68rem;
+  line-height: 1;
+  display: inline-block;
   flex-shrink: 0;
 }
 
@@ -678,15 +694,16 @@
   font-size: 0.76rem;
   padding: 4px 12px;
   border-radius: 999px;
-  display: inline-block;
-  line-height: 1.35;
-  vertical-align: middle;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .finalStatusPill svg {
-  display: inline-block;
-  vertical-align: -2px;
-  margin-right: 5px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .recommendedRoles {
@@ -830,6 +847,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 0.76rem;
   color: #334155;
 }
@@ -837,6 +855,8 @@
 .overallReadinessFoot strong {
   color: #15803d;
   font-weight: 800;
+  white-space: nowrap;
+  text-align: right;
 }
 
 .interviewTypePill {
@@ -853,6 +873,8 @@
   font-size: 0.64rem;
   font-weight: 700;
   color: #475569;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .priorityList {
@@ -881,9 +903,10 @@
   color: #ffffff;
   font-size: 0.68rem;
   font-weight: 800;
-  display: inline-block;
-  text-align: center;
-  line-height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   flex-shrink: 0;
   margin-top: 1px;
 }
@@ -915,7 +938,13 @@
   border: 1px solid #e2e8f0;
   font-size: 0.69rem;
   font-weight: 600;
+  line-height: 1.2;
   color: #1e293b;
+}
+
+.positioningChip svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .alignmentRow {
@@ -982,15 +1011,63 @@
 .dashboardContainer[data-pdf-export] .finalStatusPill,
 .dashboardContainer[data-pdf-export] .industryStatusBadge,
 .dashboardContainer[data-pdf-export] .scoreBadgeText {
-  display: inline-block !important;
-  line-height: 1.35 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1.2 !important;
   vertical-align: middle !important;
 }
 
 .dashboardContainer[data-pdf-export] .bandBadge,
 .dashboardContainer[data-pdf-export] .skillPill,
-.dashboardContainer[data-pdf-export] .rolePill {
-  padding: 2px 9px 5px !important;
+.dashboardContainer[data-pdf-export] .rolePill,
+.dashboardContainer[data-pdf-export] .pillarTag,
+.dashboardContainer[data-pdf-export] .finalStatusPill,
+.dashboardContainer[data-pdf-export] .industryStatusBadge,
+.dashboardContainer[data-pdf-export] .scoreBadgeText {
+  padding-top: 2px !important;
+  padding-bottom: 4px !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreHeadline {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  margin-top: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreValue {
+  display: inline-flex !important;
+  align-items: center !important;
+  line-height: 1 !important;
+}
+
+.dashboardContainer[data-pdf-export] .scoreOutOf {
+  display: inline-flex !important;
+  align-items: center !important;
+  line-height: 1 !important;
+  padding-top: 5px !important;
+  padding-bottom: 0 !important;
+}
+
+.dashboardContainer[data-pdf-export] .pillarScoreGroup {
+  display: inline-flex !important;
+  align-items: center !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+}
+
+.dashboardContainer[data-pdf-export] .pillarScoreGroup strong,
+.dashboardContainer[data-pdf-export] .pillarScoreGroup small {
+  display: inline-block !important;
+  line-height: 1.2 !important;
+  vertical-align: middle !important;
+}
+
+.dashboardContainer[data-pdf-export] .patternStatNumber {
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
 }
 
 .dashboardContainer[data-pdf-export] .pillarLabel {
@@ -1026,7 +1103,6 @@
   height: auto !important;
   max-height: none !important;
   line-height: 1.35 !important;
-  padding-bottom: 3px !important;
 }
 
 .dashboardContainer[data-pdf-export] :global(.hr-logo__right) {

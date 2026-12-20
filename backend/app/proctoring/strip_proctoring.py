@@ -4,6 +4,20 @@ from typing import Any
 
 from app.services.report_dimensions import REPORT_PILLAR_LABELS, analyze_report_dimensions
 
+_STRIPPED_INTEGRITY_KEYS = frozenset(
+    {
+        "proctoring",
+        "flaggedSections",
+        "logs",
+        "faceViolations",
+        "sideLookWarnings",
+        "tooFarWarnings",
+        "multiplePeopleIncidents",
+        "multiplePeopleSeconds",
+        "maxFacesSeen",
+        "singlePersonOk",
+    }
+)
 _INTERNAL_ANSWER_KEYS = ("rubrics", "rubricSource", "scoringProfile")
 _INTERNAL_QA_ROW_KEYS = (
     "rubrics",
@@ -28,11 +42,20 @@ def strip_interview_result_for_candidate(interview: dict[str, Any] | None) -> di
     # Strip recruiter-only proctoring logs/timelines.
     integrity = next_iv.get("integrity")
     if isinstance(integrity, dict):
-        rest = {k: v for k, v in integrity.items() if k not in {"proctoring", "flaggedSections", "logs"}}
+        rest = {k: v for k, v in integrity.items() if k not in _STRIPPED_INTEGRITY_KEYS}
         if rest:
             next_iv["integrity"] = rest
         else:
             next_iv.pop("integrity", None)
+
+    for key in ("proctorDeviationCount", "proctorScorePenalty", "scoreBeforeProctorPenalty"):
+        next_iv.pop(key, None)
+
+    improvements = next_iv.get("improvements")
+    if isinstance(improvements, list):
+        next_iv["improvements"] = [
+            item for item in improvements if "camera proctoring" not in str(item).lower()
+        ]
 
     # Hide internal grading rubrics and formula weights while keeping safe session progress counts.
     raw_answers = next_iv.get("answers")

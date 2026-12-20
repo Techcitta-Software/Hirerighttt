@@ -87,7 +87,7 @@ async def lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     observability.configure_logging(json_logs=is_prod_like)
     observability.init_sentry(config.environment)
-    app = FastAPI(title="HireRight API", lifespan=lifespan)
+    app = FastAPI(title="FynTalent API", lifespan=lifespan)
 
     allow_origins = config.cors_origins if is_prod_like else list(
         dict.fromkeys([*config.cors_origins, "http://localhost:5173", "http://127.0.0.1:5173"])
@@ -173,10 +173,13 @@ def create_app() -> FastAPI:
         finally:
             observability.request_id_var.reset(token)
 
-    # Registered LAST so it is the OUTERMOST middleware: every response — including the ones the
-    # dispatch middleware above returns directly for /api/vendor/*, /api/interview/* … — gets the
-    # Access-Control-Allow-* headers. Registered first, only native routes got them and browsers
-    # blocked the rest whenever the frontend and API are on different origins (Vercel → Render).
+    # V-08: check request-size limit before reading a body; registered BEFORE CORSMiddleware so 413 responses
+    # still get Access-Control-Allow-* headers.
+    from app.server.security import BodyLimitMiddleware, SecurityHeadersMiddleware
+
+    app.add_middleware(BodyLimitMiddleware)
+    # Registered AFTER BodyLimitMiddleware so CORSMiddleware is outside it and every response — including 413 —
+    # gets the Access-Control-Allow-* headers.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allow_origins,
@@ -207,12 +210,8 @@ def create_app() -> FastAPI:
     from app.db.uow import UnitOfWorkMiddleware
 
     app.add_middleware(UnitOfWorkMiddleware, database_url_fn=lambda: config.database_url)
-    # V-12 / V-08: security headers on every response, and the request-size limit checked before anything reads a
-    # body (both pure ASGI, outermost).
-    from app.server.security import BodyLimitMiddleware, SecurityHeadersMiddleware
-
+    # V-12: security headers on every response (outermost pure ASGI).
     app.add_middleware(SecurityHeadersMiddleware)
-    app.add_middleware(BodyLimitMiddleware)
 
     @app.get("/", include_in_schema=False)
     async def root() -> dict[str, str]:

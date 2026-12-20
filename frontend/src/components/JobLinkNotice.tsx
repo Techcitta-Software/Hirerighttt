@@ -58,10 +58,10 @@ export function JobLinkNotice() {
           </Link>
         ) : (
           <>
-            <Link to="/login" state={{ explicitLogin: true }} className="ds-btn ds-btn--ghost ds-btn--sm">
+            <Link to="/login" state={{ explicitLogin: true, reason: 'job_apply', from: applyPath }} className="ds-btn ds-btn--ghost ds-btn--sm">
               Log in
             </Link>
-            <Link to="/signup" state={{ explicitSignup: true }} className="ds-btn ds-btn--primary ds-btn--sm">
+            <Link to="/signup" state={{ explicitSignup: true, reason: 'job_apply', from: applyPath }} className="ds-btn ds-btn--primary ds-btn--sm">
               Create account
             </Link>
           </>

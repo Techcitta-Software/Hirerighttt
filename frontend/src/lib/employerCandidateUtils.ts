@@ -204,7 +204,7 @@ export function downloadResumeFile(app: EmployerApplicant) {
 
 export function hireRightReportPdfName(candidateName: string): string {
   const base = candidateName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  return `${base || 'candidate'}-hireright-report.pdf`
+  return `${base || 'candidate'}-fyntalent-report.pdf`
 }
 
 /** "6" → "6 yrs" for the report header; anything already worded ("4 years", "Fresher") is kept. */

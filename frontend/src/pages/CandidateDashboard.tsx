@@ -584,7 +584,7 @@ export function DashboardPage() {
                     </span>
                     <h3>{topMatch.title}</h3>
                     <p>
-                      {topMatch.company} is hiring for this role. Applying shares your HireRighttt interview report
+                      {topMatch.company} is hiring for this role. Applying shares your FynTalent interview report
                       and resume with the employer team.
                     </p>
                     <div className={styles.featuredJobMeta}>

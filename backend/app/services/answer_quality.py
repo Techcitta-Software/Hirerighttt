@@ -61,6 +61,76 @@ NO_ANSWER_CAP = 10
 # Heuristic-only scores are provisional, so they can never reach the top band.
 HEURISTIC_CEILING = 75
 
+# LLM-generated / AI-assisted answers lose 50% of their score and can never earn full marks.
+LLM_GENERATED_MULTIPLIER = 0.5
+LLM_GENERATED_CAP = 50
+
+_AI_BOILERPLATE_RE = re.compile(
+    r"\b(as an ai(\s+language\s+model)?|as a language model|as an artificial intelligence|"
+    r"i don'?t have personal experiences|certainly!\s*here|sure!\s*here\s+(is|are)|"
+    r"here'?s a (quick\s+)?breakdown|here is a comprehensive|let'?s break this down|"
+    r"hope this helps|i'?d be happy to help)\b",
+    re.I,
+)
+_AI_MARKDOWN_RE = re.compile(r"(\*\*[^*\n]{2,40}:\*\*|^\s*#{2,4}\s+\S)", re.M)
+_AI_CLICHE_PATTERNS = (
+    re.compile(r"\bin conclusion\b", re.I),
+    re.compile(r"\bto summarize\b", re.I),
+    re.compile(r"\bin summary\b", re.I),
+    re.compile(r"\bfurthermore\b", re.I),
+    re.compile(r"\bmoreover\b", re.I),
+    re.compile(r"\badditionally\b", re.I),
+    re.compile(r"\bconsequently\b", re.I),
+    re.compile(r"\bdelve into\b", re.I),
+    re.compile(r"\bcrucial role\b", re.I),
+    re.compile(r"\bpivotal role\b", re.I),
+    re.compile(r"\bever-evolving landscape\b", re.I),
+    re.compile(r"\brobust and scalable\b", re.I),
+    re.compile(r"\bseamless integration\b", re.I),
+    re.compile(r"\bcomprehensive overview\b", re.I),
+    re.compile(r"\bit'?s worth noting\b", re.I),
+    re.compile(r"\bkey takeaways?\b", re.I),
+    re.compile(r"\bfirstly\b", re.I),
+    re.compile(r"\bsecondly\b", re.I),
+    re.compile(r"\bthirdly\b", re.I),
+    re.compile(r"\blastly\b", re.I),
+)
+_FIRST_PERSON_RE = re.compile(r"\b(i|my|me|we|our)\b", re.I)
+
+
+def looks_like_llm_generated(text: str) -> bool:
+    """Detect unmistakable AI/LLM-generated phrasing without flagging normal structured human speech."""
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return False
+    if _AI_BOILERPLATE_RE.search(cleaned):
+        return True
+    if len(_AI_MARKDOWN_RE.findall(cleaned)) >= 2:
+        return True
+    words = _tokens(cleaned)
+    if len(words) < 45:
+        return False
+    cliche_hits = sum(1 for pat in _AI_CLICHE_PATTERNS if pat.search(cleaned))
+    if cliche_hits >= 3:
+        return True
+    if len(words) >= 60 and cliche_hits >= 2 and not _FIRST_PERSON_RE.search(cleaned):
+        return True
+    return False
+
+
+def apply_llm_generated_penalty(quality: dict[str, Any]) -> dict[str, Any]:
+    """Apply a 50% score reduction and 50% cap when an answer is flagged as LLM-generated."""
+    flags = list(quality.get("flags") or [])
+    if "llm_generated" not in flags:
+        flags.append("llm_generated")
+    cap = quality.get("cap")
+    return {
+        **quality,
+        "flags": flags,
+        "multiplier": min(float(quality.get("multiplier", 1.0)), LLM_GENERATED_MULTIPLIER),
+        "cap": LLM_GENERATED_CAP if cap is None else min(int(cap), LLM_GENERATED_CAP),
+    }
+
 
 def _tokens(text: str) -> list[str]:
     return [t.lower() for t in _WORD_RE.findall(text or "")]
@@ -127,10 +197,16 @@ def assess_answer_quality(question: dict[str, Any], answer: str, ctx: dict[str, 
             cap = 25 if cap is None else min(cap, 25)
 
     # 3. Relevance: the answer shares nothing with the question or the expected topic.
-    q_tokens = _content_tokens(str(question.get("text") or ""))
+    q_tokens = _content_tokens(
+        f"{question.get('text') or ''} {question.get('topic') or ''} {question.get('jdTarget') or ''}"
+    )
     q_tokens |= {str(k).lower() for k in (question.get("keywords") or []) if len(str(k)) > 3}
     a_tokens = set(words)
     overlap = len(q_tokens & a_tokens)
+    if overlap == 0 and q_tokens and a_tokens:
+        q_stems = {t[:5] for t in q_tokens if len(t) >= 5}
+        a_stems = {t[:5] for t in a_tokens if len(t) >= 5}
+        overlap = len(q_stems & a_stems)
     skill_overlap = sum(1 for s in (ctx.get("skills") or []) if str(s).lower() in text.lower())
     if n >= 15 and q_tokens and overlap == 0 and skill_overlap == 0:
         flags.append("off_topic")
@@ -148,6 +224,9 @@ def assess_answer_quality(question: dict[str, Any], answer: str, ctx: dict[str, 
             flags.append("resume_recital")
             multiplier = min(multiplier, 0.6)
             cap = 55 if cap is None else min(cap, 55)
+
+    if looks_like_llm_generated(text):
+        return apply_llm_generated_penalty({"flags": flags, "multiplier": multiplier, "cap": cap, "empty": False})
 
     return {"flags": flags, "multiplier": multiplier, "cap": cap, "empty": False}
 

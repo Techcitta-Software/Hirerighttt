@@ -308,3 +308,45 @@ def test_deepgram_rest_retries_once_then_fails_over_to_gemini(monkeypatch):
     assert any("generativelanguage.googleapis.com" in u for u in urls_called)
     assert res2.provider == "gemini"
     assert res2.text == "Fallback worked on Gemini."
+
+
+def test_deepgram_listen_params_includes_numerals_and_default_silence():
+    rest_params = dict(stt.deepgram_listen_params(model="nova-3", language="en-IN", streaming=False))
+    assert rest_params["numerals"] == "true"
+
+    stream_params = dict(stt.deepgram_listen_params(model="nova-3", language="en-IN", streaming=True))
+    assert stream_params["numerals"] == "true"
+    assert stream_params["endpointing"] == "1200"
+    assert stream_params["utterance_end_ms"] == "1500"
+
+
+def test_build_deepgram_keyterms_priority_and_cap():
+    # Priority: keywords -> topic -> skills -> role, with case-insensitive dedup and 20-term cap
+    many_skills = [f"Skill{i}" for i in range(1, 25)]
+    terms = stt.build_deepgram_keyterms(
+        keywords=["Kubernetes\n", "Redis;Cluster", "fastapi"],
+        topic="Distributed Caching",
+        skills=["FastAPI", *many_skills],
+        role="Senior SRE",
+    )
+    assert len(terms) == 20
+    assert terms[0] == "Kubernetes"
+    assert terms[1] == "Redis Cluster"
+    assert terms[2] == "fastapi"
+    assert terms[3] == "Distributed Caching"
+    # FastAPI from skills was deduplicated case-insensitively against 'fastapi' from keywords
+    assert "FastAPI" not in terms
+    assert terms[4] == "Skill1"
+
+
+def test_stt_live_silence_ms_override(monkeypatch):
+    from app.services import streaming_stt
+
+    monkeypatch.delenv("STT_LIVE_SILENCE_MS", raising=False)
+    assert streaming_stt.live_silence_ms() == 1200
+
+    monkeypatch.setenv("STT_LIVE_SILENCE_MS", "900")
+    assert streaming_stt.live_silence_ms() == 900
+
+    monkeypatch.setenv("STT_LIVE_SILENCE_MS", "5000")
+    assert streaming_stt.live_silence_ms() == 2000

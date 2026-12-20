@@ -451,6 +451,7 @@ async def get_job_applicants(request: Request, job_id: str) -> Response:
 async def get_vendor_candidates(request: Request) -> Response:
     db = runtime.load_db()
     access = await runtime.require_employer_tenant(request, db)
+    require_org_permission(access["tenant"], "canViewReports")
     if persistence_ready(config.database_url):
         await asyncio.to_thread(db_store.sync_employer_applications_from_database, config.database_url, db)
     org_id = access["tenant"]["organization"]["id"]
@@ -470,6 +471,7 @@ async def get_vendor_candidates(request: Request) -> Response:
         "keywords": params.get("keywords") or params.get("q") or "",
         "jobId": params.get("jobId") or "",
         "scope": "org" if str(params.get("scope") or "").strip().lower() == "org" else "all",
+        "summary": str(params.get("summary") or "").strip().lower() in ("1", "true", "yes"),
     }
     roster = await list_organization_candidates(
         db, org_id, config.database_url, filters, vendor_recruiter_scope(access)
@@ -579,6 +581,7 @@ async def get_vendor_candidate_resume(request: Request) -> Response:
 async def get_vendor_job_candidates(request: Request, job_id: str) -> Response:
     db = runtime.load_db()
     access = await runtime.require_employer_tenant(request, db)
+    require_org_permission(access["tenant"], "canViewReports")
     if persistence_ready(config.database_url):
         await asyncio.to_thread(db_store.sync_employer_applications_from_database, config.database_url, db)
     scope = vendor_recruiter_scope(access)

@@ -77,7 +77,12 @@ export type TalentSearchHit = {
 
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`)
+  if (!res.ok) {
+    const d = data as { error?: string; detail?: string }
+    const err = new Error(d.error || (typeof d.detail === 'string' ? d.detail : '') || `Request failed (${res.status})`)
+    ;(err as Error & { status?: number }).status = res.status
+    throw err
+  }
   return data as T
 }
 
@@ -113,9 +118,14 @@ export type EmployerApplicationAlert = {
   read: boolean
 }
 
+const VENDOR_READ_SHARE_MS = 5_000
+
 export async function fetchEmployerApplicationAlerts(opts?: { background?: boolean }) {
-  const res = await apiFetch('/api/vendor/application-alerts', { background: opts?.background })
-  return parse<{ alerts: EmployerApplicationAlert[]; total: number }>(res)
+  return cachedRequest('/api/vendor/application-alerts', VENDOR_READ_SHARE_MS, async () =>
+    parse<{ alerts: EmployerApplicationAlert[]; total: number }>(
+      await apiFetch('/api/vendor/application-alerts', { background: opts?.background }),
+    ),
+  )
 }
 
 export async function markEmployerApplicationAlertsRead(ids?: string[]) {
@@ -171,8 +181,9 @@ export async function fetchMatchedJobsForAlerts(limit = 30): Promise<VendorJob[]
 }
 
 export async function fetchVendorJobs() {
-  const res = await apiFetch('/api/vendor/jobs')
-  return parse<{ jobs: VendorJob[] }>(res)
+  return cachedRequest('/api/vendor/jobs', VENDOR_READ_SHARE_MS, async () =>
+    parse<{ jobs: VendorJob[] }>(await apiFetch('/api/vendor/jobs')),
+  )
 }
 
 export async function createVendorJob(payload: {
@@ -407,18 +418,25 @@ export async function fetchOrganizationCandidates(params?: {
   jobId?: string
   /** 'org' = this organisation's applicants. 'all' = platform talent pool (explicit opt-in). Default: org. */
   scope?: 'org' | 'all'
+  /** Lightweight payload for dashboard summaries (omits resumeText & interview transcripts). */
+  summary?: boolean
 }, opts?: { background?: boolean }) {
   const qs = new URLSearchParams()
   const scope = params?.scope ?? 'org'
   if (scope === 'org') qs.set('scope', 'org')
+  if (params?.summary) qs.set('summary', '1')
   if (params?.name) qs.set('name', params.name)
   if (params?.job) qs.set('job', params.job)
   if (params?.experienceYears) qs.set('experienceYears', params.experienceYears)
   if (params?.keywords) qs.set('keywords', params.keywords)
   if (params?.jobId) qs.set('jobId', params.jobId)
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  const res = await apiFetch(`/api/vendor/candidates${suffix}`, { background: opts?.background })
-  return parse<{ organizationId: string; total: number; candidates: OrgCandidateRecord[] }>(res)
+  const path = `/api/vendor/candidates${suffix}`
+  return cachedRequest(path, VENDOR_READ_SHARE_MS, async () =>
+    parse<{ organizationId: string; total: number; candidates: OrgCandidateRecord[] }>(
+      await apiFetch(path, { background: opts?.background }),
+    ),
+  )
 }
 
 /** Every job seeker visible to employers. The API pages at 50 rows; this walks the pages. */

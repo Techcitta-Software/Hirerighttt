@@ -41,7 +41,8 @@ def camera_off_by_choice(integrity: dict | None) -> bool:
 def count_face_proctor_deviations(integrity: dict | None, proctoring: dict | None = None) -> int:
     integrity = integrity or {}
     camera_off = camera_off_by_choice(integrity)
-    flag_types = _DEVIATION_FLAG_TYPES - {"NO_FACE"} if camera_off else _DEVIATION_FLAG_TYPES
+    all_flag_types = _DEVIATION_FLAG_TYPES | _DEVIATION_LOG_TYPES
+    flag_types = all_flag_types - {"NO_FACE", "NO_FACE_SEEN"} if camera_off else all_flag_types
     log_types = _DEVIATION_LOG_TYPES - {"NO_FACE_SEEN"} if camera_off else _DEVIATION_LOG_TYPES
     sections = integrity.get("flaggedSections") if isinstance(integrity.get("flaggedSections"), list) else []
     from_flags = sum(
@@ -49,7 +50,7 @@ def count_face_proctor_deviations(integrity: dict | None, proctoring: dict | Non
         for f in sections
         if isinstance(f, dict)
         and str(f.get("type") or "") in flag_types
-        and _sustained(f, str(f.get("type")) == "MULTI_FACE")
+        and _sustained(f, str(f.get("type") or "") in ("MULTI_FACE", "MULTIPLE_FACES_DETECTED"))
     )
     if from_flags:
         return from_flags

@@ -102,7 +102,7 @@ def skill_evidence_in_answer(skill: str, answer: str) -> bool:
 
 def question_targets_skill(question: dict[str, Any], skill: str) -> bool:
     q_text = f"{_clean(question.get('topic'))} {_clean(question.get('text'))}".lower()
-    return _clean(skill).lower() in q_text or any(len(tok) >= 3 and tok in q_text for tok in _skill_tokens(skill))
+    return _blob_includes_skill(q_text, skill)
 
 
 def compute_question_role_skills_fit(
@@ -115,10 +115,7 @@ def compute_question_role_skills_fit(
     required = normalize_required_role_skills(required_skills)
     if not required:
         return None
-    q_text = f"{_clean(question.get('topic'))} {_clean(question.get('text'))}".lower()
-    targeted = next((s for s in required if _clean(s).lower() in q_text), None) or next(
-        (s for s in required if question_targets_skill(question, s)), None
-    )
+    targeted = next((s for s in required if question_targets_skill(question, s)), None)
     if not targeted:
         # Not about a required skill (opening, behavioural, system design): this sub-score does not apply.
         return None

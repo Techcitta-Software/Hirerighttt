@@ -166,7 +166,7 @@ export function profileFieldChecks(
       done: interviewDone,
       required: true,
       section: 'interview',
-      hint: 'Complete the AI interview so employers see your HireRighttt report.',
+      hint: 'Complete the AI interview so employers see your FynTalent report.',
       icon: 'chart',
       href: '/interview',
     },

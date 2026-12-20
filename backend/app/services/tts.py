@@ -32,7 +32,6 @@ from typing import Any, AsyncIterator
 from app.services.gemini_client import (
     API_ROOT,
     _health as _gemini_health,
-    _llm_gate,
     gemini_keys,
     shared_http_client,
 )
@@ -60,6 +59,17 @@ _model_until: dict[str, float] = {}
 _inflight_synthesis: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, str], asyncio.Future[bytes]]]" = (
     weakref.WeakKeyDictionary()
 )
+
+
+_tts_gates: dict[int, asyncio.Semaphore] = {}
+
+
+def _tts_gate() -> asyncio.Semaphore:
+    loop_id = id(asyncio.get_running_loop())
+    gate = _tts_gates.get(loop_id)
+    if gate is None:
+        gate = _tts_gates[loop_id] = asyncio.Semaphore(min(64, 8 * max(1, len(gemini_keys()))))
+    return gate
 
 
 def _loop_inflight() -> dict[tuple[str, str], asyncio.Future[bytes]]:
@@ -289,7 +299,7 @@ async def open_speech(text: str, voice: str | None = None, *, client: Any = None
                 json=body,
                 **({"timeout": timeout} if client is None else {}),
             )
-            async with _llm_gate():
+            async with _tts_gate():
                 response = await http.send(request, stream=True)
                 if response.status_code != 200:
                     stamp = time.time()

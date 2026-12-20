@@ -2050,7 +2050,7 @@ export async function parseResumeWithAI(
     : ''
   const isBrowser = typeof window !== 'undefined'
 
-  const prompt = `You are an expert HR AI Resume Parser for HireRight powered by Google Gemini. Extract structured profile information from this resume text into strictly valid JSON only.
+  const prompt = `You are an expert HR AI Resume Parser for FynTalent powered by Google Gemini. Extract structured profile information from this resume text into strictly valid JSON only.
 
 STRICT ANTI-HALLUCINATION RULES:
 1. ONLY extract information that is explicitly stated in the resume text below.

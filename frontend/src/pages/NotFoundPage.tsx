@@ -8,7 +8,7 @@ import styles from './NotFoundPage.module.css'
 /** Uses the same marketing header/footer as every other public page. */
 export function NotFoundPage() {
   useLayoutEffect(() => {
-    document.title = 'Page not found · HireRighttt'
+    document.title = 'Page not found · FynTalent'
   }, [])
   const user = getUser()
   const dashboardPath = user?.role === 'employer' ? '/employer/dashboard' : '/dashboard'
@@ -21,8 +21,8 @@ export function NotFoundPage() {
         <h1 className={styles.title}>Page not found</h1>
         <p className={styles.text}>
           {user
-            ? 'That link doesn’t exist on HireRighttt. Your dashboard has everything you were working on.'
-            : 'That link doesn’t exist on HireRighttt. Head back to the home page or sign in to continue.'}
+            ? 'That link doesn’t exist on FynTalent. Your dashboard has everything you were working on.'
+            : 'That link doesn’t exist on FynTalent. Head back to the home page or sign in to continue.'}
         </p>
         <div className={styles.actions}>
           {/* Signed-in visitors were offered "Sign in"; they get their dashboard instead. */}

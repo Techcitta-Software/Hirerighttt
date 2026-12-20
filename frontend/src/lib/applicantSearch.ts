@@ -5,13 +5,14 @@
  * per-job ranking from GET /api/vendor/jobs/:id/applicants). It only reads the scores, ranks and names the API
  * sends; it never recomputes them.
  *
- * Keyword syntax (familiar from resume databases):
+ * Keyword & Boolean syntax (familiar from resume databases):
  *   react typescript        both words must appear (AND is implied)
+ *   react, typescript       commas separate terms cleanly just like spaces (never searched literally)
  *   react AND typescript    same
- *   react OR vue            either word
+ *   react OR vue            either word (or || / |)
+ *   react NOT angular       exclude word (or -angular / !angular / -"exact phrase")
+ *   (react OR vue) AND ts   grouped boolean expression
  *   "design system"         exact phrase
- *   react, node             commas separate keywords like spaces do
- *   -angular                leave out resumes that mention a word
  */
 import { candidateScore, needsIntegrityReview } from './candidateSearch'
 import { hasResumeContent } from './employerCandidateUtils'
@@ -30,36 +31,203 @@ import type { EmployerApplicant } from './store'
  */
 export type KeywordQuery = { clauses: string[][]; exclude: string[] }
 
-export function parseKeywordQuery(input: string): KeywordQuery {
-  const tokens: { text: string; quoted: boolean }[] = []
-  const exclude: string[] = []
-  const re = /(-?)"([^"]*)"|([^\s,;"]+)/g
+export type BooleanExpr =
+  | { kind: 'term'; value: string }
+  | { kind: 'not'; child: BooleanExpr }
+  | { kind: 'and'; items: BooleanExpr[] }
+  | { kind: 'or'; items: BooleanExpr[] }
+
+type LexToken =
+  | { type: 'term'; value: string; quoted: boolean }
+  | { type: 'and' }
+  | { type: 'or' }
+  | { type: 'not' }
+  | { type: 'lparen' }
+  | { type: 'rparen' }
+
+function lexBooleanInput(input: string): LexToken[] {
+  const out: LexToken[] = []
+  // Commas/semicolons/whitespace cleanly separate tokens without becoming part of any search term.
+  const re = /(-|!)?\s*"([^"]*)"|(\|\||&&|[()|&!])|([^\s,;()|&"]+)/g
   let m: RegExpExecArray | null
   while ((m = re.exec(input))) {
     if (m[2] !== undefined) {
       const phrase = m[2].trim().toLowerCase().replace(/\s+/g, ' ')
-      if (phrase && m[1]) exclude.push(phrase)
-      else if (phrase) tokens.push({ text: phrase, quoted: true })
-    } else if (m[3]) {
-      if (m[3].length > 1 && m[3].startsWith('-')) exclude.push(m[3].slice(1).toLowerCase())
-      else tokens.push({ text: m[3], quoted: false })
+      if (!phrase) continue
+      if (m[1]) out.push({ type: 'not' })
+      out.push({ type: 'term', value: phrase, quoted: true })
+      continue
     }
+    if (m[3]) {
+      const sym = m[3]
+      if (sym === '(') out.push({ type: 'lparen' })
+      else if (sym === ')') out.push({ type: 'rparen' })
+      else if (sym === '|' || sym === '||') out.push({ type: 'or' })
+      else if (sym === '&' || sym === '&&') out.push({ type: 'and' })
+      else if (sym === '!') out.push({ type: 'not' })
+      continue
+    }
+    const raw = (m[4] || '').trim()
+    if (!raw) continue
+    const upper = raw.toUpperCase()
+    if (upper === 'OR') {
+      out.push({ type: 'or' })
+      continue
+    }
+    if (upper === 'AND') {
+      out.push({ type: 'and' })
+      continue
+    }
+    if (upper === 'NOT' || raw === '-' || raw === '!') {
+      out.push({ type: 'not' })
+      continue
+    }
+    if ((raw.startsWith('-') || raw.startsWith('!')) && raw.length > 1) {
+      const stripped = raw.slice(1).toLowerCase()
+      if (stripped) {
+        out.push({ type: 'not' })
+        out.push({ type: 'term', value: stripped, quoted: false })
+      }
+      continue
+    }
+    out.push({ type: 'term', value: raw.toLowerCase(), quoted: false })
   }
+  return out
+}
+
+export function parseBooleanQuery(input: string): BooleanExpr | null {
+  const tokens = lexBooleanInput(input)
+  if (!tokens.length) return null
+  let pos = 0
+
+  const peek = (): LexToken | undefined => tokens[pos]
+  const consume = (): LexToken => tokens[pos++]
+
+  function parseOr(): BooleanExpr | null {
+    const left = parseAnd()
+    if (!left) {
+      while (peek()?.type === 'or') {
+        consume()
+        const next = parseAnd()
+        if (next) return next
+      }
+      return null
+    }
+    const items: BooleanExpr[] = [left]
+    while (peek()?.type === 'or') {
+      consume()
+      const right = parseAnd()
+      if (right) items.push(right)
+    }
+    return items.length === 1 ? items[0] : { kind: 'or', items }
+  }
+
+  function parseAnd(): BooleanExpr | null {
+    const items: BooleanExpr[] = []
+    while (pos < tokens.length) {
+      const tok = peek()
+      if (!tok || tok.type === 'or' || tok.type === 'rparen') break
+      if (tok.type === 'and') {
+        consume()
+        continue
+      }
+      const next = parseNot()
+      if (next) items.push(next)
+      else if (peek() === tok) consume()
+    }
+    if (!items.length) return null
+    return items.length === 1 ? items[0] : { kind: 'and', items }
+  }
+
+  function parseNot(): BooleanExpr | null {
+    if (peek()?.type === 'not') {
+      consume()
+      const child = parseNot()
+      return child ? { kind: 'not', child } : null
+    }
+    return parsePrimary()
+  }
+
+  function parsePrimary(): BooleanExpr | null {
+    const tok = peek()
+    if (!tok) return null
+    if (tok.type === 'lparen') {
+      consume()
+      const inner = parseOr()
+      if (peek()?.type === 'rparen') consume()
+      return inner
+    }
+    if (tok.type === 'term') {
+      consume()
+      return { kind: 'term', value: tok.value }
+    }
+    return null
+  }
+
+  const expr = parseOr()
+  // Recover any trailing terms if unmatched closing parentheses occurred.
+  if (pos < tokens.length) {
+    const rest: BooleanExpr[] = expr ? [expr] : []
+    while (pos < tokens.length) {
+      if (peek()?.type === 'rparen') {
+        consume()
+        continue
+      }
+      const extra = parseOr()
+      if (extra) rest.push(extra)
+      else consume()
+    }
+    if (!rest.length) return null
+    return rest.length === 1 ? rest[0] : { kind: 'and', items: rest }
+  }
+  return expr
+}
+
+function collectPositiveTerms(expr: BooleanExpr | null, out: Set<string>): void {
+  if (!expr) return
+  if (expr.kind === 'term') {
+    out.add(expr.value)
+    return
+  }
+  if (expr.kind === 'not') return
+  for (const item of expr.items) collectPositiveTerms(item, out)
+}
+
+export function booleanQueryTerms(expr: BooleanExpr | null): string[] {
+  const out = new Set<string>()
+  collectPositiveTerms(expr, out)
+  return Array.from(out).sort((a, b) => b.length - a.length)
+}
+
+export function parseKeywordQuery(input: string): KeywordQuery {
+  const tokens = lexBooleanInput(input)
+  const exclude: string[] = []
   const clauses: string[][] = []
   let joinNext = false
+  let negateNext = false
   for (const t of tokens) {
-    const op = t.quoted ? '' : t.text.toUpperCase()
-    if (op === 'OR' || op === '|') {
+    if (t.type === 'lparen' || t.type === 'rparen') continue
+    if (t.type === 'not') {
+      negateNext = true
+      continue
+    }
+    if (t.type === 'or') {
       if (clauses.length) joinNext = true
+      negateNext = false
       continue
     }
-    if (op === 'AND' || op === '&') {
+    if (t.type === 'and') {
       joinNext = false
+      negateNext = false
       continue
     }
-    const term = t.quoted ? t.text : t.text.toLowerCase()
-    if (joinNext && clauses.length) clauses[clauses.length - 1].push(term)
-    else clauses.push([term])
+    if (negateNext) {
+      exclude.push(t.value)
+      negateNext = false
+      continue
+    }
+    if (joinNext && clauses.length) clauses[clauses.length - 1].push(t.value)
+    else clauses.push([t.value])
     joinNext = false
   }
   // Drop duplicate alternatives inside a clause.
@@ -444,7 +612,7 @@ export function sourceLabel(source: string | undefined): string {
       return 'Candidates'
     case 'talent':
     case 'platform':
-      return 'HireRighttt talent pool'
+      return 'FynTalent talent pool'
     default:
       return 'Other'
   }
@@ -709,7 +877,7 @@ export type IndexedApplicant = {
   locationLabel: string
   hasResume: boolean
   /** Lower-case search fields. */
-  fields: { name: string; role: string; skills: string; job: string; contact: string; resume: string }
+  fields: { name: string; role: string; skills: string; job: string; contact: string; location: string; resume: string }
 }
 
 const lc = (v: unknown) => String(v ?? '').toLowerCase()
@@ -739,6 +907,7 @@ export function indexApplicant(a: EmployerApplicant): IndexedApplicant {
       headline = { title: UNKNOWN_ROLE, company: '', location: headline.location }
     }
   }
+  const resolvedLocation = locationLabelOf(a, headline)
   return {
     applicant: a,
     skills,
@@ -755,7 +924,7 @@ export function indexApplicant(a: EmployerApplicant): IndexedApplicant {
     headline,
     roleKey: roleLabel.toLowerCase(),
     roleLabel,
-    locationLabel: locationLabelOf(a, headline),
+    locationLabel: resolvedLocation,
     hasResume: hasResumeContent(a),
     fields: {
       name: lc(a.candidateName),
@@ -763,18 +932,82 @@ export function indexApplicant(a: EmployerApplicant): IndexedApplicant {
       skills: lc(skills.join(' | ')),
       job: `${lc(a.jobTitle)} ${lc(a.company)}`,
       contact: `${lc(a.candidateEmail)} ${lc(a.candidatePhone)}`,
+      location: lc(resolvedLocation),
       resume: lc(a.resumeText),
     },
   }
 }
 
-const TERM_WEIGHTS = { name: 10, role: 6, skills: 6, job: 4, contact: 8, resume: 1 } as const
+const TERM_WEIGHTS = { name: 10, role: 6, skills: 6, job: 4, contact: 8, location: 4, resume: 1 } as const
+
+function scoreSingleTerm(row: IndexedApplicant, term: string): number {
+  const f = row.fields
+  let best = 0
+  if (f.name.includes(term)) best = Math.max(best, TERM_WEIGHTS.name)
+  if (f.contact.includes(term)) best = Math.max(best, TERM_WEIGHTS.contact)
+  if (f.role.includes(term)) best = Math.max(best, TERM_WEIGHTS.role)
+  if (f.skills.includes(term)) best = Math.max(best, TERM_WEIGHTS.skills)
+  if (f.job.includes(term)) best = Math.max(best, TERM_WEIGHTS.job)
+  if (f.location.includes(term)) best = Math.max(best, TERM_WEIGHTS.location)
+  if (f.resume.includes(term)) {
+    const hits = f.resume.split(term).length - 1
+    best = Math.max(best, TERM_WEIGHTS.resume + Math.min(4, hits - 1))
+  }
+  return best
+}
+
+function evalBooleanScore(row: IndexedApplicant, expr: BooleanExpr): { match: boolean; score: number } {
+  switch (expr.kind) {
+    case 'term': {
+      const s = scoreSingleTerm(row, expr.value)
+      return { match: s > 0, score: s }
+    }
+    case 'not': {
+      const inner = evalBooleanScore(row, expr.child)
+      return { match: !inner.match, score: inner.match ? 0 : 1 }
+    }
+    case 'and': {
+      let total = 0
+      for (const item of expr.items) {
+        const res = evalBooleanScore(row, item)
+        if (!res.match) return { match: false, score: 0 }
+        total += res.score
+      }
+      return { match: true, score: Math.max(1, total) }
+    }
+    case 'or': {
+      let matched = false
+      let best = 0
+      for (const item of expr.items) {
+        const res = evalBooleanScore(row, item)
+        if (res.match) {
+          matched = true
+          if (res.score > best) best = res.score
+        }
+      }
+      return { match: matched, score: matched ? Math.max(1, best) : 0 }
+    }
+  }
+}
+
+export function booleanMatchScore(row: IndexedApplicant, expr: BooleanExpr | null): number {
+  if (!expr) return 1
+  const res = evalBooleanScore(row, expr)
+  return res.match ? Math.max(1, res.score) : 0
+}
 
 /** 0 when a clause is not satisfied; otherwise a relevance score (higher = stronger match). */
 export function keywordMatchScore(row: IndexedApplicant, query: KeywordQuery): number {
   const f0 = row.fields
   for (const ex of query.exclude) {
-    if (f0.name.includes(ex) || f0.role.includes(ex) || f0.skills.includes(ex) || f0.job.includes(ex) || f0.resume.includes(ex)) {
+    if (
+      f0.name.includes(ex) ||
+      f0.role.includes(ex) ||
+      f0.skills.includes(ex) ||
+      f0.job.includes(ex) ||
+      f0.location.includes(ex) ||
+      f0.resume.includes(ex)
+    ) {
       return 0
     }
   }
@@ -783,16 +1016,7 @@ export function keywordMatchScore(row: IndexedApplicant, query: KeywordQuery): n
   for (const clause of query.clauses) {
     let best = 0
     for (const term of clause) {
-      const f = row.fields
-      if (f.name.includes(term)) best = Math.max(best, TERM_WEIGHTS.name)
-      if (f.contact.includes(term)) best = Math.max(best, TERM_WEIGHTS.contact)
-      if (f.role.includes(term)) best = Math.max(best, TERM_WEIGHTS.role)
-      if (f.skills.includes(term)) best = Math.max(best, TERM_WEIGHTS.skills)
-      if (f.job.includes(term)) best = Math.max(best, TERM_WEIGHTS.job)
-      if (f.resume.includes(term)) {
-        const hits = f.resume.split(term).length - 1
-        best = Math.max(best, TERM_WEIGHTS.resume + Math.min(4, hits - 1))
-      }
+      best = Math.max(best, scoreSingleTerm(row, term))
     }
     if (best === 0) return 0
     total += best
@@ -810,12 +1034,17 @@ function daysSince(iso: string, now: number): number {
  * text in the resume, role or job, so the removed checkbox list is not required.
  */
 function matchesTypedLocation(row: IndexedApplicant, raw: string): boolean {
-  const typed = raw.trim().toLowerCase()
-  if (!typed) return true
-  const folded = foldLocationLabel(raw).toLowerCase()
-  const needles = folded === typed ? [typed] : [typed, folded]
+  const parts = raw
+    .split(/[,;]+/)
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean)
+  if (!parts.length) return true
   const haystacks = [row.locationLabel.toLowerCase(), row.fields.resume, row.fields.role, row.fields.job]
-  return needles.some((needle) => haystacks.some((hay) => hay.includes(needle)))
+  return parts.some((typed) => {
+    const folded = foldLocationLabel(typed).toLowerCase()
+    const needles = folded === typed ? [typed] : [typed, folded]
+    return needles.some((needle) => haystacks.some((hay) => hay.includes(needle)))
+  })
 }
 
 /** Which filter group a check belongs to; facet counts ignore their own group (standard faceted search). */
@@ -844,7 +1073,7 @@ function matchesExperience(years: number | null, expMin: string, expMax: string)
 function passes(
   row: IndexedApplicant,
   f: ApplicantFilters,
-  ctx: { query: KeywordQuery; saved: ReadonlySet<string>; now: number },
+  ctx: { query: BooleanExpr | null; saved: ReadonlySet<string>; now: number },
   skip?: Group,
 ): boolean {
   const a = row.applicant
@@ -854,7 +1083,7 @@ function passes(
     if (f.integrityReviewOnly && !row.review) return false
     if (f.savedOnly && !ctx.saved.has(a.id)) return false
     if (f.shortlistedOnly && a.status !== 'Shortlisted') return false
-    if (keywordMatchScore(row, ctx.query) === 0) return false
+    if (booleanMatchScore(row, ctx.query) === 0) return false
   }
   if (skip !== 'jobs' && f.jobs.length && !jobIdsOf(a).some((id) => f.jobs.includes(id))) return false
   if (skip !== 'interview' && f.interview.length && !f.interview.includes(row.interview)) return false
@@ -949,13 +1178,13 @@ export function searchApplicants(
   sort: ApplicantSort,
   opts: { saved?: ReadonlySet<string>; now?: number; jobTitles?: Record<string, string> } = {},
 ): ApplicantSearchResult {
-  const query = parseKeywordQuery(filters.keywords)
+  const query = parseBooleanQuery(filters.keywords)
   const ctx = { query, saved: opts.saved ?? new Set<string>(), now: opts.now ?? Date.now() }
 
   const matched = rows.filter((r) => passes(r, filters, ctx))
   const rel = new Map<IndexedApplicant, number>()
-  const hasQuery = query.clauses.length > 0
-  if (hasQuery) for (const r of matched) rel.set(r, keywordMatchScore(r, query))
+  const hasQuery = query !== null
+  if (hasQuery) for (const r of matched) rel.set(r, booleanMatchScore(r, query))
   matched.sort(compareRows(sort, hasQuery, rel))
 
   // Facet counts: rows passing every filter except the facet's own group.
@@ -1080,7 +1309,7 @@ export function searchApplicants(
   return {
     rows: matched,
     facets: { jobs, interview, score, fit, skills, roles, cities, resume, interviewChoices, sources, active, lists },
-    terms: queryTerms(query),
+    terms: booleanQueryTerms(query),
   }
 }
 

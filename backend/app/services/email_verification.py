@@ -100,14 +100,14 @@ def consume_token(database_url: str, token: str) -> str | None:
 
 def verification_email(name: str, link: str) -> tuple[str, str, str]:
     who = (name or "").strip() or "there"
-    subject = "Confirm your email for HireRighttt"
+    subject = "Confirm your email for FynTalent"
     text = (
         f"Hi {who},\n\nConfirm this is your email address so you can use interview invitations sent to it:\n{link}\n\n"
-        f"The link works for {TOKEN_TTL_HOURS} hours. If you did not create a HireRighttt account, ignore this email."
+        f"The link works for {TOKEN_TTL_HOURS} hours. If you did not create a FynTalent account, ignore this email."
     )
     html = (
         f"<p>Hi {who},</p><p>Confirm this is your email address so you can use interview invitations sent to it.</p>"
         f'<p><a href="{link}">Confirm my email</a></p>'
-        f"<p>The link works for {TOKEN_TTL_HOURS} hours. If you did not create a HireRighttt account, ignore this email.</p>"
+        f"<p>The link works for {TOKEN_TTL_HOURS} hours. If you did not create a FynTalent account, ignore this email.</p>"
     )
     return subject, html, text

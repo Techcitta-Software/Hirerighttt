@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '../components/BrandLogo'
+import { ShaderMetal } from '../components/ui/shader-metal'
 import { HrIcon } from '../components/HrIcon'
 import { PageLoader } from '../components/SignalLoader'
 import { PasswordInput } from '../components/PasswordInput'
+import { EmailOtpInput } from '../components/EmailOtpInput'
+import {
+  formatOtpCountdown,
+  otpCodeError,
+  sendEmailOtp,
+  verifyEmailOtp,
+  type OtpPurpose,
+} from '../lib/emailOtp'
 import {
   emailFieldError,
   firstInvalidField,
@@ -13,7 +22,7 @@ import {
   type LoginField,
   type SignupField,
 } from '../lib/authFormValidation'
-import { getPendingJob } from '../lib/pendingJobApply'
+import { clearPendingJob, getPendingJob } from '../lib/pendingJobApply'
 import { MIN_PASSWORD_LENGTH, PASSWORD_RULE_TEXT, passwordRuleError } from '../lib/passwordRules'
 import {
   accountDisplayName,
@@ -316,21 +325,43 @@ export function LoginPage({
     () => new URLSearchParams(window.location.search).get('email') || readInviteEmail(),
   )
   const [loginPassword, setLoginPassword] = useState('')
+  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
+  const [loginOtpStep, setLoginOtpStep] = useState<'email' | 'code'>('email')
+  const [loginOtpCode, setLoginOtpCode] = useState('')
+  const [loginOtpError, setLoginOtpError] = useState('')
+  const [loginOtpNotice, setLoginOtpNotice] = useState('')
   const [loginErrors, setLoginErrors] = useState<FieldErrors<LoginField>>({})
   const [signupErrors, setSignupErrors] = useState<FieldErrors<SignupField>>({})
+  const [signupOtpStep, setSignupOtpStep] = useState<'details' | 'code'>('details')
+  const [signupOtpCode, setSignupOtpCode] = useState('')
+  const [signupOtpError, setSignupOtpError] = useState('')
+  const [signupOtpNotice, setSignupOtpNotice] = useState('')
+  const [otpCooldown, setOtpCooldown] = useState(0)
   const formRef = useRef<HTMLFormElement | null>(null)
   // Synchronous guard: `loading` state is not updated yet when Enter is pressed twice in the same tick.
   const submittingRef = useRef(false)
   // Remembers an email that just completed signup in this view if auto-login failed and fell back to the login form.
   const pendingFreshSignupEmailRef = useRef('')
+  const authNavState = location.state as { reason?: string; from?: string } | null
+  const fromJobApply =
+    authNavState?.reason === 'job_apply' ||
+    Boolean(authNavState?.from?.startsWith('/apply/')) ||
+    Boolean(authNavState?.from?.startsWith('/jobs/'))
+
   // Where the visitor came from (a recruiter's job link or an emailed interview invite): shown above the form so
-  // signing in clearly continues that journey. Read once; the stores themselves are untouched here.
+  // signing in clearly continues that journey. Job-apply context is only shown when arriving from a job flow.
   const [arrivalContext] = useState(() => {
-    const job = getPendingJob()
-    if (job && fixedRole !== 'employer') return { kind: 'job' as const, title: job.title, company: job.company }
+    if (fromJobApply && fixedRole !== 'employer') {
+      const job = getPendingJob()
+      if (job) return { kind: 'job' as const, title: job.title, company: job.company }
+    }
     if (peekInviteReturn()) return { kind: 'invite' as const }
     return null
   })
+
+  useEffect(() => {
+    if (!fromJobApply) clearPendingJob()
+  }, [fromJobApply])
 
   const explicitLogin = Boolean(
     (location.state as { explicitLogin?: boolean } | null)?.explicitLogin,
@@ -411,6 +442,15 @@ export function LoginPage({
     setError('')
     setLoginErrors({})
     setSignupErrors({})
+    setLoginOtpStep('email')
+    setLoginOtpCode('')
+    setLoginOtpError('')
+    setLoginOtpNotice('')
+    setSignupOtpStep('details')
+    setSignupOtpCode('')
+    setSignupOtpError('')
+    setSignupOtpNotice('')
+    setOtpCooldown(0)
     if (newMode === 'signup') {
       setSuccessMessage('')
     }
@@ -419,6 +459,48 @@ export function LoginPage({
     } else if (newMode === 'login' && location.pathname !== '/login') {
       window.history.replaceState(null, '', '/login')
     }
+  }
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [otpCooldown])
+
+  function switchLoginMethod(method: 'password' | 'otp') {
+    if (loading) return
+    setLoginMethod(method)
+    setError('')
+    setLoginErrors({})
+    setLoginOtpStep('email')
+    setLoginOtpCode('')
+    setLoginOtpError('')
+    setLoginOtpNotice('')
+    setOtpCooldown(0)
+  }
+
+  async function requestEmailOtp(targetEmail: string, purpose: OtpPurpose): Promise<boolean> {
+    const res = await sendEmailOtp(targetEmail, purpose)
+    if (!res.ok) {
+      setError(res.message ?? 'Could not send verification code.')
+      return false
+    }
+    setOtpCooldown(res.cooldownSeconds)
+    const notice = res.message ?? ''
+    if (purpose === 'login') {
+      setLoginOtpStep('code')
+      setLoginOtpCode('')
+      setLoginOtpError('')
+      setLoginOtpNotice(notice)
+    } else {
+      setSignupOtpStep('code')
+      setSignupOtpCode('')
+      setSignupOtpError('')
+      setSignupOtpNotice(notice)
+    }
+    return true
   }
 
   async function navigateAfterAuth(
@@ -459,6 +541,101 @@ export function LoginPage({
   async function handleLoginSubmit(event: FormEvent) {
     event.preventDefault()
     if (loading || submittingRef.current) return
+
+    if (loginMethod === 'otp') {
+      const emailErr = emailFieldError(loginEmail)
+      if (emailErr) {
+        setLoginErrors({ email: emailErr })
+        setError('')
+        focusField('login-email')
+        return
+      }
+      setLoginErrors({})
+      setError('')
+      const targetEmail = loginEmail.trim().toLowerCase()
+
+      if (loginOtpStep === 'email') {
+        submittingRef.current = true
+        setLoading(true)
+        try {
+          await requestEmailOtp(targetEmail, 'login')
+        } finally {
+          submittingRef.current = false
+          setLoading(false)
+        }
+        return
+      }
+
+      const codeErr = otpCodeError(loginOtpCode)
+      if (codeErr) {
+        setLoginOtpError(codeErr)
+        focusField('login-otp-input')
+        return
+      }
+      setLoginOtpError('')
+      submittingRef.current = true
+      setLoading(true)
+      try {
+        const roleParam = new URLSearchParams(location.search).get('role')
+        const loginExpectedRole: RoleType | undefined =
+          roleParam === 'employer' || roleParam === 'recruiter' || roleParam === 'vendor'
+            ? 'employer'
+            : roleParam === 'jobseeker' || roleParam === 'candidate'
+              ? 'jobseeker'
+              : undefined
+        const verified = await verifyEmailOtp(targetEmail, loginOtpCode, 'login', loginExpectedRole)
+        if (!verified.ok || !verified.user) {
+          setError(verified.error ?? 'Invalid or expired verification code.')
+          return
+        }
+        const apiUser = verified.user
+        const resolvedRole: RoleType = apiUser.role === 'employer' ? 'employer' : 'jobseeker'
+        const resolvedEmail = apiUser.email || targetEmail
+        const stored = persistLoggedInUser({
+          id: apiUser.id || resolvedEmail,
+          name: apiUser.name || resolvedEmail.split('@')[0] || 'User',
+          email: resolvedEmail,
+          role: resolvedRole,
+          companyName: apiUser.companyName,
+          phone: apiUser.phone,
+          primaryOrganizationId: apiUser.primaryOrganizationId,
+          isAdmin: Boolean(apiUser.isAdmin),
+          mustChangePassword: Boolean(apiUser.mustChangePassword),
+        })
+        saveUser(
+          {
+            name: stored.name,
+            email: resolvedEmail,
+            role: stored.role,
+            companyName: stored.companyName,
+            phone: stored.phone,
+            isAdmin: Boolean(apiUser.isAdmin),
+            mustChangePassword: Boolean(apiUser.mustChangePassword),
+          },
+          true,
+          false,
+        )
+        await ensureApiSession()
+        await syncSessionFromApi()
+        await pullProfileFromApi()
+        if (stored.role !== 'employer') {
+          await ensureNewJobseekerProfileOnServer()
+        }
+        const finalUser = getUser() ?? stored
+        await navigateAfterAuth(
+          finalUser,
+          'login',
+          finalUser.mustChangePassword ? '/change-password' : isAdminUser() ? '/admin' : undefined,
+        )
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'OTP sign-in failed. Try again.')
+      } finally {
+        submittingRef.current = false
+        setLoading(false)
+      }
+      return
+    }
+
     const fieldErrors = validateLoginFields(loginEmail, loginPassword)
     const firstInvalid = firstInvalidField(fieldErrors, ['email', 'password'] as const)
     if (firstInvalid) {
@@ -521,6 +698,7 @@ export function LoginPage({
     })
     const firstInvalid = firstInvalidField(fieldErrors, SIGNUP_FIELD_ORDER)
     if (firstInvalid) {
+      setSignupOtpStep('details')
       setSignupErrors(fieldErrors)
       setError('')
       focusField(SIGNUP_FIELD_IDS[firstInvalid])
@@ -528,6 +706,27 @@ export function LoginPage({
     }
     setSignupErrors({})
     setError('')
+    const targetEmail = signupEmail.trim().toLowerCase()
+
+    if (signupOtpStep === 'details') {
+      submittingRef.current = true
+      setLoading(true)
+      try {
+        await requestEmailOtp(targetEmail, 'signup')
+      } finally {
+        submittingRef.current = false
+        setLoading(false)
+      }
+      return
+    }
+
+    const codeErr = otpCodeError(signupOtpCode)
+    if (codeErr) {
+      setSignupOtpError(codeErr)
+      focusField('signup-otp-input')
+      return
+    }
+    setSignupOtpError('')
     submittingRef.current = true
     setLoading(true)
 
@@ -549,6 +748,11 @@ export function LoginPage({
     }
 
     try {
+      const otpCheck = await verifyEmailOtp(targetEmail, signupOtpCode, 'signup')
+      if (!otpCheck.ok) {
+        setError(otpCheck.error ?? 'Invalid or expired verification code.')
+        return
+      }
       if (isSupabaseEnabled()) {
         const { error: sbErr } = await supabaseSignUp({
           name: signupName.trim(),
@@ -656,8 +860,20 @@ export function LoginPage({
 
   return (
     <div className={styles.splitPage}>
-      {/* LEFT COLUMN: PDF Page 1 Branding */}
+      {/* LEFT COLUMN: PDF Page 1 Branding + ShaderMetal Ribbons */}
       <aside className={styles.splitLeft}>
+        <div className={styles.splitLeftCanvas}>
+          <ShaderMetal
+            metal="chrome"
+            color="#5b9eff"
+            ribbons={3}
+            speed={0.3}
+            iridescence={0.25}
+            interactive
+            theme="dark"
+          />
+        </div>
+        <div className={styles.splitLeftScrim} aria-hidden="true" />
         <div className={styles.splitLeftInner}>
           <BrandLogo to="/" size="lg" dark className={styles.brandLink} />
 
@@ -715,19 +931,12 @@ export function LoginPage({
                   <br />
                   left off.
                 </p>
-                <p className={styles.leftSubtitle}>
-                  Sign in to see your 360° Career View, your next steps and your progress.
-                </p>
               </>
             )}
           </div>
 
-          {authMode !== 'signup' || signupRole === 'employer' ? (
-            <p className={styles.leftFooter}>
-              {authMode === 'signup'
-                ? 'Built for hiring teams, agencies and vendors'
-                : 'Your personal AI career companion'}
-            </p>
+          {authMode === 'signup' && signupRole === 'employer' ? (
+            <p className={styles.leftFooter}>Built for hiring teams, agencies and vendors</p>
           ) : null}
         </div>
       </aside>
@@ -739,30 +948,9 @@ export function LoginPage({
             /* LOGIN VIEW */
             <div className={styles.authContainer}>
               <header className={styles.formHeader}>
-                <h1 className={styles.welcomeTitle}>Sign in to HireRighttt</h1>
+                <h1 className={styles.welcomeTitle}>Sign in to FynTalent</h1>
                 <p className={styles.welcomeSub}>One sign-in for candidates and hiring teams.</p>
               </header>
-
-              {arrivalContext ? (
-                <div className={styles.contextBanner} role="note">
-                  <HrIcon name={arrivalContext.kind === 'job' ? 'briefcase' : 'calendar'} size={18} />
-                  <p>
-                    {arrivalContext.kind === 'job' ? (
-                      <>
-                        You’re applying for <strong>{arrivalContext.title}</strong>
-                        {arrivalContext.company ? (
-                          <>
-                            {' '}at <strong>{arrivalContext.company}</strong>
-                          </>
-                        ) : null}
-                        . Sign in to continue your application.
-                      </>
-                    ) : (
-                      <>Sign in to open your interview invitation. You’ll go straight back to it.</>
-                    )}
-                  </p>
-                </div>
-              ) : null}
 
               <form
                 ref={formRef}
@@ -783,6 +971,13 @@ export function LoginPage({
                   </div>
                 ) : null}
 
+                {loginMethod === 'otp' && loginOtpStep === 'code' && loginOtpNotice ? (
+                  <div className={styles.successBanner} role="status">
+                    <HrIcon name="check" size={16} />
+                    <span>{loginOtpNotice}</span>
+                  </div>
+                ) : null}
+
                 {error && (
                   <div className={styles.errorBanner} role="alert" id="login-error">
                     <HrIcon name="alert" size={16} />
@@ -790,84 +985,172 @@ export function LoginPage({
                   </div>
                 )}
 
-                <div className={styles.formGroup}>
-                  <label htmlFor="login-email" className={styles.formLabel}>
-                    Email address
-                  </label>
-                  <input
-                    id="login-email"
-                    name="email"
-                    type="email"
-                    inputMode="email"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={loginEmail}
-                    placeholder="you@example.com"
-                    onChange={(event) => {
-                      setLoginEmail(event.target.value)
-                      if (loginErrors.email) setLoginErrors((prev) => ({ ...prev, email: undefined }))
-                    }}
-                    onBlur={() => {
-                      // Only flag a malformed address once something was typed; empty is checked on submit.
-                      if (loginEmail.trim()) {
-                        setLoginErrors((prev) => ({ ...prev, email: emailFieldError(loginEmail) }))
-                      }
-                    }}
-                    autoComplete="email"
-                    required
-                    aria-invalid={loginErrors.email ? true : undefined}
-                    aria-describedby={loginErrors.email ? 'login-email-error' : undefined}
-                    className={`${styles.formInput} ${loginErrors.email ? styles.formInputInvalid : ''}`}
-                  />
-                  <FieldError id="login-email-error" message={loginErrors.email} />
-                </div>
-
-                <div className={styles.formGroup}>
-                  <div className={styles.labelRow}>
-                    <label htmlFor="login-password" className={styles.formLabel}>
-                      Password
+                {loginMethod === 'password' || loginOtpStep === 'email' ? (
+                  <div className={styles.formGroup}>
+                    <label htmlFor="login-email" className={styles.formLabel}>
+                      Email address
                     </label>
-                    <Link to="/forgot-password" className={styles.forgotLink}>
-                      Forgot password?
-                    </Link>
+                    <input
+                      id="login-email"
+                      name="email"
+                      type="email"
+                      inputMode="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={loginEmail}
+                      placeholder="you@example.com"
+                      onChange={(event) => {
+                        setLoginEmail(event.target.value)
+                        if (loginErrors.email) setLoginErrors((prev) => ({ ...prev, email: undefined }))
+                      }}
+                      onBlur={() => {
+                        // Only flag a malformed address once something was typed; empty is checked on submit.
+                        if (loginEmail.trim()) {
+                          setLoginErrors((prev) => ({ ...prev, email: emailFieldError(loginEmail) }))
+                        }
+                      }}
+                      autoComplete="email"
+                      required
+                      aria-invalid={loginErrors.email ? true : undefined}
+                      aria-describedby={loginErrors.email ? 'login-email-error' : undefined}
+                      className={`${styles.formInput} ${loginErrors.email ? styles.formInputInvalid : ''}`}
+                    />
+                    <FieldError id="login-email-error" message={loginErrors.email} />
                   </div>
-                  <PasswordInput
-                    id="login-password"
-                    name="password"
-                    value={loginPassword}
-                    placeholder="Enter your password"
-                    onChange={(event) => {
-                      setLoginPassword(event.target.value)
-                      if (loginErrors.password) setLoginErrors((prev) => ({ ...prev, password: undefined }))
-                    }}
-                    autoComplete="current-password"
-                    required
-                    aria-invalid={loginErrors.password || error ? true : undefined}
-                    aria-describedby={
-                      loginErrors.password ? 'login-password-error' : error ? 'login-error' : undefined
-                    }
-                    inputClassName={`${styles.formInput} ${loginErrors.password ? styles.formInputInvalid : ''}`}
-                  />
-                  <FieldError id="login-password-error" message={loginErrors.password} />
-                </div>
+                ) : null}
+
+                {loginMethod === 'password' ? (
+                  <div className={styles.formGroup}>
+                    <div className={styles.labelRow}>
+                      <label htmlFor="login-password" className={styles.formLabel}>
+                        Password
+                      </label>
+                      <Link to="/forgot-password" className={styles.forgotLink}>
+                        Forgot password?
+                      </Link>
+                    </div>
+                    <PasswordInput
+                      id="login-password"
+                      name="password"
+                      value={loginPassword}
+                      placeholder="Enter your password"
+                      onChange={(event) => {
+                        setLoginPassword(event.target.value)
+                        if (loginErrors.password) setLoginErrors((prev) => ({ ...prev, password: undefined }))
+                      }}
+                      autoComplete="current-password"
+                      required
+                      aria-invalid={loginErrors.password || error ? true : undefined}
+                      aria-describedby={
+                        loginErrors.password ? 'login-password-error' : error ? 'login-error' : undefined
+                      }
+                      inputClassName={`${styles.formInput} ${loginErrors.password ? styles.formInputInvalid : ''}`}
+                    />
+                    <FieldError id="login-password-error" message={loginErrors.password} />
+                  </div>
+                ) : loginOtpStep === 'code' ? (
+                  <div className={styles.otpPanel}>
+                    <div className={styles.otpMetaRow}>
+                      <span className={styles.otpEmailText}>
+                        Code for <strong>{loginEmail.trim().toLowerCase()}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.switchModeLink}
+                        onClick={() => {
+                          setLoginOtpStep('email')
+                          setLoginOtpCode('')
+                          setLoginOtpError('')
+                          setLoginOtpNotice('')
+                          setError('')
+                        }}
+                        disabled={loading}
+                      >
+                        Change email
+                      </button>
+                    </div>
+
+                    <div className={styles.formGroup}>
+                      <label htmlFor="login-otp-input" className={styles.formLabel}>
+                        Verification code
+                      </label>
+                      <EmailOtpInput
+                        id="login-otp-input"
+                        value={loginOtpCode}
+                        onChange={(next) => {
+                          setLoginOtpCode(next)
+                          if (loginOtpError) setLoginOtpError('')
+                        }}
+                        disabled={loading}
+                        invalid={Boolean(loginOtpError)}
+                        describedBy={loginOtpError ? 'login-otp-error' : undefined}
+                      />
+                      <FieldError id="login-otp-error" message={loginOtpError} />
+                    </div>
+
+                    <div className={styles.otpResendRow}>
+                      {otpCooldown > 0 ? (
+                        <span className={styles.otpTimerText}>
+                          Resend code in <span className="ds-num">{formatOtpCountdown(otpCooldown)}</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.switchModeLink}
+                          disabled={loading}
+                          onClick={async () => {
+                            if (loading) return
+                            setError('')
+                            setLoading(true)
+                            try {
+                              await requestEmailOtp(loginEmail.trim().toLowerCase(), 'login')
+                            } finally {
+                              setLoading(false)
+                            }
+                          }}
+                        >
+                          Resend code
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
 
                 <button type="submit" className={styles.loginPillBtn} disabled={loading}>
                   {loading ? (
                     <>
-                      <span className="ds-spinner" aria-hidden="true" /> Signing in…
+                      <span className="ds-spinner" aria-hidden="true" />{' '}
+                      {loginMethod === 'otp' && loginOtpStep === 'email'
+                        ? 'Sending code…'
+                        : loginMethod === 'otp'
+                          ? 'Verifying…'
+                          : 'Signing in…'}
                     </>
+                  ) : loginMethod === 'otp' && loginOtpStep === 'email' ? (
+                    'Send verification code'
+                  ) : loginMethod === 'otp' ? (
+                    'Verify & sign in'
                   ) : (
                     'Sign in'
                   )}
                 </button>
+
+                <button
+                  type="button"
+                  className={styles.otpSwitchBtn}
+                  disabled={loading}
+                  onClick={() => switchLoginMethod(loginMethod === 'password' ? 'otp' : 'password')}
+                >
+                  {loginMethod === 'password' ? 'Login with OTP' : 'Login with password'}
+                </button>
                 <span className="ds-sr-only" role="status" aria-live="polite">
-                  {loading ? 'Signing you in' : ''}
+                  {loading ? 'Processing sign in' : ''}
                 </span>
               </form>
 
               <div className={styles.authLinksBelow}>
                 <p className={styles.subLinkLine}>
-                  New to HireRighttt?{' '}
+                  New to FynTalent?{' '}
                   <button
                     type="button"
                     className={styles.switchModeLink}
@@ -875,12 +1158,6 @@ export function LoginPage({
                   >
                     Create a free account
                   </button>
-                </p>
-                <p className={styles.subLinkLine}>
-                  Just exploring?{' '}
-                  <Link to="/career-view" className={styles.discoveryLink}>
-                    See the 360° Career View
-                  </Link>
                 </p>
               </div>
 
@@ -908,27 +1185,6 @@ export function LoginPage({
                 </p>
               </header>
 
-              {arrivalContext && signupRole !== 'employer' ? (
-                <div className={styles.contextBanner} role="note">
-                  <HrIcon name={arrivalContext.kind === 'job' ? 'briefcase' : 'calendar'} size={18} />
-                  <p>
-                    {arrivalContext.kind === 'job' ? (
-                      <>
-                        You’re applying for <strong>{arrivalContext.title}</strong>
-                        {arrivalContext.company ? (
-                          <>
-                            {' '}at <strong>{arrivalContext.company}</strong>
-                          </>
-                        ) : null}
-                        . Create your account to continue your application.
-                      </>
-                    ) : (
-                      <>Create your account to open your interview invitation.</>
-                    )}
-                  </p>
-                </div>
-              ) : null}
-
               <form
                 ref={formRef}
                 className={styles.loginForm}
@@ -943,12 +1199,22 @@ export function LoginPage({
                   </div>
                 )}
 
+                {signupOtpStep === 'code' && signupOtpNotice ? (
+                  <div className={styles.successBanner} role="status">
+                    <HrIcon name="check" size={16} />
+                    <span>{signupOtpNotice}</span>
+                  </div>
+                ) : null}
+
                 {error && (
                   <div className={styles.errorBanner} role="alert">
                     <HrIcon name="alert" size={16} />
                     <span>{error}</span>
                   </div>
                 )}
+
+                {signupOtpStep === 'details' ? (
+                  <>
 
                 <div className={styles.formGroup}>
                   <label htmlFor="signup-name" className={styles.formLabel}>
@@ -1110,14 +1376,85 @@ export function LoginPage({
                   </label>
                   <FieldError id="signup-terms-error" message={signupErrors.terms} />
                 </div>
+                  </>
+                ) : (
+                  <div className={styles.otpPanel}>
+                    <div className={styles.otpMetaRow}>
+                      <span className={styles.otpEmailText}>
+                        Verify <strong>{signupEmail.trim().toLowerCase()}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.switchModeLink}
+                        onClick={() => {
+                          setSignupOtpStep('details')
+                          setSignupOtpCode('')
+                          setSignupOtpError('')
+                          setSignupOtpNotice('')
+                          setError('')
+                        }}
+                        disabled={loading}
+                      >
+                        Edit details
+                      </button>
+                    </div>
+
+                    <div className={styles.formGroup}>
+                      <label htmlFor="signup-otp-input" className={styles.formLabel}>
+                        Email verification code
+                      </label>
+                      <EmailOtpInput
+                        id="signup-otp-input"
+                        value={signupOtpCode}
+                        onChange={(next) => {
+                          setSignupOtpCode(next)
+                          if (signupOtpError) setSignupOtpError('')
+                        }}
+                        disabled={loading}
+                        invalid={Boolean(signupOtpError)}
+                        describedBy={signupOtpError ? 'signup-otp-error' : undefined}
+                      />
+                      <FieldError id="signup-otp-error" message={signupOtpError} />
+                    </div>
+
+                    <div className={styles.otpResendRow}>
+                      {otpCooldown > 0 ? (
+                        <span className={styles.otpTimerText}>
+                          Resend code in <span className="ds-num">{formatOtpCountdown(otpCooldown)}</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.switchModeLink}
+                          disabled={loading}
+                          onClick={async () => {
+                            if (loading) return
+                            setError('')
+                            setLoading(true)
+                            try {
+                              await requestEmailOtp(signupEmail.trim().toLowerCase(), 'signup')
+                            } finally {
+                              setLoading(false)
+                            }
+                          }}
+                        >
+                          Resend code
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <button type="submit" className={styles.loginPillBtn} disabled={loading}>
                   {loading ? (
                     <>
-                      <span className="ds-spinner" aria-hidden="true" /> Creating account…
+                      <span className="ds-spinner" aria-hidden="true" />{' '}
+                      {signupOtpStep === 'details' ? 'Sending verification code…' : 'Verifying & creating account…'}
                     </>
+                  ) : signupOtpStep === 'details' ? (
+                    'Continue'
                   ) : (
-                    'Create account'
+                    'Verify & create account'
                   )}
                 </button>
                 <span className="ds-sr-only" role="status" aria-live="polite">
@@ -1165,6 +1502,29 @@ export function LoginPage({
           )}
         </div>
       </main>
+
+      {arrivalContext && (authMode === 'login' || signupRole !== 'employer') ? (
+        <aside className={styles.contextBanner} role="note" aria-label="Application context">
+          <HrIcon name={arrivalContext.kind === 'job' ? 'briefcase' : 'calendar'} size={18} />
+          <p>
+            {arrivalContext.kind === 'job' ? (
+              <>
+                You’re applying for <strong>{arrivalContext.title}</strong>
+                {arrivalContext.company ? (
+                  <>
+                    {' '}at <strong>{arrivalContext.company}</strong>
+                  </>
+                ) : null}
+                . {authMode === 'login' ? 'Sign in' : 'Create your account'} to continue your application.
+              </>
+            ) : authMode === 'login' ? (
+              <>Sign in to open your interview invitation. You’ll go straight back to it.</>
+            ) : (
+              <>Create your account to open your interview invitation.</>
+            )}
+          </p>
+        </aside>
+      ) : null}
     </div>
   )
 }

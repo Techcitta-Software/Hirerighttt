@@ -111,7 +111,11 @@ def normalize_platform_filters(params: dict | None) -> dict:
 
 
 def _search_terms(q: str) -> list[str]:
-    return [t for t in re.split(r"[\s,]+", q.lower()) if t and t not in ("and", "&")][:8]
+    return [
+        t.strip("\"'()[]")
+        for t in re.split(r"[\s,;]+", q.lower())
+        if t.strip("\"'()[]") and t.lower() not in ("and", "or", "not", "&", "|")
+    ][:8]
 
 
 def _looks_like_contact(term: str) -> bool:

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { fitSingleA4Box, planPdfPages, singlePageBox } from './printScorecard'
+import { fitSingleA4Box, paintCloneForPdf, planPdfPages, singlePageBox } from './printScorecard'
 
 const scorecardCssPath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -301,5 +301,64 @@ describe('PDF export column layout', () => {
       rowGridTwo: [],
       rowGridThree: [],
     })
+  })
+
+  it('aligns score numerals and all badge/pill classes consistently under [data-pdf-export]', () => {
+    const css = readFileSync(scorecardCssPath, 'utf8')
+    const rules = parseCssRules(css)
+
+    const headline = declarationsFor(rules, 'scoreHeadline')
+    expect(propertyValues(headline, 'display')).toContain('flex')
+    expect(propertyValues(headline, 'align-items')).toContain('center')
+
+    const scoreOutOf = declarationsFor(rules, 'scoreOutOf')
+    expect(propertyValues(scoreOutOf, 'line-height')).toContain('1')
+    expect(propertyValues(scoreOutOf, 'display')).toContain('inline-flex')
+
+    const pillarScore = declarationsFor(rules, 'pillarScoreGroup')
+    expect(propertyValues(pillarScore, 'display')).toContain('inline-flex')
+    expect(propertyValues(pillarScore, 'align-items')).toContain('center')
+    expect(propertyValues(pillarScore, 'white-space')).toContain('nowrap')
+
+    for (const pill of [
+      'bandBadge',
+      'skillPill',
+      'rolePill',
+      'pillarTag',
+      'finalStatusPill',
+      'industryStatusBadge',
+      'scoreBadgeText',
+    ]) {
+      const decls = declarationsFor(rules, pill)
+      expect(propertyValues(decls, 'display')).toContain('inline-flex')
+      expect(propertyValues(decls, 'align-items')).toContain('center')
+      expect(propertyValues(decls, 'line-height')).toContain('1.2')
+    }
+  })
+
+  it('restores inline-block on img in paintCloneForPdf so html2canvas font baseline probe does not shift text down', () => {
+    const appended: Array<{ attrs: Record<string, string>; textContent: string }> = []
+    const doc = {
+      head: {
+        appendChild: (node: { attrs: Record<string, string>; textContent: string }) => {
+          appended.push(node)
+          return node
+        },
+      },
+      createElement: () => ({
+        attrs: {} as Record<string, string>,
+        textContent: '',
+        setAttribute(k: string, v: string) {
+          this.attrs[k] = v
+        },
+      }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    } as unknown as Document
+
+    paintCloneForPdf(doc)
+    expect(appended).toHaveLength(1)
+    expect(appended[0]?.attrs['data-pdf-img-fix']).toBe('true')
+    expect(appended[0]?.textContent).toContain('img { display: inline-block !important; }')
   })
 })
