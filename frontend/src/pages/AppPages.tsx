@@ -43,20 +43,24 @@ import {
 import { uploadInterviewReportPdfToS3, waitForStoredReportPdf } from '../lib/interviewReportUpload'
 import { apiListApplications, apiSaveProfile, apiWithdrawApplication } from '../lib/api'
 import { ensureApiSession } from '../lib/apiSession'
-import { applyToPublicJob, fetchOpenJobs } from '../lib/vendorApi'
+import { applyToPublicJob, fetchOpenJobs, type VendorJob } from '../lib/vendorApi'
 import { pruneStaleForYouNotifications, syncJobMatchNotifications } from '../lib/jobMatchNotifications'
-import { slugifyCompany } from '../lib/jobLink'
-import { jobDescriptionBullets } from '../lib/jobText'
+import { buildApplyPath, slugifyCompany } from '../lib/jobLink'
+import { resolvePublicJob } from '../lib/resolvePublicJob'
+import { jobDescriptionBullets, parseJobDescriptionSections, pickSimilarJobs } from '../lib/jobText'
 import {
   ANY,
   filterJobBoard,
   hasActiveJobFilters,
+  isRemoteJob,
   jobLocationOptions,
   jobWorkMode,
+  matchesDatePosted,
   readHiddenJobIds,
   readSavedJobIds,
   writeHiddenJobIds,
   writeSavedJobIds,
+  type DatePostedFilter,
 } from '../lib/jobBoardFilters'
 import { HrIcon } from '../components/HrIcon'
 import {
@@ -356,14 +360,29 @@ function companyLogoStyle(name: string) {
 
 export function JobsPage() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const highlightJobId = searchParams.get('job')
   const [toast, setToast] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
   const [locationFilter, setLocationFilter] = useState('Any')
   const [workModeFilter, setWorkModeFilter] = useState('Any')
+  const [datePostedFilter, setDatePostedFilter] = useState<DatePostedFilter>('all')
+  const [experienceFilter, setExperienceFilter] = useState('Any')
+  const [skillFilter, setSkillFilter] = useState('Any')
   const [sortBy, setSortBy] = useState('Best match')
+  const [pageSize, setPageSize] = useState(10)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const [showAllSkillFilters, setShowAllSkillFilters] = useState(false)
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    date: true,
+    mode: true,
+    experience: true,
+    skills: true,
+  })
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
+  const [fullJobsById, setFullJobsById] = useState<Record<string, VendorJob>>({})
+  const [copiedJobLink, setCopiedJobLink] = useState(false)
   const [jobScope, setJobScope] = useState<'matched' | 'all'>('matched')
   const [jobsListMeta, setJobsListMeta] = useState<{
     totalOpen?: number
@@ -504,7 +523,10 @@ export function JobsPage() {
   }, [jobScope])
 
   useEffect(() => {
-    if (!highlightJobId) return
+    if (!highlightJobId) {
+      setSelectedJobId(null)
+      return
+    }
     if (employerJobs.some((j) => j.id === highlightJobId)) {
       setSelectedJobId(highlightJobId)
     }
@@ -513,12 +535,73 @@ export function JobsPage() {
   const allRoles = useMemo(() => employerJobs, [employerJobs])
 
   // Filter and sort (the visible filters apply in both scopes; "For you" itself is decided by the server)
-  const jobFilters = { search: searchTerm, location: locationFilter, mode: workModeFilter }
-  const filtersActive = hasActiveJobFilters(jobFilters)
+  const activeFilters = useMemo(
+    () => ({
+      search: searchTerm,
+      location: locationFilter,
+      mode: workModeFilter,
+      datePosted: datePostedFilter,
+      experience: experienceFilter,
+      skill: skillFilter,
+    }),
+    [searchTerm, locationFilter, workModeFilter, datePostedFilter, experienceFilter, skillFilter],
+  )
+  const filtersActive = hasActiveJobFilters(activeFilters)
   const locationOptions = useMemo(() => jobLocationOptions(allRoles), [allRoles])
+  const visiblePool = useMemo(() => allRoles.filter((j) => !hiddenJobIds.has(j.id)), [allRoles, hiddenJobIds])
+
+  const dateFacetCounts = useMemo(() => {
+    const counts: Record<DatePostedFilter, number> = { all: visiblePool.length, '24h': 0, '7d': 0, '14d': 0, '30d': 0 }
+    const now = Date.now()
+    for (const j of visiblePool) {
+      if (matchesDatePosted(j.postedAt, '24h', now)) counts['24h'] += 1
+      if (matchesDatePosted(j.postedAt, '7d', now)) counts['7d'] += 1
+      if (matchesDatePosted(j.postedAt, '14d', now)) counts['14d'] += 1
+      if (matchesDatePosted(j.postedAt, '30d', now)) counts['30d'] += 1
+    }
+    return counts
+  }, [visiblePool])
+
+  const modeFacetCounts = useMemo(() => {
+    let remote = 0
+    let onsite = 0
+    for (const j of visiblePool) {
+      if (isRemoteJob(j)) remote += 1
+      else onsite += 1
+    }
+    return { all: visiblePool.length, remote, onsite }
+  }, [visiblePool])
+
+  const experienceFacets = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const j of visiblePool) {
+      const exp = String(j.experience || '').trim()
+      if (!exp || exp === 'See job description') continue
+      map.set(exp, (map.get(exp) || 0) + 1)
+    }
+    return [...map.entries()].map(([label, count]) => ({ label, count }))
+  }, [visiblePool])
+
+  const skillFacets = useMemo(() => {
+    const map = new Map<string, { label: string; count: number }>()
+    for (const j of visiblePool) {
+      const seenInJob = new Set<string>()
+      for (const s of j.skillTags) {
+        const clean = s.trim()
+        if (!clean || clean === 'Skills in job description') continue
+        const key = clean.toLowerCase()
+        if (seenInJob.has(key)) continue
+        seenInJob.add(key)
+        const prev = map.get(key)
+        map.set(key, { label: prev?.label || clean, count: (prev?.count || 0) + 1 })
+      }
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  }, [visiblePool])
+
   const filteredRoles = useMemo(
-    () => filterJobBoard(allRoles, { search: searchTerm, location: locationFilter, mode: workModeFilter }, hiddenJobIds),
-    [allRoles, searchTerm, locationFilter, workModeFilter, hiddenJobIds],
+    () => filterJobBoard(allRoles, activeFilters, hiddenJobIds),
+    [allRoles, activeFilters, hiddenJobIds],
   )
 
   const sortedRoles = useMemo(() => {
@@ -535,7 +618,30 @@ export function JobsPage() {
     return list
   }, [filteredRoles, sortBy])
 
-  const visibleRoles = sortedRoles
+  const totalPages = Math.max(1, Math.ceil(sortedRoles.length / pageSize))
+  const safePage = Math.min(currentPage, totalPages)
+  const pageStart = (safePage - 1) * pageSize
+  const visibleRoles = useMemo(
+    () => sortedRoles.slice(pageStart, pageStart + pageSize),
+    [sortedRoles, pageStart, pageSize],
+  )
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchTerm, locationFilter, workModeFilter, datePostedFilter, experienceFilter, skillFilter, jobScope, sortBy, pageSize])
+
+  function clearAllJobFilters() {
+    setSearchTerm('')
+    setLocationFilter(ANY)
+    setWorkModeFilter(ANY)
+    setDatePostedFilter('all')
+    setExperienceFilter(ANY)
+    setSkillFilter(ANY)
+  }
+
+  function toggleFilterGroup(key: string) {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
 
   const selectedJob = useMemo(() => {
     if (!selectedJobId) return null
@@ -670,346 +776,986 @@ export function JobsPage() {
     writeHiddenJobIds(candidateEmail, next)
   }
 
+  const formatCount = (n: number) => (n > 0 && n < 10 ? `0${n}` : String(n))
+  const rangeStart = sortedRoles.length ? pageStart + 1 : 0
+  const rangeEnd = Math.min(pageStart + visibleRoles.length, sortedRoles.length)
   const jobsHeadline =
     jobsBoardState === 'loading'
       ? 'Loading roles…'
       : sortedRoles.length === 0
         ? 'No jobs found'
-        : `${sortedRoles.length} job${sortedRoles.length === 1 ? '' : 's'}`
+        : `Showing ${formatCount(rangeStart)} – ${formatCount(rangeEnd)} of ${sortedRoles.length} ${sortedRoles.length === 1 ? 'Job' : 'Jobs'}`
+
+  const visibleSkillFacets = showAllSkillFilters ? skillFacets : skillFacets.slice(0, 6)
+  const dateOptions: { key: DatePostedFilter; label: string }[] = [
+    { key: '24h', label: 'Last 24 Hours' },
+    { key: '7d', label: 'Last 7 Days' },
+    { key: '14d', label: 'Last 14 Days' },
+    { key: '30d', label: 'Last 30 Days' },
+    { key: 'all', label: 'All' },
+  ]
+  useEffect(() => {
+    if (!selectedJob?.shareableCode || fullJobsById[selectedJob.id]) return
+    let cancelled = false
+    void resolvePublicJob(selectedJob.shareableCode, selectedJob.companySlug).then(({ job }) => {
+      if (!cancelled && job) {
+        setFullJobsById((prev) => ({ ...prev, [selectedJob.id]: job }))
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedJob?.id, selectedJob?.shareableCode, selectedJob?.companySlug, fullJobsById])
+
+  useEffect(() => {
+    if (!copiedJobLink) return
+    const t = window.setTimeout(() => setCopiedJobLink(false), 2000)
+    return () => window.clearTimeout(t)
+  }, [copiedJobLink])
+
+  function openJobDetail(jobId: string) {
+    setSelectedJobId(jobId)
+    const next = new URLSearchParams(searchParams)
+    next.set('job', jobId)
+    setSearchParams(next)
+    window.scrollTo?.({ top: 0, behavior: 'smooth' })
+  }
+
+  function closeJobDetail() {
+    setSelectedJobId(null)
+    if (searchParams.has('job')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('job')
+      setSearchParams(next)
+    }
+    window.scrollTo?.({ top: 0, behavior: 'smooth' })
+  }
+
+  function primaryApplyAction(job: JobMatchRole) {
+    if (unlocked) {
+      void handleApply(job)
+      return
+    }
+    if (job.shareableCode) {
+      navigate(buildApplyPath(job.company, job.shareableCode))
+      return
+    }
+    void handleApply(job)
+  }
+
+  async function copyJobShareUrl(job: JobMatchRole) {
+    const path = job.shareableCode ? buildApplyPath(job.company, job.shareableCode) : `/jobs?job=${encodeURIComponent(job.id)}`
+    const url = typeof window !== 'undefined' ? `${window.location.origin}${path}` : path
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedJobLink(true)
+    } catch {
+      setToast('Copy this job link from the address bar.')
+      window.setTimeout(() => setToast(''), 2500)
+    }
+  }
+
+  const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1).filter(
+    (p) => p === 1 || p === totalPages || Math.abs(p - safePage) <= 1,
+  )
+
+  if (selectedJob) {
+    const fullRemote = fullJobsById[selectedJob.id]
+    const fullJd = fullRemote?.jobDescription || selectedJob.about
+    const fullSkills = sanitizeSkillsList(fullRemote?.requiredSkills ?? selectedJob.skillTags)
+    const jdSections = parseJobDescriptionSections(fullJd, selectedJob.about)
+    const detailLocation = selectedJob.mode ? `${selectedJob.mode} · ${selectedJob.location}` : selectedJob.location
+    const detailApplied = appliedJobIds.has(selectedJob.id)
+    const detailSaved = savedJobIds.has(selectedJob.id)
+    const similarJobs = pickSimilarJobs(selectedJob, visiblePool, 4)
+    const applyHref = selectedJob.shareableCode ? buildApplyPath(selectedJob.company, selectedJob.shareableCode) : ''
+
+    return (
+      <div className={styles.jobsBleed}>
+        <div className={styles.jobDetailPage}>
+          {/* ── Top warm header matching Job Detail reference ── */}
+          <section className={styles.jobDetailHero}>
+            <div className={styles.jobDetailHeroInner}>
+              <div className={styles.jobDetailBackRow}>
+                <button type="button" className={styles.jobDetailBackBtn} onClick={closeJobDetail}>
+                  ← Back to Job List
+                </button>
+              </div>
+
+              <div className={styles.jobDetailHeroCenter}>
+                <p className={styles.jobDetailCompany}>{selectedJob.company}</p>
+                <h1>{selectedJob.title}</h1>
+
+                <div className={styles.jobDetailMetaRow}>
+                  {selectedJob.salary && selectedJob.salary !== 'Employer listed' ? (
+                    <span className={styles.jobMetaItem}>
+                      <span className={styles.jobRupee} aria-hidden="true">
+                        ₹
+                      </span>
+                      {selectedJob.salary}
+                    </span>
+                  ) : null}
+                  <span className={styles.jobMetaItem}>
+                    <HrIcon name="clock" size={15} />
+                    {isRemoteJob(selectedJob) ? 'Remote · Full Time' : selectedJob.jobType}
+                  </span>
+                  <span className={styles.jobMetaItem}>
+                    <HrIcon name="briefcase" size={15} />
+                    {selectedJob.experience}
+                  </span>
+                  <span className={styles.jobMetaItem}>
+                    <HrIcon name="map-pin" size={15} />
+                    {selectedJob.location}
+                  </span>
+                  {unlocked ? (
+                    <span className={styles.jobMetaItem}>
+                      <HrIcon name="target" size={15} />
+                      {`${selectedJob.match}% match`}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className={styles.jobDetailHeroCta}>
+                  {detailApplied ? (
+                    <Link to="/applications" className="ds-btn ds-btn--secondary">
+                      Applied · View application
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.jobDetailApplyBtn}
+                      disabled={applyingJobId !== null}
+                      aria-busy={applyingJobId === selectedJob.id}
+                      onClick={() => primaryApplyAction(selectedJob)}
+                    >
+                      {applyingJobId === selectedJob.id ? (
+                        <>
+                          <span className="ds-spinner" aria-hidden="true" />
+                          Applying…
+                        </>
+                      ) : unlocked ? (
+                        <>
+                          Apply Now <HrIcon name="arrow-up-right" size={15} />
+                        </>
+                      ) : (
+                        <>
+                          Take interview to apply <HrIcon name="arrow-up-right" size={15} />
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div className={styles.jobDetailContainer}>
+            {toast ? (
+              <div className="ds-toast" role="status">
+                {toast}
+              </div>
+            ) : null}
+
+            {/* ── Main 2-column Job Description + Sticky Company Card ── */}
+            <div className={styles.jobDetailGrid}>
+              <div className={styles.jobDetailMain}>
+                <div className={styles.jobDetailHeadRow}>
+                  <h2>Job descriptions</h2>
+                  <button
+                    type="button"
+                    className={`${styles.jobDetailSaveBtn} ${detailSaved ? styles.jobSaveActive : ''}`}
+                    aria-pressed={detailSaved}
+                    onClick={() => handleSave(selectedJob)}
+                  >
+                    <HrIcon name="star" size={15} />
+                    {detailSaved ? 'Saved job' : 'Save job'}
+                  </button>
+                </div>
+
+                <div className={styles.jobDetailSections}>
+                  {jdSections.map((sec, idx) => (
+                    <section key={`${sec.title}-${idx}`} className={styles.jobDetailSec}>
+                      <h3>{sec.title}</h3>
+                      {sec.paragraphs.map((p, pIdx) => (
+                        <p key={pIdx} className={styles.jobDetailPara}>
+                          {p}
+                        </p>
+                      ))}
+                      {sec.bullets.length > 0 ? (
+                        <ul className={styles.jobDetailBullets}>
+                          {sec.bullets.map((b, bIdx) => (
+                            <li key={bIdx}>{b}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </section>
+                  ))}
+
+                  {fullSkills.length > 0 ? (
+                    <section className={styles.jobDetailSec}>
+                      <h3>Required skills</h3>
+                      <div className={styles.jobTagRow}>
+                        {fullSkills.map((tag) => (
+                          <span key={tag} className={styles.jobSkillChip}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+                </div>
+
+                <div className={styles.jobDetailBottomBar}>
+                  <div className={styles.jobDetailBottomActions}>
+                    {detailApplied ? (
+                      <Link to="/applications" className="ds-btn ds-btn--secondary">
+                        Applied · View application
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.jobDetailApplyBtn}
+                        disabled={applyingJobId !== null}
+                        aria-busy={applyingJobId === selectedJob.id}
+                        onClick={() => primaryApplyAction(selectedJob)}
+                      >
+                        {applyingJobId === selectedJob.id ? (
+                          <>
+                            <span className="ds-spinner" aria-hidden="true" />
+                            Applying…
+                          </>
+                        ) : unlocked ? (
+                          <>
+                            Apply Now <HrIcon name="arrow-up-right" size={15} />
+                          </>
+                        ) : (
+                          <>
+                            Take interview to apply <HrIcon name="arrow-up-right" size={15} />
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn--secondary"
+                      onClick={() => handleNotForMe(selectedJob)}
+                    >
+                      Not for me
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={styles.jobShareBtn}
+                    onClick={() => void copyJobShareUrl(selectedJob)}
+                    aria-label="Copy job link"
+                  >
+                    <HrIcon name={copiedJobLink ? 'check' : 'link'} size={15} />
+                    <span>{copiedJobLink ? 'Link copied' : 'Copy link'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <aside className={styles.jobDetailSide} aria-label="Company and job details">
+                <div className={styles.jobSideCard}>
+                  <span
+                    className={styles.jobSideLogo}
+                    style={{ background: selectedJob.logoBg, color: selectedJob.logoColor }}
+                    aria-hidden="true"
+                  >
+                    {selectedJob.logo}
+                  </span>
+                  <h3 className={styles.jobSideCompany}>{selectedJob.company}</h3>
+
+                  <dl className={styles.jobSideFacts}>
+                    <div>
+                      <dt>Location:</dt>
+                      <dd>{detailLocation}</dd>
+                    </div>
+                    <div>
+                      <dt>Experience:</dt>
+                      <dd>{selectedJob.experience}</dd>
+                    </div>
+                    <div>
+                      <dt>Job Posted:</dt>
+                      <dd>{selectedJob.posted}</dd>
+                    </div>
+                    {unlocked ? (
+                      <div>
+                        <dt>Profile Match:</dt>
+                        <dd>{selectedJob.match}%</dd>
+                      </div>
+                    ) : null}
+                    {applyHref ? (
+                      <div>
+                        <dt>Direct Link:</dt>
+                        <dd>
+                          <Link to={applyHref}>Open application page</Link>
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </div>
+              </aside>
+            </div>
+
+            {/* ── Similar Jobs stacked list matching reference ── */}
+            {similarJobs.length > 0 ? (
+              <section className={styles.similarJobsSection} aria-labelledby="similar-jobs-heading">
+                <h2 id="similar-jobs-heading">Similar Jobs</h2>
+                <div className={styles.similarJobsList}>
+                  {similarJobs.map((sim) => {
+                    const simApplied = appliedJobIds.has(sim.id)
+                    const simLocation = sim.mode ? `${sim.mode} · ${sim.location}` : sim.location
+                    return (
+                      <article key={sim.id} className={styles.similarJobCard}>
+                        <div className={styles.similarJobTop}>
+                          <div className={styles.similarJobHead}>
+                            <span className={styles.similarJobCompany}>{sim.company}</span>
+                            <h3>{sim.title}</h3>
+                            <div className={styles.jobRowMeta}>
+                              <span className={styles.jobMetaItem}>
+                                <HrIcon name="briefcase" size={14} />
+                                {sim.experience}
+                              </span>
+                              <span className={styles.jobMetaItem}>
+                                <HrIcon name="map-pin" size={14} />
+                                {simLocation}
+                              </span>
+                              {unlocked ? (
+                                <span className={styles.jobMetaItem}>
+                                  <HrIcon name="target" size={14} />
+                                  {`${sim.match}% match`}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className={styles.similarJobBrandCol}>
+                            <span
+                              className={styles.similarJobLogo}
+                              style={{ background: sim.logoBg, color: sim.logoColor }}
+                              aria-hidden="true"
+                            >
+                              {sim.logo}
+                            </span>
+                            <span className={styles.jobPostedSmall}>{sim.posted}</span>
+                          </div>
+                        </div>
+
+                        <div className={styles.similarJobFoot}>
+                          <div className={styles.similarJobBtns}>
+                            <button
+                              type="button"
+                              className="ds-btn ds-btn--secondary ds-btn--sm"
+                              onClick={() => openJobDetail(sim.id)}
+                            >
+                              View Job
+                            </button>
+                            {simApplied ? (
+                              <Link to="/applications" className="ds-btn ds-btn--ghost ds-btn--sm">
+                                Applied
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                className={styles.similarApplyBtn}
+                                disabled={applyingJobId !== null}
+                                onClick={() => primaryApplyAction(sim)}
+                              >
+                                {unlocked ? 'Apply Job' : 'Start Interview'}
+                              </button>
+                            )}
+                          </div>
+                          <span className={styles.similarJobMetaRight}>
+                            {[isRemoteJob(sim) ? 'Remote' : sim.jobType, simApplied ? 'Applied' : '']
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+
+                <div className={styles.similarViewMoreWrap}>
+                  <button type="button" className="ds-btn ds-btn--secondary" onClick={closeJobDetail}>
+                    View more jobs
+                  </button>
+                </div>
+              </section>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div className={styles.page}>
-      <div className={styles.shell}>
-        <motion.div
-          className={styles.main}
-          variants={staggerContainer}
-          initial="hidden"
-          animate="show"
-        >
-          <motion.header className={styles.head} variants={fadeUp}>
-            <div>
-              <h1>Jobs</h1>
-              <p>Open roles from employers on FynTalent. Select a job to see details and apply.</p>
-            </div>
-          </motion.header>
+    <div className={styles.jobsBleed}>
+      <div className={styles.jobsPage}>
+        {/* ── Full-bleed hero banner matching Job Listing reference ── */}
+        <section className={styles.jobsHero}>
+          <div className={styles.jobsHeroInner}>
+            <h1>Job Listings</h1>
+            <p className={styles.jobsBreadcrumb}>
+              <Link to="/dashboard">Home</Link>
+              <span aria-hidden="true">·</span>
+              <span>Jobs</span>
+              <span aria-hidden="true">·</span>
+              <strong>{jobScope === 'matched' ? 'For You' : 'All Open Roles'}</strong>
+            </p>
+          </div>
+        </section>
 
-          <motion.div className={styles.jobsToolbar} variants={fadeUp}>
-            <div className={styles.jobsSearchWrap}>
+        {/* ── Floating search bar overlapping hero bottom ── */}
+        <div className={styles.jobsContainer}>
+          <motion.form
+            className={styles.jobsFloatSearch}
+            variants={fadeUp}
+            initial="hidden"
+            animate="show"
+            onSubmit={(e) => {
+              e.preventDefault()
+              document.getElementById('jobs-results-top')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }}
+          >
+            <div className={styles.jobsFloatField}>
               <HrIcon name="search" size={16} className={styles.jobsSearchIcon} />
               <input
                 type="search"
                 className={styles.jobsSearchInput}
-                placeholder="Search by title, company or skill"
+                placeholder="Search keywords (title, company, skill)…"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 aria-label="Search jobs"
               />
             </div>
-            <div className={styles.jobsToolbarFilters}>
+
+            <div className={styles.jobsFloatSelectWrap}>
               <select
                 className={styles.select}
+                value={jobScope}
+                onChange={(e) => setJobScope(e.target.value as 'matched' | 'all')}
+                aria-label="Which jobs to show"
+              >
+                <option value="matched">For you (Recommended)</option>
+                <option value="all">
+                  All jobs{jobsListMeta.totalOpen != null ? ` (${jobsListMeta.totalOpen})` : ''}
+                </option>
+              </select>
+            </div>
+
+            <div className={styles.jobsFloatLocWrap}>
+              <HrIcon name="map-pin" size={15} className={styles.jobsLocIcon} />
+              <select
+                className={`${styles.select} ${styles.jobsLocSelect}`}
                 value={locationFilter}
                 onChange={(e) => setLocationFilter(e.target.value)}
                 aria-label="Location"
               >
-                <option value={ANY}>Any location</option>
+                <option value={ANY}>All locations</option>
                 {locationOptions.map((loc) => (
                   <option key={loc} value={loc}>
                     {loc}
                   </option>
                 ))}
               </select>
-              <select
-                className={styles.select}
-                value={workModeFilter}
-                onChange={(e) => setWorkModeFilter(e.target.value)}
-                aria-label="Work mode"
-              >
-                <option value={ANY}>Any mode</option>
-                <option value="Remote">Remote only</option>
-              </select>
-              <select
-                className={styles.select}
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                aria-label="Sort jobs"
-              >
-                <option value="Best match">Best match</option>
-                <option value="Most recent">Most recent</option>
-              </select>
             </div>
-          </motion.div>
 
-          <motion.div className={styles.jobsScopeRow} variants={fadeUp}>
-            <div className={styles.segmented} role="group" aria-label="Which jobs to show">
-              <button
-                type="button"
-                className={styles.segmentedItem}
-                aria-pressed={jobScope === 'matched'}
-                onClick={() => setJobScope('matched')}
-              >
-                For you
-              </button>
-              <button
-                type="button"
-                className={styles.segmentedItem}
-                aria-pressed={jobScope === 'all'}
-                onClick={() => setJobScope('all')}
-              >
-                All jobs
-                {jobScope === 'all' && employerJobs.length > 0
-                  ? ` (${employerJobs.length})`
-                  : jobsListMeta.totalOpen != null
-                    ? ` (${jobsListMeta.totalOpen})`
-                    : ''}
-              </button>
-            </div>
-            <p className={styles.jobsScopeMeta}>
-              <span className={styles.jobsResultCount} aria-live="polite">
-                {jobsHeadline}
-              </span>
-              {/* Before the interview the banner below already says this; repeating it here was noise. */}
-              {unlocked ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{`Interview score ${candidateScoreLabel}/100`}</span>
-                </>
+            <button type="submit" className={styles.jobsFindBtn}>
+              Find Job
+            </button>
+          </motion.form>
+
+          {/* ── 2-column workspace: left filter cards + right job listings ── */}
+          <div className={styles.jobsWorkspace}>
+            <aside
+              className={`${styles.jobsSidebar} ${mobileFiltersOpen ? styles.jobsSidebarOpen : ''}`}
+              aria-label="Job filters"
+            >
+              <div className={styles.jobsSidebarTopMobile}>
+                <strong>Filters</strong>
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--ghost ds-btn--sm"
+                  onClick={() => setMobileFiltersOpen(false)}
+                >
+                  Done
+                </button>
+              </div>
+
+              {filtersActive ? (
+                <div className={styles.jobsClearRow}>
+                  <span>Active filters</span>
+                  <button type="button" className={styles.jobsTextBtn} onClick={clearAllJobFilters}>
+                    Clear all
+                  </button>
+                </div>
               ) : null}
-            </p>
-          </motion.div>
 
-          {jobsBoardError ? (
-            <div className={`ds-alert ds-alert--error ${styles.pageAlert}`} role="alert">
-              {jobsBoardError}
-            </div>
-          ) : null}
-          {!jobsBoardError && jobScope === 'matched' && jobsListMeta.message ? (
-            <div className={`ds-alert ds-alert--info ${styles.pageAlert}`}>{jobsListMeta.message}</div>
-          ) : null}
+              {/* Date Posted */}
+              <div className={styles.jobsFilterCard}>
+                <button
+                  type="button"
+                  className={styles.jobsFilterHead}
+                  aria-expanded={openGroups.date}
+                  onClick={() => toggleFilterGroup('date')}
+                >
+                  <span>Date Posted</span>
+                  <span aria-hidden="true">{openGroups.date ? '–' : '+'}</span>
+                </button>
+                {openGroups.date ? (
+                  <ul className={styles.jobsRadioList}>
+                    {dateOptions.map((opt) => (
+                      <li key={opt.key}>
+                        <label className={styles.jobsRadioRow}>
+                          <input
+                            type="radio"
+                            name="date-posted"
+                            checked={datePostedFilter === opt.key}
+                            onChange={() => setDatePostedFilter(opt.key)}
+                          />
+                          <span className={styles.jobsRadioLabel}>{opt.label}</span>
+                          <span className={styles.jobsFacetCount}>({formatCount(dateFacetCounts[opt.key])})</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
 
-          {toast ? (
-            <div className="ds-toast" role="status">
-              {toast}
-            </div>
-          ) : null}
+              {/* Work Mode */}
+              <div className={styles.jobsFilterCard}>
+                <button
+                  type="button"
+                  className={styles.jobsFilterHead}
+                  aria-expanded={openGroups.mode}
+                  onClick={() => toggleFilterGroup('mode')}
+                >
+                  <span>Work Mode</span>
+                  <span aria-hidden="true">{openGroups.mode ? '–' : '+'}</span>
+                </button>
+                {openGroups.mode ? (
+                  <ul className={styles.jobsRadioList}>
+                    {[
+                      { value: ANY, label: 'All Modes', count: modeFacetCounts.all },
+                      { value: 'Remote', label: 'Remote Only', count: modeFacetCounts.remote },
+                      { value: 'onsite', label: 'On-site / Office', count: modeFacetCounts.onsite },
+                    ].map((opt) => (
+                      <li key={opt.value}>
+                        <label className={styles.jobsRadioRow}>
+                          <input
+                            type="radio"
+                            name="work-mode"
+                            checked={workModeFilter === opt.value}
+                            onChange={() => setWorkModeFilter(opt.value)}
+                          />
+                          <span className={styles.jobsRadioLabel}>{opt.label}</span>
+                          <span className={styles.jobsFacetCount}>({formatCount(opt.count)})</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
 
-          {!unlocked && jobsBoardState === 'ready' && visibleRoles.length > 0 ? (
-            <div className={`ds-alert ds-alert--info ${styles.pageAlert}`} role="status">
-              <p>
-                Take your 15-minute AI interview to apply with your report.{' '}
-                <Link to="/interview" className={styles.jobsInlineCta}>
-                  Start interview
-                </Link>
-              </p>
-            </div>
-          ) : null}
-
-          <motion.div
-            className={styles.jobsFeedList}
-            variants={fadeUp}
-            aria-busy={jobsBoardState === 'loading'}
-          >
-            {jobsBoardState === 'loading'
-              ? Array.from({ length: 4 }).map((_, i) => (
-                  <div key={`sk-${i}`} className={`${styles.jobCard} ${styles.jobCardSkeleton}`} aria-hidden="true">
-                    <span className={`ds-skeleton ${styles.skeletonTitle}`} />
-                    <span className={`ds-skeleton ds-skeleton-line ${styles.skeletonShort}`} />
-                    <span className="ds-skeleton ds-skeleton-line" />
-                  </div>
-                ))
-              : null}
-
-            {jobsBoardState === 'ready' && visibleRoles.length === 0 && !jobsBoardError ? (
-              employerJobs.length > 0 ? (
-                <div className="ds-empty">
-                  <span className="ds-empty__icon" aria-hidden="true">
-                    <HrIcon name="search" size={20} />
-                  </span>
-                  <p className="ds-empty__title">
-                    {filtersActive ? 'No results match these filters' : 'You have hidden every role here'}
-                  </p>
-                  <p className="ds-empty__body">
-                    {filtersActive
-                      ? 'Clear the search, or set location and work mode to “Any” to see more roles.'
-                      : 'Roles you marked “Not for me” are hidden. Show them again to review them.'}
-                  </p>
-                  <div className="ds-empty__actions">
-                    {filtersActive ? (
-                      <button
-                        type="button"
-                        className="ds-btn ds-btn--secondary"
-                        onClick={() => {
-                          setLocationFilter(ANY)
-                          setWorkModeFilter(ANY)
-                          setSearchTerm('')
-                        }}
-                      >
-                        Clear filters
-                      </button>
-                    ) : null}
-                    {hiddenJobIds.size > 0 ? (
-                      <button type="button" className="ds-btn ds-btn--ghost" onClick={showHiddenJobs}>
-                        Show hidden roles ({hiddenJobIds.size})
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : (
-                <div className="ds-empty">
-                  <span className="ds-empty__icon" aria-hidden="true">
-                    <HrIcon name="briefcase" size={20} />
-                  </span>
-                  <p className="ds-empty__title">No open roles yet</p>
-                  <p className="ds-empty__body">
-                    When employers post jobs on FynTalent, they appear here. Complete your profile and
-                    interview to apply with your AI report.
-                  </p>
-                  {jobScope === 'matched' && (jobsListMeta.totalOpen ?? 0) > 0 ? (
-                    <div className="ds-empty__actions">
-                      <button
-                        type="button"
-                        className="ds-btn ds-btn--secondary"
-                        onClick={() => setJobScope('all')}
-                      >
-                        Browse all {jobsListMeta.totalOpen} jobs
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              )
-            ) : null}
-
-            {visibleRoles.map((job) => {
-              const isOpen = selectedJob?.id === job.id
-              const isSaved = savedJobIds.has(job.id)
-              const locationLine = job.mode ? `${job.mode} · ${job.location}` : job.location
-              return (
-                <article key={job.id} className={`${styles.jobCard} ${isOpen ? styles.jobCardOpen : ''}`}>
+              {/* Experience Level */}
+              {experienceFacets.length > 0 ? (
+                <div className={styles.jobsFilterCard}>
                   <button
                     type="button"
-                    className={styles.jobCardHit}
-                    onClick={() => setSelectedJobId(isOpen ? null : job.id)}
-                    aria-expanded={isOpen}
+                    className={styles.jobsFilterHead}
+                    aria-expanded={openGroups.experience}
+                    onClick={() => toggleFilterGroup('experience')}
                   >
-                    <span className={styles.jobLogo} aria-hidden="true">
-                      {job.logo}
-                    </span>
-                    <span className={styles.jobCardHeadline}>
-                      <h2 className={styles.jobTitle}>{job.title}</h2>
-                      <span className={styles.jobCompanyRow}>
-                        <span className={styles.jobCompany}>{job.company}</span>
-                        {unlocked ? (
-                          <span className="ds-pill ds-pill--success">{job.match}% profile match</span>
-                        ) : null}
-                      </span>
-                      <span className={styles.jobMetaRow}>
-                        <span className={styles.jobMetaItem}>
-                          <HrIcon name="briefcase" size={16} />
-                          {job.experience}
-                        </span>
-                        {/* Jobs have no salary field yet: show pay only when the employer actually listed it. */}
-                        {job.salary && job.salary !== 'Employer listed' ? (
-                          <span className={styles.jobMetaItem}>
-                            <span className={styles.jobRupee} aria-hidden="true">
-                              ₹
-                            </span>
-                            {job.salary}
-                          </span>
-                        ) : null}
-                        <span className={styles.jobMetaItem}>
-                          <HrIcon name="map-pin" size={16} />
-                          {locationLine}
-                        </span>
-                      </span>
-                      {job.skillTags.length > 0 ? (
-                        <span className={styles.jobSkillsLine}>{job.skillTags.join(' · ')}</span>
-                      ) : null}
-                    </span>
+                    <span>Experience</span>
+                    <span aria-hidden="true">{openGroups.experience ? '–' : '+'}</span>
                   </button>
-
-                  <div className={styles.jobCardFoot}>
-                    <span className={styles.jobPosted}>{job.posted}</span>
-                    <div className={styles.jobCardFootActions}>
-                      <button
-                        type="button"
-                        className="ds-btn ds-btn--ghost ds-btn--sm"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setSelectedJobId(job.id)
-                        }}
-                        aria-expanded={isOpen}
-                      >
-                        View role
-                      </button>
-                      <button
-                        type="button"
-                        className={`ds-btn ds-btn--ghost ds-btn--sm ${isSaved ? styles.jobSaveActive : styles.jobSave}`}
-                        aria-pressed={isSaved}
-                        aria-label={`${isSaved ? 'Saved' : 'Save'}: ${job.title} at ${job.company}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleSave(job)
-                        }}
-                      >
-                        <HrIcon name="star" size={14} />
-                        {isSaved ? 'Saved' : 'Save'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {isOpen ? (
-                    <div className={styles.jobExpand}>
-                      <p className={styles.jobAbout}>{job.about}</p>
-                      {job.bullets.length > 0 ? (
-                        <ul className={styles.jobBullets}>
-                          {job.bullets.map((b, idx) => (
-                            <li key={idx}>{b}</li>
-                          ))}
-                        </ul>
-                      ) : null}
-                      <div className={styles.jobExpandActions}>
-                        <button
-                          type="button"
-                          className="ds-btn ds-btn--secondary"
-                          onClick={() => handleNotForMe(job)}
-                        >
-                          Not for me
-                        </button>
-                        {appliedJobIds.has(job.id) ? (
-                          <Link to="/applications" className="ds-btn ds-btn--secondary">
-                            Applied · View application
-                          </Link>
-                        ) : (
-                        <button
-                          type="button"
-                          className="ds-btn ds-btn--primary"
-                          disabled={applyingJobId !== null}
-                          aria-busy={applyingJobId === job.id}
-                          onClick={() => void handleApply(job)}
-                        >
-                          {applyingJobId === job.id ? (
-                            <>
-                              <span className="ds-spinner" aria-hidden="true" />
-                              Applying…
-                            </>
-                          ) : unlocked ? (
-                            'Apply with my report'
-                          ) : (
-                            'Take interview to apply'
-                          )}
-                        </button>
-                        )}
-                      </div>
-                      <p className={styles.jobApplyNote}>
-                        Applying shares your FynTalent interview report and resume with this employer.
-                      </p>
-                    </div>
+                  {openGroups.experience ? (
+                    <ul className={styles.jobsRadioList}>
+                      <li>
+                        <label className={styles.jobsRadioRow}>
+                          <input
+                            type="radio"
+                            name="job-experience"
+                            checked={experienceFilter === ANY}
+                            onChange={() => setExperienceFilter(ANY)}
+                          />
+                          <span className={styles.jobsRadioLabel}>Any Experience</span>
+                          <span className={styles.jobsFacetCount}>({formatCount(visiblePool.length)})</span>
+                        </label>
+                      </li>
+                      {experienceFacets.map((f) => (
+                        <li key={f.label}>
+                          <label className={styles.jobsRadioRow}>
+                            <input
+                              type="radio"
+                              name="job-experience"
+                              checked={experienceFilter === f.label}
+                              onChange={() => setExperienceFilter(f.label)}
+                            />
+                            <span className={styles.jobsRadioLabel}>{f.label}</span>
+                            <span className={styles.jobsFacetCount}>({formatCount(f.count)})</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
                   ) : null}
-                </article>
-              )
-            })}
-          </motion.div>
-        </motion.div>
+                </div>
+              ) : null}
+
+              {/* Top Skills */}
+              {skillFacets.length > 0 ? (
+                <div className={styles.jobsFilterCard}>
+                  <button
+                    type="button"
+                    className={styles.jobsFilterHead}
+                    aria-expanded={openGroups.skills}
+                    onClick={() => toggleFilterGroup('skills')}
+                  >
+                    <span>Specialism &amp; Skills</span>
+                    <span aria-hidden="true">{openGroups.skills ? '–' : '+'}</span>
+                  </button>
+                  {openGroups.skills ? (
+                    <>
+                      <ul className={styles.jobsRadioList}>
+                        <li>
+                          <label className={styles.jobsRadioRow}>
+                            <input
+                              type="radio"
+                              name="job-skill"
+                              checked={skillFilter === ANY}
+                              onChange={() => setSkillFilter(ANY)}
+                            />
+                            <span className={styles.jobsRadioLabel}>All Skills</span>
+                            <span className={styles.jobsFacetCount}>({formatCount(visiblePool.length)})</span>
+                          </label>
+                        </li>
+                        {visibleSkillFacets.map((f) => (
+                          <li key={f.label}>
+                            <label className={styles.jobsRadioRow}>
+                              <input
+                                type="radio"
+                                name="job-skill"
+                                checked={skillFilter.toLowerCase() === f.label.toLowerCase()}
+                                onChange={() => setSkillFilter(f.label)}
+                              />
+                              <span className={styles.jobsRadioLabel}>{f.label}</span>
+                              <span className={styles.jobsFacetCount}>({formatCount(f.count)})</span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                      {skillFacets.length > 6 ? (
+                        <button
+                          type="button"
+                          className={styles.jobsSeeMoreBtn}
+                          onClick={() => setShowAllSkillFilters((v) => !v)}
+                        >
+                          {showAllSkillFilters ? '– See Less' : `+ See More (${skillFacets.length - 6})`}
+                        </button>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+            </aside>
+
+            {/* ── Main listings column ── */}
+            <div className={styles.jobsMainCol} id="jobs-results-top">
+              <div className={styles.jobsTopMetaBar}>
+                <div className={styles.jobsTopMetaLeft}>
+                  <h2 className={styles.jobsResultHeading} aria-live="polite">
+                    {jobsHeadline}
+                  </h2>
+                  <div className={styles.segmented} role="group" aria-label="Which jobs to show">
+                    <button
+                      type="button"
+                      className={styles.segmentedItem}
+                      aria-pressed={jobScope === 'matched'}
+                      onClick={() => setJobScope('matched')}
+                    >
+                      For you
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.segmentedItem}
+                      aria-pressed={jobScope === 'all'}
+                      onClick={() => setJobScope('all')}
+                    >
+                      All jobs
+                      {jobScope === 'all' && employerJobs.length > 0
+                        ? ` (${employerJobs.length})`
+                        : jobsListMeta.totalOpen != null
+                          ? ` (${jobsListMeta.totalOpen})`
+                          : ''}
+                    </button>
+                  </div>
+                  {unlocked ? (
+                    <span className="ds-pill ds-pill--brand">{`Interview score ${candidateScoreLabel}/100`}</span>
+                  ) : null}
+                </div>
+
+                <div className={styles.jobsTopMetaRight}>
+                  <button
+                    type="button"
+                    className={`ds-btn ds-btn--secondary ds-btn--sm ${styles.jobsMobileFilterBtn}`}
+                    onClick={() => setMobileFiltersOpen((v) => !v)}
+                    aria-expanded={mobileFiltersOpen}
+                  >
+                    <HrIcon name="settings" size={14} />
+                    Filters
+                  </button>
+                  <select
+                    className={styles.jobsPlainSelect}
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    aria-label="Sort jobs"
+                  >
+                    <option value="Best match">Best Match</option>
+                    <option value="Most recent">Most Recent</option>
+                  </select>
+                  <select
+                    className={styles.jobsPlainSelect}
+                    value={pageSize}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                    aria-label="Jobs per page"
+                  >
+                    <option value={10}>10 Per Page</option>
+                    <option value={20}>20 Per Page</option>
+                    <option value={50}>50 Per Page</option>
+                  </select>
+                </div>
+              </div>
+
+              {jobsBoardError ? (
+                <div className={`ds-alert ds-alert--error ${styles.pageAlert}`} role="alert">
+                  {jobsBoardError}
+                </div>
+              ) : null}
+              {!jobsBoardError && jobScope === 'matched' && jobsListMeta.message ? (
+                <div className={`ds-alert ds-alert--info ${styles.pageAlert}`}>{jobsListMeta.message}</div>
+              ) : null}
+
+              {toast ? (
+                <div className="ds-toast" role="status">
+                  {toast}
+                </div>
+              ) : null}
+
+              {!unlocked && jobsBoardState === 'ready' && visibleRoles.length > 0 ? (
+                <div className={`ds-alert ds-alert--info ${styles.pageAlert}`} role="status">
+                  <p>
+                    Take your 15-minute AI interview to apply with your report.{' '}
+                    <Link to="/interview" className={styles.jobsInlineCta}>
+                      Start interview
+                    </Link>
+                  </p>
+                </div>
+              ) : null}
+
+              <div className={styles.jobsFeedList} aria-busy={jobsBoardState === 'loading'}>
+                {jobsBoardState === 'loading'
+                  ? Array.from({ length: 4 }).map((_, i) => (
+                      <div key={`sk-${i}`} className={`${styles.jobRowCard} ${styles.jobCardSkeleton}`} aria-hidden="true">
+                        <span className={`ds-skeleton ${styles.skeletonTitle}`} />
+                        <span className={`ds-skeleton ds-skeleton-line ${styles.skeletonShort}`} />
+                        <span className="ds-skeleton ds-skeleton-line" />
+                      </div>
+                    ))
+                  : null}
+
+                {jobsBoardState === 'ready' && visibleRoles.length === 0 && !jobsBoardError ? (
+                  employerJobs.length > 0 ? (
+                    <div className="ds-empty">
+                      <span className="ds-empty__icon" aria-hidden="true">
+                        <HrIcon name="search" size={20} />
+                      </span>
+                      <p className="ds-empty__title">
+                        {filtersActive ? 'No results match these filters' : 'You have hidden every role here'}
+                      </p>
+                      <p className="ds-empty__body">
+                        {filtersActive
+                          ? 'Clear your filters or switch to All jobs to see more openings.'
+                          : 'Roles you marked “Not for me” are hidden. Show them again to review them.'}
+                      </p>
+                      <div className="ds-empty__actions">
+                        {filtersActive ? (
+                          <button type="button" className="ds-btn ds-btn--secondary" onClick={clearAllJobFilters}>
+                            Clear filters
+                          </button>
+                        ) : null}
+                        {hiddenJobIds.size > 0 ? (
+                          <button type="button" className="ds-btn ds-btn--ghost" onClick={showHiddenJobs}>
+                            Show hidden roles ({hiddenJobIds.size})
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="ds-empty">
+                      <span className="ds-empty__icon" aria-hidden="true">
+                        <HrIcon name="briefcase" size={20} />
+                      </span>
+                      <p className="ds-empty__title">No open roles yet</p>
+                      <p className="ds-empty__body">
+                        When employers post jobs on FynTalent, they appear here. Complete your profile and
+                        interview to apply with your AI report.
+                      </p>
+                      {jobScope === 'matched' && (jobsListMeta.totalOpen ?? 0) > 0 ? (
+                        <div className="ds-empty__actions">
+                          <button
+                            type="button"
+                            className="ds-btn ds-btn--secondary"
+                            onClick={() => setJobScope('all')}
+                          >
+                            Browse all {jobsListMeta.totalOpen} jobs
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                ) : null}
+
+                {visibleRoles.map((job) => {
+                  const isSaved = savedJobIds.has(job.id)
+                  const isApplied = appliedJobIds.has(job.id)
+                  const locationLine = job.mode ? `${job.mode} · ${job.location}` : job.location
+                  const badgeText = isApplied
+                    ? 'Applied'
+                    : unlocked
+                      ? `${job.match}% Match`
+                      : isRemoteJob(job)
+                        ? 'Remote'
+                        : job.badgeType === 'topPick'
+                          ? 'Featured'
+                          : 'Full Time'
+                  const badgeTone = isApplied
+                    ? styles.jobBadgeGreen
+                    : unlocked && job.match >= 75
+                      ? styles.jobBadgeGreen
+                      : isRemoteJob(job)
+                        ? styles.jobBadgeIndigo
+                        : job.badgeType === 'topPick'
+                          ? styles.jobBadgeAmber
+                          : styles.jobBadgeIndigo
+                  return (
+                    <article key={job.id} className={styles.jobRowCard}>
+                      <div className={styles.jobRowMain}>
+                        <button
+                          type="button"
+                          className={styles.jobRowHit}
+                          onClick={() => openJobDetail(job.id)}
+                        >
+                          <span
+                            className={styles.jobSquareLogo}
+                            style={{ background: job.logoBg, color: job.logoColor }}
+                            aria-hidden="true"
+                          >
+                            {job.logo}
+                          </span>
+
+                          <span className={styles.jobRowCenter}>
+                            <h3 className={styles.jobTitle}>{job.title}</h3>
+                            <span className={styles.jobRowMeta}>
+                              <span className={styles.jobMetaItem}>
+                                <HrIcon name="building" size={14} />
+                                {job.company}
+                              </span>
+                              <span className={styles.jobMetaItem}>
+                                <HrIcon name="map-pin" size={14} />
+                                {locationLine}
+                              </span>
+                              <span className={styles.jobMetaItem}>
+                                <HrIcon name="briefcase" size={14} />
+                                {job.experience}
+                              </span>
+                            </span>
+                            {job.about ? <p className={styles.jobExcerpt}>{job.about}</p> : null}
+                            {job.skillTags.length > 0 ? (
+                              <span className={styles.jobTagRow}>
+                                {job.skillTags.slice(0, 5).map((tag) => (
+                                  <span key={tag} className={styles.jobSkillChip}>
+                                    {tag}
+                                  </span>
+                                ))}
+                                {job.skillTags.length > 5 ? (
+                                  <span className={styles.jobSkillMore}>+{job.skillTags.length - 5}</span>
+                                ) : null}
+                              </span>
+                            ) : null}
+                          </span>
+
+                          <span className={styles.jobRowAside}>
+                            <span className={`${styles.jobTypeBadge} ${badgeTone}`}>{badgeText}</span>
+                            <span className={styles.jobPostedSmall}>{job.posted}</span>
+                          </span>
+                        </button>
+
+                        <div className={styles.jobRowFoot}>
+                          <button
+                            type="button"
+                            className={`ds-btn ds-btn--ghost ds-btn--sm ${isSaved ? styles.jobSaveActive : styles.jobSave}`}
+                            aria-pressed={isSaved}
+                            aria-label={`${isSaved ? 'Saved' : 'Save'}: ${job.title} at ${job.company}`}
+                            onClick={() => handleSave(job)}
+                          >
+                            <HrIcon name="star" size={14} />
+                            {isSaved ? 'Saved' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            className="ds-btn ds-btn--ghost ds-btn--sm"
+                            onClick={() => openJobDetail(job.id)}
+                          >
+                            View role
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+
+              {totalPages > 1 && jobsBoardState === 'ready' ? (
+                <nav className={styles.jobsPagination} aria-label="Job pages">
+                  <button
+                    type="button"
+                    className={styles.jobsPageTextBtn}
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage(1)}
+                  >
+                    First
+                  </button>
+                  {pageNumbers.map((p, idx) => (
+                    <span key={p} className={styles.jobsPageGroup}>
+                      {idx > 0 && p - pageNumbers[idx - 1] > 1 ? (
+                        <span className={styles.jobsPageEllipsis}>…</span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className={`${styles.jobsPageNum} ${p === safePage ? styles.jobsPageNumActive : ''}`}
+                        aria-current={p === safePage ? 'page' : undefined}
+                        onClick={() => setCurrentPage(p)}
+                      >
+                        {formatCount(p)}
+                      </button>
+                    </span>
+                  ))}
+                  <button
+                    type="button"
+                    className={styles.jobsPageTextBtn}
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage(totalPages)}
+                  >
+                    Last
+                  </button>
+                </nav>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   )

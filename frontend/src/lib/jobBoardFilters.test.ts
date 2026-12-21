@@ -69,6 +69,27 @@ describe('job board filters', () => {
     expect(jobWorkMode('Chennai')).toBe('')
     expect(jobWorkMode('Remote (India)')).toBe('Remote')
   })
+
+  it('filters by date posted, experience, and selected skill', () => {
+    const now = Date.parse('2026-12-17T12:00:00Z')
+    const jobs = [
+      job({ id: 'recent', experience: '1–3 Years', skillTags: ['React'], postedAt: '2026-12-17T06:00:00Z' }),
+      job({ id: 'week', experience: '3–5 Years', skillTags: ['Python'], postedAt: '2026-12-12T06:00:00Z' }),
+      job({ id: 'old', experience: '3–5 Years', skillTags: ['Python'], postedAt: '2026-10-01T06:00:00Z' }),
+    ]
+    expect(filterJobBoard(jobs, { ...NO_FILTERS, datePosted: '24h' }, undefined, now).map((j) => j.id)).toEqual(['recent'])
+    expect(filterJobBoard(jobs, { ...NO_FILTERS, datePosted: '7d' }, undefined, now).map((j) => j.id)).toEqual(['recent', 'week'])
+    expect(filterJobBoard(jobs, { ...NO_FILTERS, experience: '3–5 Years' }, undefined, now).map((j) => j.id)).toEqual([
+      'week',
+      'old',
+    ])
+    expect(filterJobBoard(jobs, { ...NO_FILTERS, skill: 'python' }, undefined, now).map((j) => j.id)).toEqual([
+      'week',
+      'old',
+    ])
+    expect(hasActiveJobFilters({ ...NO_FILTERS, datePosted: '7d' })).toBe(true)
+    expect(hasActiveJobFilters({ ...NO_FILTERS, skill: 'Python' })).toBe(true)
+  })
 })
 
 describe('saved and hidden roles persist per candidate', () => {

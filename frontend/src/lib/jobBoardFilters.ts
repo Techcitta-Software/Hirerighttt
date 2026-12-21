@@ -11,12 +11,20 @@ export type JobBoardItem = {
   /** 'Remote' when the posting says so; '' when the employer did not state a work mode. */
   mode: string
   skillTags: string[]
+  experience?: string
+  postedAt?: string
+  about?: string
 }
+
+export type DatePostedFilter = 'all' | '24h' | '7d' | '14d' | '30d'
 
 export type JobBoardFilters = {
   search: string
   location: string
   mode: string
+  datePosted?: DatePostedFilter
+  experience?: string
+  skill?: string
 }
 
 export const ANY = 'Any'
@@ -44,18 +52,42 @@ export function jobLocationOptions(jobs: Array<Pick<JobBoardItem, 'location'>>):
   return [...[...seen.values()].sort((a, b) => a.localeCompare(b)), 'Remote']
 }
 
+const DATE_WINDOW_MS: Record<Exclude<DatePostedFilter, 'all'>, number> = {
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '14d': 14 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+}
+
+export function matchesDatePosted(postedAt: string | undefined, windowKey: DatePostedFilter | undefined, now = Date.now()): boolean {
+  if (!windowKey || windowKey === 'all') return true
+  if (!postedAt) return false
+  const ms = Date.parse(postedAt)
+  if (!Number.isFinite(ms)) return false
+  return now - ms <= DATE_WINDOW_MS[windowKey]
+}
+
 /**
  * Applies the visible filters to the list, in both the "For you" and "All jobs" scopes. There is no hidden filter:
  * which roles are "for you" is decided by the server (scope=matched).
  */
-export function filterJobBoard<T extends JobBoardItem>(jobs: T[], filters: JobBoardFilters, hiddenIds?: Set<string>): T[] {
+export function filterJobBoard<T extends JobBoardItem>(
+  jobs: T[],
+  filters: JobBoardFilters,
+  hiddenIds?: Set<string>,
+  now = Date.now(),
+): T[] {
   const term = filters.search.trim().toLowerCase()
+  const expFilter = (filters.experience || ANY).trim()
+  const skillFilter = (filters.skill || ANY).trim().toLowerCase()
   return jobs.filter((job) => {
     if (hiddenIds?.has(job.id)) return false
     if (
       term &&
       !job.title.toLowerCase().includes(term) &&
       !job.company.toLowerCase().includes(term) &&
+      !job.location.toLowerCase().includes(term) &&
+      !(job.about || '').toLowerCase().includes(term) &&
       !job.skillTags.some((s) => s.toLowerCase().includes(term))
     ) {
       return false
@@ -68,14 +100,32 @@ export function filterJobBoard<T extends JobBoardItem>(jobs: T[], filters: JobBo
       }
     }
     if (filters.mode && filters.mode !== ANY) {
-      if (filters.mode.toLowerCase() === 'remote' && !isRemoteJob(job)) return false
+      const m = filters.mode.toLowerCase()
+      if (m === 'remote' && !isRemoteJob(job)) return false
+      if (m === 'onsite' && isRemoteJob(job)) return false
+    }
+    if (filters.datePosted && filters.datePosted !== 'all') {
+      if (!matchesDatePosted(job.postedAt, filters.datePosted, now)) return false
+    }
+    if (expFilter && expFilter !== ANY) {
+      if (String(job.experience || '').trim().toLowerCase() !== expFilter.toLowerCase()) return false
+    }
+    if (skillFilter && skillFilter !== ANY.toLowerCase()) {
+      if (!job.skillTags.some((s) => s.toLowerCase() === skillFilter)) return false
     }
     return true
   })
 }
 
 export function hasActiveJobFilters(filters: JobBoardFilters): boolean {
-  return Boolean(filters.search.trim()) || (filters.location || ANY) !== ANY || (filters.mode || ANY) !== ANY
+  return (
+    Boolean(filters.search.trim()) ||
+    (filters.location || ANY) !== ANY ||
+    (filters.mode || ANY) !== ANY ||
+    Boolean(filters.datePosted && filters.datePosted !== 'all') ||
+    ((filters.experience || ANY) !== ANY) ||
+    ((filters.skill || ANY) !== ANY)
+  )
 }
 
 const SAVED_KEY = 'hireright.savedJobs'
