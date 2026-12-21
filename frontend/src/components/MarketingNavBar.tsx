@@ -51,7 +51,7 @@ function navLinkClass(pathname: string, match: readonly string[]) {
  */
 export function MarketingNavBar() {
   const { pathname } = useLocation()
-  // Stay on Log in / Sign up until a candidate or vendor session is confirmed. A leftover
+  // Stay on Login / Get Started until a candidate or vendor session is confirmed. A leftover
   // local account, with no valid sign-in, must not show Dashboard.
   const [user, setUser] = useState<User | null>(null)
   const dashboardTo = user?.role === 'employer' ? '/employer/dashboard' : '/dashboard'
@@ -115,7 +115,7 @@ export function MarketingNavBar() {
   return (
     <header className={styles.navbar} ref={headerRef}>
       <div className={styles.navInner}>
-        <BrandLogo to="/" size="md" className={styles.brandWrap} onClick={close} />
+        <BrandLogo to="/" size="md" showTagline className={styles.brandWrap} onClick={close} />
 
         <nav aria-label="Main Navigation" className={styles.navCenter}>
           <ul className={styles.navLinks}>
@@ -137,10 +137,10 @@ export function MarketingNavBar() {
           ) : (
             <>
               <Link to="/login" state={{ explicitLogin: true }} className={styles.navSignIn} {...prefetchOnIntent('/login')}>
-                Log in
+                Login
               </Link>
               <Link to="/signup" state={{ explicitSignup: true }} className={styles.navCtaBtn} {...prefetchOnIntent('/signup')}>
-                Sign up
+                Get Started
               </Link>
             </>
           )}
@@ -177,10 +177,10 @@ export function MarketingNavBar() {
             ) : (
               <>
                 <Link to="/login" state={{ explicitLogin: true }} className={styles.navSignIn} onClick={close} {...prefetchOnIntent('/login')}>
-                  Log in
+                  Login
                 </Link>
                 <Link to="/signup" state={{ explicitSignup: true }} className={styles.navCtaBtn} onClick={close}>
-                  Sign up
+                  Get Started
                 </Link>
               </>
             )}

@@ -79,7 +79,7 @@ describe('SolutionsPage (for hiring teams)', () => {
 })
 
 describe('HomePage hero & 3D landing flow', () => {
-  it('renders skip link before nav and all 11 exact landing bands inside focusable #top main', () => {
+  it('renders skip link before nav and all 10 exact landing bands inside focusable #top main', () => {
     const out = html(createElement(HomePage))
     expect(out.indexOf('Skip to content')).toBeGreaterThan(-1)
     expect(out.indexOf('Skip to content')).toBeLessThan(out.indexOf('<header'))
@@ -87,13 +87,12 @@ describe('HomePage hero & 3D landing flow', () => {
     expect(out).toMatch(/<main id="top" tabindex="-1"/)
 
     const main = out.slice(out.indexOf('<main'), out.indexOf('</main>'))
-    expect(main.match(/<section/g)).toHaveLength(11)
+    expect(main.match(/<section/g)).toHaveLength(10)
     for (const id of [
       'home',
       'trust',
       'how',
       'features',
-      'experience',
       'candidates',
       'recruiters',
       'product',
@@ -131,13 +130,18 @@ describe('HomePage hero & 3D landing flow', () => {
     for (const m of out.matchAll(/<a [^>]*target="_blank"[^>]*>/g)) expect(m[0]).toMatch(/rel="[^"]*noopener/)
   })
 
-  it('renders all 9 bento features, interactive experience room, product preview triggers, and pricing links', () => {
+  it('renders features deck, product preview triggers, and pricing links without numbered eyebrows', () => {
     const out = html(createElement(HomePage))
     expect(out).toContain('Nine ways it')
-    expect(out).toContain('Not Just an Interview.')
+    expect(out).not.toContain('Not Just an Interview.')
     expect(out).toContain('Show Your Potential.')
-    expect(out).toContain('Find the Right Talent.')
-    expect(out).toContain('A product you can')
+    expect(out).toContain('Find the right talent.')
+    expect(out).toContain('With intelligence.')
+    expect(out).toContain('Shortlist')
+    expect(out).toContain('Skill shape')
+    expect(out).toContain('Explore Recruiter Platform')
+    expect(out).toContain('Start with a clear home base')
+    expect(out).toContain('aria-label="Product tour"')
     expect(out).toContain('Your Interviews.')
     expect(out).toContain('Simple plans,')
     expect(out).toContain('Your Next')
@@ -150,10 +154,10 @@ describe('HomePage conversation preview dialog', () => {
   const dialog = () =>
     html(createElement(ConversationPreviewDialog, { onClose: noop, onSeeSample: noop }))
 
-  it('is not rendered until a CTA opens it; all six product window preview triggers are buttons', () => {
+  it('is not rendered until a CTA opens it; all six product tour screen buttons are rendered', () => {
     const out = html(createElement(HomePage))
     expect(out).not.toContain('role="dialog"')
-    expect(out.match(/aria-label="Open (?:Candidate dashboard|AI interview room|Interview questions|Interview results|Recruiter dashboard|Candidate analytics)"/g)).toHaveLength(6)
+    expect(out.match(/aria-label="Show screen [1-6]"/g)).toHaveLength(6)
   })
 
   it('is a labelled modal with a close button, four options and a sign-up link', () => {

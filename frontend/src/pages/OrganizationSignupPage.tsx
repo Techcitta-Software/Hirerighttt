@@ -83,7 +83,7 @@ function OrganizationRequestForm() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} fyn-marketing-page`}>
       <header className={styles.top}>
         <div className={styles.topInner}>
           <BrandLogo to="/" size="md" dark showTagline />

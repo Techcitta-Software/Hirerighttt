@@ -174,7 +174,7 @@ export function CareerViewPage() {
   }
 
   return (
-    <div className={styles.page} data-motion-off={motionOff ? 'true' : 'false'}>
+    <div className={`${styles.page} fyn-marketing-page`} data-motion-off={motionOff ? 'true' : 'false'}>
       <MarketingNavBar />
 
       <main>

@@ -1,6 +1,6 @@
 /**
- * Pure Canvas2D photorealistic facial animation rig for Ava (`ananya.webp` 640x640 / `ananya-sm.webp` 192x192).
- * Pre-bakes hair-free eyelid strips, jaw skin crop, and feathered jawline alpha mask once per image load so
+ * Pure Canvas2D facial animation rig for Ava (`ananya.webp` 640x640 / `ananya-sm.webp` 192x192).
+ * Pre-bakes brow-free eyelid strips, jaw skin crop, and feathered jawline alpha mask once per image load so
  * per-frame rendering runs with zero heap buffer allocations.
  */
 
@@ -8,30 +8,30 @@ import type { AvaPose } from './interviewerAvatarState'
 
 export const CANONICAL_SIZE = 640
 export const FULL_CROP_640 = { sx: 0, sy: 0, sw: 640, sh: 640 } as const
-export const SM_SUBCROP_640 = { sx: 120, sy: 45, sw: 400, sh: 400 } as const
+export const SM_SUBCROP_640 = { sx: 90, sy: 35, sw: 460, sh: 460 } as const
 
-/** Unit vector along Ava's -6.4 deg head tilt for jaw/chin and inner-mouth gradients. */
-export const JAW_DOWN = { x: 0.111469, y: 0.993768 } as const
+/** Unit vector along Ava's vertical head axis for jaw/chin and inner-mouth gradients. */
+export const JAW_DOWN = { x: 0, y: 1 } as const
 
-const JAW_SRC_X = 252
-const JAW_SRC_Y = 324
+const JAW_SRC_X = 264
+const JAW_SRC_Y = 384
 const JAW_SRC_W = 140
 const JAW_SRC_H = 92
-const JAW_WORK_X = 248
-const JAW_WORK_Y = 322
+const JAW_WORK_X = 260
+const JAW_WORK_Y = 382
 const JAW_WORK_W = 148
 const JAW_WORK_H = 114
 const JAW_COLUMNS = 20
 const JAW_COL_W = 7
-const CHIN_CLEARANCE_Y = 416
-const MOUTH_LEFT_X = 280
-const MOUTH_RIGHT_X = 365
-const MOUTH_CENTER_X = 322.5
-const MOUTH_HALF_W = 42.5
+const CHIN_CLEARANCE_Y = 474
+const MOUTH_LEFT_X = 282
+const MOUTH_RIGHT_X = 386
+const MOUTH_CENTER_X = 334
+const MOUTH_HALF_W = 52
 
 const LID_STRIP_H = 14
-const LID_WORK_W = 62
-const LID_WORK_H = 40
+const LID_WORK_W = 74
+const LID_WORK_H = 64
 const LID_SLICES = 10
 
 export type RigViewport = {
@@ -150,70 +150,70 @@ function evalMonotoneCurve(curve: MonotoneCurve, x: number): number {
 }
 
 const MOUTH_PARTING_CURVE = compileMonotoneCurve([
-  { x: 252, y: 338 },
-  { x: 280, y: 336 },
-  { x: 302, y: 336 },
-  { x: 323, y: 334 },
-  { x: 344, y: 331 },
-  { x: 365, y: 327 },
-  { x: 392, y: 325 },
+  { x: 264, y: 390 },
+  { x: 282, y: 392 },
+  { x: 306, y: 400 },
+  { x: 334, y: 404 },
+  { x: 362, y: 400 },
+  { x: 386, y: 392 },
+  { x: 404, y: 390 },
 ])
 
 const JAW_INNER_HALF_W_CURVE = compileMonotoneCurve([
-  { x: 0, y: 46 },
-  { x: 0.35, y: 42 },
-  { x: 0.7, y: 32 },
-  { x: 0.82, y: 16 },
+  { x: 0, y: 52 },
+  { x: 0.35, y: 47 },
+  { x: 0.7, y: 36 },
+  { x: 0.85, y: 20 },
   { x: 1, y: 12 },
 ])
 
 const LEFT_EYE: EyeConfig = {
   side: 'left',
   xMin: 234,
-  stripW: 55,
-  cornerLeft: 236,
-  cornerRight: 287,
-  browFloorY: 230,
+  stripW: 68,
+  cornerLeft: 238,
+  cornerRight: 300,
+  browFloorY: 257,
   workOriginX: 231,
-  workOriginY: 226,
+  workOriginY: 256,
   upperCurve: compileMonotoneCurve([
-    { x: 236, y: 256 },
-    { x: 248, y: 245 },
-    { x: 264, y: 241 },
-    { x: 278, y: 245 },
-    { x: 287, y: 254 },
+    { x: 238, y: 286 },
+    { x: 252, y: 272 },
+    { x: 270, y: 267 },
+    { x: 288, y: 272 },
+    { x: 300, y: 286 },
   ]),
   lowerCurve: compileMonotoneCurve([
-    { x: 236, y: 256 },
-    { x: 246, y: 259 },
-    { x: 262, y: 260 },
-    { x: 278, y: 258 },
-    { x: 287, y: 254 },
+    { x: 238, y: 286 },
+    { x: 252, y: 311 },
+    { x: 270, y: 316 },
+    { x: 288, y: 311 },
+    { x: 300, y: 286 },
   ]),
 }
 
 const RIGHT_EYE: EyeConfig = {
   side: 'right',
-  xMin: 333,
-  stripW: 56,
-  cornerLeft: 335,
-  cornerRight: 387,
-  browFloorY: 220,
-  workOriginX: 330,
-  workOriginY: 216,
+  xMin: 356,
+  stripW: 68,
+  cornerLeft: 360,
+  cornerRight: 422,
+  browFloorY: 257,
+  workOriginX: 353,
+  workOriginY: 256,
   upperCurve: compileMonotoneCurve([
-    { x: 335, y: 247 },
-    { x: 347, y: 235 },
-    { x: 364, y: 232 },
-    { x: 378, y: 236 },
-    { x: 387, y: 244 },
+    { x: 360, y: 286 },
+    { x: 374, y: 272 },
+    { x: 392, y: 267 },
+    { x: 410, y: 272 },
+    { x: 422, y: 286 },
   ]),
   lowerCurve: compileMonotoneCurve([
-    { x: 335, y: 247 },
-    { x: 346, y: 249 },
-    { x: 360, y: 250 },
-    { x: 376, y: 248 },
-    { x: 387, y: 244 },
+    { x: 360, y: 286 },
+    { x: 374, y: 311 },
+    { x: 392, y: 316 },
+    { x: 410, y: 311 },
+    { x: 422, y: 286 },
   ]),
 }
 
@@ -304,11 +304,11 @@ function srcRectFrom640(
  * Computes feathered jaw alpha (0..255) in canonical 640-space at `(x640, y640)` for `jawOuterMaskCanvas`.
  */
 export function jawOuterMaskAlpha(x640: number, y640: number): number {
-  const tY = clamp01((y640 - 334) / (CHIN_CLEARANCE_Y - 334))
+  const tY = clamp01((y640 - 392) / (CHIN_CLEARANCE_Y - 392))
   const innerHalfW = evalMonotoneCurve(JAW_INNER_HALF_W_CURVE, tY)
-  const cx = MOUTH_CENTER_X + 5.5 * tY
+  const cx = MOUTH_CENTER_X
   const alphaX = smoothstep(innerHalfW + 16, innerHalfW, Math.abs(x640 - cx))
-  const alphaBot = smoothstep(CHIN_CLEARANCE_Y, 401, y640)
+  const alphaBot = smoothstep(CHIN_CLEARANCE_Y, 458, y640)
   return Math.round(255 * alphaX * alphaBot)
 }
 
@@ -407,7 +407,7 @@ function lipWeight(x640: number): number {
 }
 
 function chinWeight(x640: number): number {
-  const c = Math.max(0, Math.cos(clamp((x640 - 325) / 62, -1, 1) * Math.PI * 0.5))
+  const c = Math.max(0, Math.cos(clamp((x640 - MOUTH_CENTER_X) / 62, -1, 1) * Math.PI * 0.5))
   return 0.9 * Math.pow(c, 1.1)
 }
 
@@ -473,23 +473,23 @@ function drawInnerMouthCavity(
   ctx.globalAlpha = mouthAlpha
   const cavGrad = ctx.createLinearGradient(
     MOUTH_CENTER_X,
-    332,
+    398,
     MOUTH_CENTER_X + JAW_DOWN.x * (drop + 4),
-    332 + JAW_DOWN.y * (drop + 4),
+    398 + JAW_DOWN.y * (drop + 4),
   )
   cavGrad.addColorStop(0, '#200b0c')
   cavGrad.addColorStop(0.35, '#2b1112')
   cavGrad.addColorStop(0.75, '#471e1f')
   cavGrad.addColorStop(1, '#582628')
   ctx.fillStyle = cavGrad
-  ctx.fillRect(268, 320, 112, 42)
+  ctx.fillRect(276, 386, 116, 46)
 
   // Deepen left and right mouth commissures naturally.
-  const leftCornerX = 281 + scaleXOffset(281, widthScale)
-  const rightCornerX = 364 + scaleXOffset(364, widthScale)
+  const leftCornerX = 283 + scaleXOffset(283, widthScale)
+  const rightCornerX = 385 + scaleXOffset(385, widthScale)
   for (const corner of [
-    { x: leftCornerX, y: 336 },
-    { x: rightCornerX, y: 327 },
+    { x: leftCornerX, y: 392 },
+    { x: rightCornerX, y: 392 },
   ]) {
     const occl = ctx.createRadialGradient(corner.x, corner.y, 0.5, corner.x, corner.y, 8.5)
     occl.addColorStop(0, 'rgba(18, 6, 7, 0.72)')
@@ -498,23 +498,23 @@ function drawInnerMouthCavity(
     ctx.fillRect(corner.x - 9, corner.y - 9, 18, 18)
   }
 
-  // Soft curved ivory upper teeth inside [294, 352] leaving buccal corridors shadowed.
+  // Soft curved ivory upper teeth inside [302, 366] leaving buccal corridors shadowed.
   if (drop > 2.2) {
     const teethAlpha = clamp01((drop - 2.2) / 3.4) * 0.86
     const teethDrop = clamp((drop - 1.2) * 0.5, 0, 4.8)
-    const txL = 294 + scaleXOffset(294, widthScale)
-    const txR = 352 + scaleXOffset(352, widthScale)
+    const txL = 302 + scaleXOffset(302, widthScale)
+    const txR = 366 + scaleXOffset(366, widthScale)
 
     ctx.save()
     ctx.beginPath()
-    for (let x = 294; x <= 352; x += 2) {
+    for (let x = 302; x <= 366; x += 2) {
       const px = x + scaleXOffset(x, widthScale)
       const py = upperMouthY(x, upperLift) - 0.4
-      if (x === 294) ctx.moveTo(px, py)
+      if (x === 302) ctx.moveTo(px, py)
       else ctx.lineTo(px, py)
     }
-    for (let x = 352; x >= 294; x -= 2) {
-      const u = clamp01((x - 294) / (352 - 294))
+    for (let x = 366; x >= 302; x -= 2) {
+      const u = clamp01((x - 302) / (366 - 302))
       const edgeCurve = Math.pow(Math.sin(u * Math.PI), 0.35)
       const px = x + scaleXOffset(x, widthScale)
       const py = sampleMouthPartingY(x) - upperLift * lipWeight(x) * 0.25 + teethDrop * (0.45 + 0.55 * edgeCurve)
@@ -524,19 +524,19 @@ function drawInnerMouthCavity(
     ctx.clip()
 
     ctx.globalAlpha = mouthAlpha * teethAlpha
-    const topCenterY = upperMouthY(323, upperLift) - 0.4
+    const topCenterY = upperMouthY(MOUTH_CENTER_X, upperLift) - 0.4
     const teethGrad = ctx.createLinearGradient(
-      323,
+      MOUTH_CENTER_X,
       topCenterY,
-      323 + JAW_DOWN.x * (teethDrop + 2.2),
+      MOUTH_CENTER_X + JAW_DOWN.x * (teethDrop + 2.2),
       topCenterY + teethDrop + 2.2,
     )
-    teethGrad.addColorStop(0, '#4b3430')
-    teethGrad.addColorStop(0.34, '#8d796f')
-    teethGrad.addColorStop(0.72, '#cfc2b3')
-    teethGrad.addColorStop(1, '#afa195')
+    teethGrad.addColorStop(0, '#5a4540')
+    teethGrad.addColorStop(0.34, '#a6968c')
+    teethGrad.addColorStop(0.72, '#e2d7ca')
+    teethGrad.addColorStop(1, '#c4b8ac')
     ctx.fillStyle = teethGrad
-    ctx.fillRect(txL - 2, 322, txR - txL + 4, 24)
+    ctx.fillRect(txL - 2, 388, txR - txL + 4, 28)
 
     const buccalGrad = ctx.createLinearGradient(txL, 0, txR, 0)
     buccalGrad.addColorStop(0, 'rgba(28, 10, 10, 0.78)')
@@ -545,13 +545,13 @@ function drawInnerMouthCavity(
     buccalGrad.addColorStop(0.82, 'rgba(28, 10, 10, 0.22)')
     buccalGrad.addColorStop(1, 'rgba(28, 10, 10, 0.78)')
     ctx.fillStyle = buccalGrad
-    ctx.fillRect(txL - 2, 322, txR - txL + 4, 24)
+    ctx.fillRect(txL - 2, 388, txR - txL + 4, 28)
 
     ctx.globalAlpha = mouthAlpha
     ctx.strokeStyle = `rgba(64, 42, 36, ${(0.14 * teethAlpha).toFixed(3)})`
     ctx.lineWidth = 0.7
     ctx.lineCap = 'round'
-    for (const sepX of [311, 323, 335]) {
+    for (const sepX of [320, 334, 348]) {
       const sx = sepX + scaleXOffset(sepX, widthScale)
       const syTop = upperMouthY(sepX, upperLift) + 0.8
       const syBot = syTop + teethDrop + 0.4
@@ -565,12 +565,12 @@ function drawInnerMouthCavity(
     ctx.strokeStyle = `rgba(38, 16, 16, ${(0.38 * teethAlpha).toFixed(3)})`
     ctx.lineWidth = 1.15
     ctx.beginPath()
-    for (let x = 294; x <= 352; x += 2) {
-      const u = clamp01((x - 294) / (352 - 294))
+    for (let x = 302; x <= 366; x += 2) {
+      const u = clamp01((x - 302) / (366 - 302))
       const edgeCurve = Math.pow(Math.sin(u * Math.PI), 0.35)
       const px = x + scaleXOffset(x, widthScale)
       const py = sampleMouthPartingY(x) - upperLift * lipWeight(x) * 0.25 + teethDrop * (0.45 + 0.55 * edgeCurve)
-      if (x === 294) ctx.moveTo(px, py)
+      if (x === 302) ctx.moveTo(px, py)
       else ctx.lineTo(px, py)
     }
     ctx.stroke()
@@ -580,8 +580,8 @@ function drawInnerMouthCavity(
   // Subtle tongue dome on deeper openings.
   if (open > 0.42) {
     const tongueAlpha = clamp01((open - 0.42) / 0.35)
-    const tx = 323 + JAW_DOWN.x * drop * 0.6
-    const ty = 335 + JAW_DOWN.y * drop * 0.85
+    const tx = MOUTH_CENTER_X + JAW_DOWN.x * drop * 0.6
+    const ty = 403 + JAW_DOWN.y * drop * 0.85
     const rx = 18 * widthScale
     const ry = clamp(drop * 0.48, 2, 7.5)
     ctx.save()
@@ -726,10 +726,10 @@ function drawLipRimHighlights(
   ctx.strokeStyle = `rgba(98, 48, 47, ${(0.36 * mouthAlpha).toFixed(3)})`
   ctx.lineWidth = 1.15
   ctx.beginPath()
-  for (let x = 288; x <= 357; x += 2.5) {
+  for (let x = 294; x <= 374; x += 2.5) {
     const px = x + scaleXOffset(x, widthScale)
     const py = upperMouthY(x, upperLift)
-    if (x === 288) ctx.moveTo(px, py)
+    if (x === 294) ctx.moveTo(px, py)
     else ctx.lineTo(px, py)
   }
   ctx.stroke()
@@ -738,10 +738,10 @@ function drawLipRimHighlights(
   ctx.strokeStyle = `rgba(176, 102, 99, ${(0.42 * mouthAlpha).toFixed(3)})`
   ctx.lineWidth = 1.25
   ctx.beginPath()
-  for (let x = 290; x <= 355; x += 2.5) {
+  for (let x = 296; x <= 372; x += 2.5) {
     const px = rimX(x, drop, widthScale)
     const py = rimY(x, drop) + 0.5
-    if (x === 290) ctx.moveTo(px, py)
+    if (x === 296) ctx.moveTo(px, py)
     else ctx.lineTo(px, py)
   }
   ctx.stroke()
@@ -750,10 +750,10 @@ function drawLipRimHighlights(
   ctx.strokeStyle = `rgba(244, 198, 190, ${(0.22 * mouthAlpha).toFixed(3)})`
   ctx.lineWidth = 2.0
   ctx.beginPath()
-  for (let x = 302; x <= 328; x += 2.5) {
+  for (let x = 314; x <= 346; x += 2.5) {
     const px = rimX(x, drop, widthScale)
     const py = rimY(x, drop) + 3.2 * (1 - 0.15 * open)
-    if (x === 302) ctx.moveTo(px, py)
+    if (x === 314) ctx.moveTo(px, py)
     else ctx.lineTo(px, py)
   }
   ctx.stroke()

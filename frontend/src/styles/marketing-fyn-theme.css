@@ -1,0 +1,63 @@
+/**
+ * Shared FynTalent theme tokens for all footer-directed & public marketing pages
+ * (/pricing, /why, /career-view, /organizations, /solutions, /contact, /privacy,
+ * /terms, /cookies, /organizations/signup, /signup, /login).
+ * Keeps signed-in dashboards isolated while unifying public pages with the landing theme.
+ */
+.fyn-marketing-page {
+  --ds-text: #0a1a4a;
+  --ds-text-rgb: 10 26 74;
+  --ds-text-secondary: #223b7a;
+  --ds-text-muted: #4b6299;
+  --ds-text-subtle: #788ec2;
+  --ds-border: #dce8fc;
+  --ds-border-strong: #cfe0fb;
+  --ds-bg: #f4f8ff;
+  --ds-surface: #ffffff;
+  --ds-surface-wash: #eaf2ff;
+  --ds-surface-subtle: #eff5ff;
+  --ds-surface-tint: #f4f8ff;
+  --ds-surface-accent: #e5efff;
+  --ds-neutral-soft: #e8effc;
+  --ds-brand: #2457f5;
+  --ds-brand-rgb: 36 87 245;
+  --ds-brand-hover: #1b3f9e;
+  --ds-brand-active: #163384;
+  --ds-brand-soft: #eaf2ff;
+  --ds-brand-border: #bfd6ff;
+  --ds-brand-accent: #4fd1e8;
+  --ds-accent: #2f6bff;
+  --ds-accent-soft: #eaf2ff;
+  --ds-ink-surface: #051a58;
+  --ds-ink-panel: #081638;
+  --ds-ink-panel-elevated: #0c2158;
+  --ds-ink-border: rgb(141 176 255 / 0.28);
+  --ds-on-dark: #ffffff;
+  --ds-on-dark-secondary: #e3ebff;
+  --ds-on-dark-muted: #c3d1f2;
+  --ds-on-dark-subtle: #8db0ff;
+  --ds-focus-outline: 2px solid var(--ds-brand);
+  --ds-focus-ring: 0 0 0 3px rgb(36 87 245 / 18%);
+  --hr-brand-solid: #2457f5;
+  --hr-brand-solid-hover: #1b3f9e;
+  --hr-brand-gradient: linear-gradient(135deg, #2457f5 0%, #4fd1e8 100%);
+  --hr-brand-gradient-end: #4fd1e8;
+  --hr-navy: #0a1a4a;
+  --hr-navy-deep: #051a58;
+  --hr-accent: #2457f5;
+  --hr-accent-hover: #1b3f9e;
+  --hr-text: #0a1a4a;
+  --hr-muted: #4b6299;
+  --hr-bg: #f4f8ff;
+  --hr-surface: #ffffff;
+  --hr-border: #dce8fc;
+  --brand-primary: #2457f5;
+  --brand-hover: #1b3f9e;
+  --brand-light: #eaf2ff;
+  --brand-border: #bfd6ff;
+  --shadow-card: 0 1px 2px rgb(10 26 74 / 0.04), 0 14px 32px -18px rgb(10 42 134 / 0.14);
+  --shadow-showcase: 0 2px 6px rgb(10 26 74 / 0.05), 0 24px 48px -22px rgb(10 42 134 / 0.22);
+  --shadow-brand: 0 10px 26px -8px rgb(36 87 245 / 0.42);
+  --shadow-focus: 0 0 0 3px rgb(36 87 245 / 18%);
+}
+

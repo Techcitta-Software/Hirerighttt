@@ -222,7 +222,7 @@ export function RecruiterPage() {
   const currentStep = STEPS.find((s) => s.key === step) ?? STEPS[0]
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} fyn-marketing-page`}>
       <a className={styles.skipLink} href="#top">
         Skip to content
       </a>

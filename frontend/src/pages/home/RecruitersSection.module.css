@@ -1,0 +1,476 @@
+.recSec {
+  background: #f3f6fc;
+  color: #0f1b3d;
+  font-family: 'Nunito', var(--font-sans, system-ui, -apple-system, sans-serif);
+  padding: 64px 24px;
+  position: relative;
+}
+
+.inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px 48px;
+}
+
+.titleWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eyebrow {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #2250e0;
+  text-transform: uppercase;
+}
+
+.recSec h2.heading {
+  margin: 0;
+  font-family: 'Nunito', var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-size: clamp(40px, 5vw, 64px);
+  line-height: 1.02;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #0f1b3d;
+}
+
+.serif {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.14em;
+  color: #2250e0;
+}
+
+.leadCol {
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.recSec p.leadCopy {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.6;
+  font-weight: 400;
+  color: #4a5578;
+}
+
+.recSec a.cta {
+  height: 52px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 999px;
+  background: #2250e0;
+  color: #ffffff;
+  font-family: 'Nunito', var(--font-sans, system-ui, sans-serif);
+  font-size: 16px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.25s ease, box-shadow 0.25s ease, background-color 0.2s ease;
+}
+
+.recSec a.cta:hover {
+  background: #1b3fb8;
+  color: #ffffff;
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(34, 80, 224, 0.38);
+}
+
+.deck {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.searchBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 22px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e3e8f2;
+  color: #55607a;
+  font-size: 14px;
+}
+
+.searchQuery {
+  flex: 1;
+  min-width: 200px;
+}
+
+.sampleTag {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.filtersPill {
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: #1b3fb8;
+  font-family: 'Nunito', var(--font-sans, system-ui, sans-serif);
+  font-size: 14px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.shortlistCard {
+  flex: 1 1 290px;
+  box-sizing: border-box;
+  padding: 20px;
+  border-radius: 24px;
+  background: #ffffff;
+  border: 1px solid #e3e8f2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recSec h3.cardTitle {
+  margin: 0 0 6px;
+  font-family: 'Nunito', var(--font-sans, system-ui, sans-serif);
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f1b3d;
+}
+
+.recSec button.candidateBtn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 80px;
+  width: 100%;
+  padding: 12px;
+  border-width: 2px;
+  border-style: solid;
+  border-radius: 16px;
+  color: #0f1b3d;
+  text-align: left;
+  font-family: 'Nunito', var(--font-sans, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.avatarBadge {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.candidateMeta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.candidateName {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f1b3d;
+}
+
+.candidateRole {
+  font-size: 13px;
+  font-weight: 400;
+  color: #55607a;
+}
+
+.candidateScore {
+  font-size: 22px;
+  font-weight: 800;
+  color: #2250e0;
+}
+
+.spotlightCard {
+  position: relative;
+  overflow: hidden;
+  flex: 1.4 1 360px;
+  box-sizing: border-box;
+  padding: 28px;
+  border-radius: 24px;
+  background: #12235c;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.glow {
+  position: absolute;
+  top: -110px;
+  right: -110px;
+  width: 320px;
+  height: 320px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(127, 230, 245, 0.24), rgba(127, 230, 245, 0) 70%);
+  pointer-events: none;
+  animation: drift 9s ease-in-out infinite alternate;
+}
+
+.spotlightHead {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.spotlightTitleWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spotlightName {
+  font-size: 28px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.spotlightRole {
+  font-size: 15px;
+  color: #c9d4f5;
+}
+
+.tagsRow {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tagChip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #4a5ca0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.insightBox {
+  position: relative;
+  margin-top: auto;
+  padding: 20px;
+  border-radius: 16px;
+  background: #1d3274;
+}
+
+.recSec h3.insightTitle {
+  margin: 0 0 8px;
+  font-family: 'Nunito', var(--font-sans, system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 800;
+  color: #7fe6f5;
+}
+
+.recSec p.insightCopy {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.55;
+  font-weight: 400;
+  color: #ffffff;
+}
+
+.shapeCard {
+  flex: 1 1 290px;
+  box-sizing: border-box;
+  padding: 20px;
+  border-radius: 24px;
+  background: #ffffff;
+  border: 1px solid #e3e8f2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.legend {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: #55607a;
+}
+
+.legendItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legendBar {
+  width: 14px;
+  height: 3px;
+  background: #2250e0;
+}
+
+.legendDashed {
+  width: 14px;
+  border-top: 2px dashed #6b7591;
+}
+
+.radarSvg {
+  width: 100%;
+  max-width: 320px;
+  align-self: center;
+}
+
+.metricsList {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.metricRow {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-top: 1px solid #e3e8f2;
+  font-size: 14px;
+}
+
+.metricLabel {
+  color: #55607a;
+}
+
+.metricValue {
+  font-weight: 800;
+  color: #0f1b3d;
+}
+
+.rise {
+  animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.d1 {
+  animation-delay: 0.1s;
+}
+
+.d2 {
+  animation-delay: 0.2s;
+}
+
+.d3 {
+  animation-delay: 0.3s;
+}
+
+.d4 {
+  animation-delay: 0.4s;
+}
+
+.swapA {
+  animation: swapA 0.45s ease-out;
+}
+
+.swapB {
+  animation: swapB 0.45s ease-out;
+}
+
+.lift {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(15, 27, 61, 0.12);
+}
+
+.ring {
+  animation: draw 1.1s ease-out;
+  transition: stroke-dasharray 0.7s ease;
+}
+
+.shape {
+  transition: d 0.6s ease;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes swapA {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes swapB {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: translate(0, 0);
+  }
+  to {
+    transform: translate(-60px, 50px);
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dasharray: 0 326.7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recSec *,
+  .recSec *::before,
+  .recSec *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

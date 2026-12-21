@@ -21,7 +21,7 @@ function LegalShell({
   children: ReactNode
 }) {
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} fyn-marketing-page`}>
       <MarketingNavBar />
       <main className={styles.shell}>
         <article className={styles.card}>

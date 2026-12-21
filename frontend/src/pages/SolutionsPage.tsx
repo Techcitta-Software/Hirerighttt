@@ -275,7 +275,7 @@ export function SolutionsPage() {
   const activeWhyData = WHY_FEATURES.find((f) => f.id === activeWhy) || WHY_FEATURES[0]
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} fyn-marketing-page`}>
       {/* Ambient Radial Glows */}
       <div className={styles.bgGlowContainer}>
         <div className={styles.glowTopCenter} />

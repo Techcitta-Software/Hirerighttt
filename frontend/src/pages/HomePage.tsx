@@ -2,7 +2,6 @@ import './home/LandingStyles.css'
 import { JobLinkNotice } from '../components/JobLinkNotice'
 import {
   CandidatesBand,
-  ExperienceBand,
   FeaturesBand,
   HeroBand,
   JourneyBand,
@@ -41,7 +40,6 @@ export function HomePage() {
         <TrustBand />
         <JourneyBand />
         <FeaturesBand />
-        <ExperienceBand />
         <CandidatesBand />
         <RecruitersBand />
         <ProductBand />

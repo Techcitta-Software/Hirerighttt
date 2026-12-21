@@ -377,41 +377,6 @@ function OrbitRings({ mobile }: { mobile: boolean }) {
   )
 }
 
-function VoiceBars3D({ count = 72 }: { count?: number }) {
-  const ref = useRef<THREE.InstancedMesh | null>(null)
-  const dummy = useMemo(() => new THREE.Matrix4(), [])
-  const quat = useMemo(() => new THREE.Quaternion(), [])
-  const pos = useMemo(() => new THREE.Vector3(), [])
-  const scl = useMemo(() => new THREE.Vector3(), [])
-  const euler = useMemo(() => new THREE.Euler(), [])
-
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime
-    const mesh = ref.current
-    if (!mesh) return
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2
-      const h =
-        0.08 +
-        0.55 * Math.pow(Math.abs(Math.sin(a * 3 + t * 2.2) * Math.sin(a * 7 - t * 1.3) * Math.sin(t * 1.1 + i * 0.1)), 1.5)
-      pos.set(Math.cos(a) * 1.35, -1.28 + h / 2, Math.sin(a) * 1.35)
-      euler.set(0, -a, 0)
-      quat.setFromEuler(euler)
-      scl.set(0.022, h, 0.022)
-      dummy.compose(pos, quat, scl)
-      mesh.setMatrixAt(i, dummy)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-  })
-
-  return (
-    <instancedMesh ref={ref} args={[undefined, undefined, count]}>
-      <boxGeometry args={[1, 1, 1]} />
-      <meshBasicMaterial color="#5ef2ff" transparent opacity={0.85} blending={THREE.AdditiveBlending} />
-    </instancedMesh>
-  )
-}
-
 function FloorRings() {
   return (
     <group position={[0, -1.32, 0]}>
@@ -434,87 +399,10 @@ function FloorRings() {
   )
 }
 
-function FlowArc({ from, to, count = 46 }: { from: THREE.Vector3; to: THREE.Vector3; count?: number }) {
-  const curve = useMemo(() => {
-    const mid = from.clone().lerp(to, 0.5).add(new THREE.Vector3(0, 1.4, -0.8))
-    return new THREE.CatmullRomCurve3([from, mid, to])
-  }, [from, to])
-  const points = useMemo(() => curve.getPoints(80), [curve])
-  const geo = useMemo(() => {
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
-    return g
-  }, [count])
-  const tmp = useMemo(() => new THREE.Vector3(), [])
-
-  useFrame(({ clock }) => {
-    const attr = geo.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < count; i++) {
-      const p = (clock.elapsedTime * 0.18 + i / count) % 1
-      curve.getPoint(p, tmp)
-      attr.setXYZ(i, tmp.x + Math.sin(i * 12.9 + p * 9) * 0.05, tmp.y + Math.cos(i * 7.7 + p * 7) * 0.05, tmp.z)
-    }
-    attr.needsUpdate = true
-  })
-
-  return (
-    <group>
-      <Line points={points} color="#5ef2ff" transparent opacity={0.22} lineWidth={1} />
-      <points geometry={geo}>
-        <pointsMaterial
-          color="#aef8ff"
-          size={0.045}
-          transparent
-          opacity={0.95}
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-          sizeAttenuation
-        />
-      </points>
-    </group>
-  )
-}
-
 function FloatingCards3D({ mobile }: { mobile: boolean }) {
-  const leftPos = useMemo(() => new THREE.Vector3(-2, 1.6, 0.3), [])
   const rightPos = useMemo(() => new THREE.Vector3(2, 1, 0.2), [])
 
-  const { resumeTex, questionsTex, signalTex } = useMemo(() => {
-    const rTex = makeGlassCardTexture(240, 210, (ctx) => {
-      ctx.fillStyle = '#8ec5ff'
-      ctx.font = '600 11px monospace'
-      ctx.fillText('RESUME.PDF', 18, 28)
-      const bars = [
-        [108, 'rgba(255,255,255,0.75)', 10],
-        [200, 'rgba(255,255,255,0.16)', 7],
-        [170, 'rgba(255,255,255,0.16)', 7],
-        [136, 'rgba(94,242,255,0.58)', 7],
-        [198, 'rgba(255,255,255,0.16)', 7],
-        [152, 'rgba(47,107,255,0.68)', 7],
-      ] as const
-      let y = 52
-      bars.forEach(([bw, col, bh]) => {
-        ctx.fillStyle = col
-        ctx.beginPath()
-        ctx.roundRect(18, y, bw, bh, 4)
-        ctx.fill()
-        y += 17
-      })
-      const tags = ['TypeScript', 'Payments', 'Lead']
-      let tx = 18
-      ctx.font = '500 10px sans-serif'
-      tags.forEach((tag) => {
-        const tw = ctx.measureText(tag).width + 18
-        ctx.strokeStyle = 'rgba(94,242,255,0.48)'
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.roundRect(tx, 166, tw, 22, 11)
-        ctx.stroke()
-        ctx.fillStyle = '#5ef2ff'
-        ctx.fillText(tag, tx + 9, 180)
-        tx += tw + 7
-      })
-    })
+  const { questionsTex, signalTex } = useMemo(() => {
 
     const qTex = makeGlassCardTexture(280, 232, (ctx) => {
       ctx.fillStyle = '#5ef2ff'
@@ -568,18 +456,11 @@ function FloatingCards3D({ mobile }: { mobile: boolean }) {
       ctx.fillText('Sample', 132, 114)
     })
 
-    return { resumeTex: rTex, questionsTex: qTex, signalTex: sTex }
+    return { questionsTex: qTex, signalTex: sTex }
   }, [])
 
   return (
     <>
-      <Float speed={1.4} rotationIntensity={0.15} floatIntensity={0.6}>
-        <mesh position={leftPos} rotation={[0, 0.42, 0]}>
-          <planeGeometry args={[1.5, 1.32]} />
-          <meshBasicMaterial map={resumeTex} transparent depthWrite={false} side={THREE.DoubleSide} />
-        </mesh>
-      </Float>
-
       <Float speed={1.2} rotationIntensity={0.15} floatIntensity={0.5}>
         <mesh position={rightPos} rotation={[0, -0.38, 0]}>
           <planeGeometry args={[1.82, 1.5]} />
@@ -595,12 +476,6 @@ function FloatingCards3D({ mobile }: { mobile: boolean }) {
           </mesh>
         </Float>
       )}
-
-      <FlowArc
-        from={leftPos.clone().add(new THREE.Vector3(0.5, 0.2, 0))}
-        to={rightPos.clone().add(new THREE.Vector3(-0.5, 0, 0))}
-        count={mobile ? 24 : 46}
-      />
     </>
   )
 }
@@ -651,7 +526,6 @@ export function HeroScene({ mobile, reduced, active = true }: SceneProps) {
         </Environment>
         <group position={mobile ? [0, -0.1, 0] : [2.3, 0, 0]}>
           <OrbitRings mobile={mobile} />
-          <VoiceBars3D count={mobile ? 48 : 72} />
           <FloorRings />
           <ConnectiveArcs />
         </group>

@@ -202,7 +202,7 @@ export function PricingPage() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} fyn-marketing-page`}>
       <a className={styles.skipLink} href="#top">
         Skip to content
       </a>
