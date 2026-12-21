@@ -70,7 +70,7 @@ from app.services.storage.resume_storage import (
     infer_resume_content_type,
     resolve_resume_download_from_profile,
 )
-from app.services.storage.s3_storage import s3_storage_configured
+from app.services.storage.s3_storage import head_object, s3_env, s3_storage_configured
 from app.services.vendor import ai_evaluation as ai_eval
 from app.services.vendor import interview_plan_cache as plan_cache
 from app.services.vendor.alerts import (
@@ -557,6 +557,24 @@ async def get_vendor_candidate_resume(request: Request) -> Response:
                     "Content-Disposition": f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(filename)}',
                 },
             )
+        if request.query_params.get("raw") != "1":
+            storage_key = str(profile.get("resumeStoragePath") or "").strip()
+            bucket = s3_env()["bucket"]
+            if storage_key and s3_storage_configured() and bucket and bucket in str(signed.get("url") or ""):
+                from botocore.exceptions import ClientError
+
+                key_prefix = resume_key_prefix(storage_key)
+                try:
+                    meta = await asyncio.to_thread(head_object, storage_key)
+                except ClientError as err:
+                    code = str(err.response.get("Error", {}).get("Code", ""))
+                    logger.warning("Resume storage check failed code=%s key_prefix=%s", code, key_prefix)
+                    return api_json(502, {"error": "Resume file could not be loaded. Please try again."})
+                except Exception as err:
+                    logger.warning("Resume storage check failed (%s) key_prefix=%s", type(err).__name__, key_prefix)
+                    return api_json(502, {"error": "Resume file could not be loaded. Please try again."})
+                if meta is None:
+                    return api_json(404, {"error": "No stored resume file for this account."})
         return api_json(
             200,
             {

@@ -437,7 +437,7 @@ describe('Applicant drawer', () => {
     expect(empty).toContain('Not interviewed')
   })
 
-  it('Resume shows only the original file with Download: no Formatted toggle and no extracted text', () => {
+  it('Resume shows original file preview, Download button, and the right search/filter panel', () => {
     const html = render('/employer/candidates?applicant=hid&tab=resume', {
       mode: 'candidates',
       applicants: [
@@ -457,26 +457,25 @@ describe('Applicant drawer', () => {
         }),
       ],
     })
-    expect(html).not.toContain('Formatted')
-    expect(html).not.toContain('>Original<')
-    expect(html).not.toContain('Full resume text')
-    expect(html).not.toContain('data-testid="resume-text"')
     expect(html).not.toContain('data-testid="profile-details"')
     expect(html).toContain('Hidden_Person.pdf')
     expect(html).toContain('Loading the resume')
+    expect(html).toContain('data-testid="resume-filter-panel"')
+    expect(html).toContain('Search &amp; filter resume')
+    expect(html).toContain('Original file')
+    expect(html).toContain('Extracted (OCR)')
     const downloads = (html.match(/<button\b[^>]*>/g) || []).filter((tag) => tag.includes('Download Hidden Person'))
     // The Resume tab's own Download, beside the file name (the header keeps its Download too).
     expect(downloads.filter((tag) => tag.includes('original resume&quot;') || tag.includes('s original resume"')).length).toBe(1)
     expect(downloads.every((tag) => !tag.includes('disabled'))).toBe(true)
   })
 
-  it('Resume without a stored file: a clean empty state pointing to Profile, never the extracted text', () => {
+  it('Resume without a stored file falls back to searchable extracted text when resume text exists', () => {
     const html = render('/employer/candidates?applicant=vik&tab=resume', { mode: 'candidates' })
-    expect(html).toContain('data-testid="resume-empty"')
-    expect(html).toContain('No resume file uploaded')
-    expect(html).toContain('Profile tab')
-    expect(html).toContain('Go to Profile')
-    expect(drawer(html)).not.toContain('FastAPI')
+    expect(html).toContain('data-testid="resume-workspace"')
+    expect(html).toContain('data-testid="resume-extracted-text"')
+    expect(html).toContain('data-testid="resume-filter-panel"')
+    expect(drawer(html)).toContain('FastAPI')
     expect(html).not.toContain('Loading the resume')
 
     // An application: the original file loads (no locked state any more).

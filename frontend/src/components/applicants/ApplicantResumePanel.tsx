@@ -9,7 +9,7 @@ import { InviteStatusLine } from './InviteStatusLine'
 import { handleDialogKeyDown } from '../useDialog'
 import { InterviewVideoSection } from './InterviewVideoSection'
 import { ProfileDetails } from './ProfileDetails'
-import { ResumeFilePreview } from './ResumeFilePreview'
+import { ResumeTabWorkspace } from './ResumeTabWorkspace'
 import styles from './Applicants.module.css'
 import sections from './ReportSections.module.css'
 
@@ -267,49 +267,20 @@ export function ApplicantResumePanel({
           </section>
         ) : tab === 'resume' ? (
           <section id="applicant-tabpanel-resume" role="tabpanel" aria-labelledby="applicant-tab-resume" tabIndex={0}>
-            {canOriginal && !fileMissing ? (
-              <div className={styles.resumeCanvasInline}>
-                <div className={styles.resumeBar}>
-                  <span className={styles.resumeFileName} title={fileName}>
-                    <HrIcon name="document" size={14} />
-                    <span>{fileName}</span>
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.actBtn}
-                    onClick={onDownload}
-                    disabled={downloadDisabled}
-                    aria-label={`Download ${a.candidateName}'s original resume`}
-                  >
-                    <HrIcon name="download" size={14} /> {busy === 'download' ? 'Downloading…' : 'Download'}
-                  </button>
-                </div>
-                <div className={styles.resumeSheet}>
-                  <ResumeFilePreview
-                    candidateEmail={a.candidateEmail}
-                    candidateUserId={originalResume ? a.candidateUserId : undefined}
-                    candidateName={a.candidateName}
-                    onDownload={onDownload}
-                    onMissing={() => setMissingFileFor(a.id)}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className={styles.resumeEmpty} data-testid="resume-empty">
-                <span className={styles.resumeEmptyIcon} aria-hidden="true">
-                  <HrIcon name="document" size={22} />
-                </span>
-                <h3 className={styles.resumeEmptyTitle}>No resume file uploaded</h3>
-                <p>
-                  {a.resumeText?.trim()
-                    ? 'Their skills, experience and education are in the Profile tab.'
-                    : 'Profile details appear in the Profile tab once they add a resume.'}
-                </p>
-                <button type="button" className={styles.actBtn} onClick={() => goTab('profile')}>
-                  Go to Profile
-                </button>
-              </div>
-            )}
+            <ResumeTabWorkspace
+              key={a.id}
+              row={row}
+              pageTerms={terms}
+              canOriginal={canOriginal}
+              originalResume={originalResume}
+              fileMissing={fileMissing}
+              fileName={fileName}
+              downloadDisabled={downloadDisabled}
+              busy={busy}
+              onDownload={onDownload}
+              onMissingFile={() => setMissingFileFor(a.id)}
+              onGoProfile={() => goTab('profile')}
+            />
           </section>
         ) : tab === 'report' ? (
           <section id="applicant-tabpanel-report" role="tabpanel" aria-labelledby="applicant-tab-report" tabIndex={0}>

@@ -241,3 +241,31 @@ def test_create_job_publishes_from_the_form_fields(employer_client):
     assert job["title"] == "Frontend Developer"
     assert job["id"]
     assert any(item.get("id") == job["id"] for item in db["jobs"])
+
+
+def test_missing_s3_bucket_on_metadata_preview_returns_502_not_broken_url(employer_client, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    client, _db = employer_client
+    monkeypatch.setenv("S3_BUCKET", "missing-bucket-test")
+    monkeypatch.setenv("AWS_REGION", "ap-south-2")
+
+    async def fake_bucket_sign(profile, pool, **kwargs):
+        key = str(profile.get("resumeStoragePath") or "")
+        return {
+            "url": f"https://missing-bucket-test.s3.ap-south-2.amazonaws.com/{key}?sig=1",
+            "expiresInSeconds": 300,
+            "contentType": "application/pdf",
+            "filename": "Anita_Rao_Resume.pdf",
+        }
+
+    def fake_head_object(_key: str):
+        raise ClientError({"Error": {"Code": "NoSuchBucket", "Message": "The specified bucket does not exist"}}, "HeadObject")
+
+    monkeypatch.setattr("app.routes.vendor_routes.resolve_resume_download_from_profile", fake_bucket_sign)
+    monkeypatch.setattr("app.routes.vendor_routes.head_object", fake_head_object)
+
+    res = client.get("/api/vendor/candidate-documents/resume?userId=u-anita", headers=_auth("tok-emp"))
+    assert res.status_code == 502
+    assert res.json()["error"] == "Resume file could not be loaded. Please try again."
+    assert "NoSuchBucket" not in res.text

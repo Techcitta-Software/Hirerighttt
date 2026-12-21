@@ -136,6 +136,8 @@ type Props = {
   onDownload?: () => void
   /** Called (instead of showing an error) when the API says no file is stored for this person. */
   onMissing?: () => void
+  /** Called when loading the stored file failed (e.g. S3 storage unavailable). */
+  onFailed?: () => void
 }
 
 /**
@@ -143,10 +145,19 @@ type Props = {
  * object (HTML only from its own bytes when S3 gave no URL). A text/plain or .txt file is shown from those bytes.
  * Extracted resume text is never substituted for a PDF or Word file.
  */
-export function ResumeFilePreview({ candidateEmail, candidateUserId, candidateName, onDownload, onMissing }: Props) {
+export function ResumeFilePreview({
+  candidateEmail,
+  candidateUserId,
+  candidateName,
+  onDownload,
+  onMissing,
+  onFailed,
+}: Props) {
   const onMissingRef = useRef(onMissing)
+  const onFailedRef = useRef(onFailed)
   useEffect(() => {
     onMissingRef.current = onMissing
+    onFailedRef.current = onFailed
   })
   const [attempt, setAttempt] = useState(0)
   const [plainText, setPlainText] = useState('')
@@ -175,6 +186,7 @@ export function ResumeFilePreview({ candidateEmail, candidateUserId, candidateNa
         if (!loaded.ok) {
           setState({ loading: false, failed: true, link: null, docxHtml: '', pdfUrl: '' })
           if (loaded.missing) onMissingRef.current?.()
+          else onFailedRef.current?.()
           return
         }
         if (loaded.mode === 'pdf-url') {
@@ -194,7 +206,10 @@ export function ResumeFilePreview({ candidateEmail, candidateUserId, candidateNa
         }
         setState({ loading: false, failed: false, link: loaded.link, docxHtml: '', pdfUrl: '' })
       } catch {
-        if (!cancelled) setState({ loading: false, failed: true, link: null, docxHtml: '', pdfUrl: '' })
+        if (!cancelled) {
+          setState({ loading: false, failed: true, link: null, docxHtml: '', pdfUrl: '' })
+          onFailedRef.current?.()
+        }
       }
     })()
     return () => {
